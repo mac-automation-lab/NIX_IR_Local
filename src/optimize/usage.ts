@@ -225,8 +225,8 @@ async function scan(file: FileHandle, size: number, deadline: number, id: string
     return { usage: reader.result(), turn: reader.lastStarted, completed: reader.completed };
 }
 
-/** The last task ID stays in-process, for checking a matching hook receipt. */
-export async function sessionSnapshot(sessionId: string, codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex")) {
+async function withSessionFile<T>(sessionId: string, codexHome: string,
+  inspect: (file: FileHandle, size: number, deadline: number) => Promise<T>) {
   try {
     const deadline = performance.now() + 750;
     if (!process.getuid || typeof sessionId !== "string") return;
@@ -239,7 +239,7 @@ export async function sessionSnapshot(sessionId: string, codexHome = process.env
       const stat = await file.stat();
       if (!stat.isFile() || !trusted(stat) || stat.nlink !== 1 ||
           before.dev !== stat.dev || before.ino !== stat.ino || await realpath(path) !== path) return;
-      return await scan(file, stat.size, deadline, sessionId);
+      return await inspect(file, stat.size, deadline);
     } finally {
       await file.close();
     }
@@ -247,6 +247,88 @@ export async function sessionSnapshot(sessionId: string, codexHome = process.env
     // Missing, unsupported or ambiguous metrics are never shown as zeros.
     return;
   }
+}
+
+/** The last task ID stays in-process, for checking a matching hook receipt. */
+export async function sessionSnapshot(sessionId: string, codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex")) {
+  return withSessionFile(sessionId, codexHome, (file, size, deadline) => scan(file, size, deadline, sessionId));
+}
+
+// A forwarded Desktop request can arrive as a tool result without a
+// UserPromptSubmit event. Do not infer permission from another turn, an
+// arbitrary tool result, a user-supplied tag, or an agent's own transcript.
+// Called only for a locally opted-in receiving thread.
+export async function delegatedRequest(sessionId: string, turn: string,
+  codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex")) {
+  if (!uuid.test(turn) || !uuid.test(sessionId)) return;
+  return withSessionFile(sessionId, codexHome, async (file, size, deadline) => {
+    async function readPart(offset: number, n: number) {
+      const bytes = Buffer.alloc(n);
+      if ((await file.read(bytes, 0, n, offset)).bytesRead !== n) throw Error();
+      return bytes;
+    }
+    const head = await readPart(0, Math.min(size, 256 * 1024));
+    const nl = head.indexOf(10);
+    if (nl < 0) return;
+    const meta = JSON.parse(head.subarray(0, nl).toString("utf8"));
+    const m = meta.payload;
+    if (meta.type !== "session_meta" || m.id !== sessionId || m.session_id !== sessionId ||
+        m.thread_source !== "user" || m.source !== "vscode" || !isAbsolute(m.cwd) || m.agent_id) return;
+    const offset = Math.max(0, size - 2 * 1024 * 1024);
+    const bytes = await readPart(offset, size - offset);
+    if (bytes.at(-1) !== 10) return;
+    // Only inspect the latest task. Never look through a completion,
+    // compaction, a different active turn, or an ambiguous partial record.
+    const begin = offset ? bytes.indexOf(10) + 1 : 0;
+    let start = -1;
+    for (let i = begin; i < bytes.length;) {
+      const end = bytes.indexOf(10, i);
+      const prefix = bytes.subarray(i, Math.min(i + 512, end)).toString("utf8");
+      const match = envelope.exec(prefix);
+      if (match?.[2] === "task_started") start = i;
+      if (match?.[1] === "compacted" ||
+          ["context_compacted", "task_complete", "turn_aborted"].includes(match?.[2] ?? "")) start = -1;
+      i = end + 1;
+    }
+    if (start < 0 || performance.now() > deadline) return;
+    const lines = bytes.subarray(start).toString("utf8").trimEnd().split("\n");
+    const row = JSON.parse(lines[0]);
+    const p = row.payload, a = p.turn_attribution;
+    const age = Date.now() - Date.parse(row.timestamp);
+    if (!Number.isFinite(age) || age < -60_000 || age > 4 * 60 * 60 * 1000 ||
+        p.type !== "task_started" || p.turn_id !== turn || a.turn_id !== turn ||
+        a.turn_trigger !== "app_tool_send_message" || a.initiating_agent_path !== null ||
+        !uuid.test(p.root_turn_id) || p.root_turn_id === turn ||
+        a.parent_turn_id !== p.root_turn_id || a.root_turn_id !== p.root_turn_id) return;
+    let context = false;
+    let request: { cwd: string; source: string; prompt: string } | undefined;
+    for (const line of lines.slice(1)) {
+      const entry = JSON.parse(line);
+      const data = entry.payload;
+      if (entry.type === "turn_context") {
+        if (context || data.turn_id !== turn || data.root_turn_id !== p.root_turn_id ||
+            data.cwd !== m.cwd || !Array.isArray(data.disabled_plugin_ids) ||
+            data.disabled_plugin_ids.includes("nix-ir-local@personal")) return;
+        context = true;
+      }
+      if (entry.type !== "response_item") continue;
+      if (data.role === "user") return;
+      if (data.type !== "function_call_output" || data.namespace !== "codex_app" ||
+          data.name !== "send_message_to_thread") continue;
+      const receiver = entry.metadata?.sender_user_messages;
+      if (!context || request || data.internal_chat_message_metadata_passthrough?.turn_id !== turn ||
+          entry.metadata?.client_authored !== false || receiver?.receiver_turn_id !== turn ||
+          !data.id || receiver.receiver_message_id !== data.id || typeof data.output !== "string") return;
+      const match = /^<codex_delegation>\n  <source_thread_id>([^<]+)<\/source_thread_id>\n  <input>([^<]{1,32768})<\/input>\n<\/codex_delegation>$/u.exec(data.output);
+      if (!match || !uuid.test(match[1]) || match[1] === sessionId ||
+          /&(?!(?:amp|lt|gt|quot|apos);)/u.test(match[2])) return;
+      const prompt = match[2].replaceAll("&lt;", "<").replaceAll("&gt;", ">")
+        .replaceAll("&quot;", '"').replaceAll("&apos;", "'").replaceAll("&amp;", "&");
+      if (!prompt.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/u.test(prompt)) return;
+      request = { cwd: m.cwd as string, source: match[1], prompt };
+    }
+    if ((await file.stat()).size === size && performance.now() < deadline) return request;
+  });
 }
 
 /** Latest local Codex counters for exactly one session. */

@@ -1,8 +1,10 @@
 import { lstat, realpath } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { implicitParents, type Binding } from "../auto/bindings.js";
+import { delegation, delegationDigest, implicitParents, type Binding } from "../auto/bindings.js";
 import { safeReadOperand } from "./focus.js";
+import { delegatedRequest } from "./usage.js";
+import { canFold } from "./logs.js";
 import { active, Project } from "./project.js";
 
 // A parent never gains a new permit. Look up the exact session/turn receipt,
@@ -54,4 +56,28 @@ export function resultScope(root: string, owner: Binding, cwd: string) {
     return true;
   };
   return { accepts, valid };
+}
+
+// Missing UserPromptSubmit is never enough to authorize a result. A
+// pairing must pre-exist and the host must substantiate this active turn.
+// No new model request, working-set prefetch, memo or file action occurs.
+export async function resultAccess(root: string, cwd: string, local: Binding, key: string,
+  session: string, turn: string) {
+  const direct = await resultOwner(root, cwd, local, key);
+  const prior = direct && await new Project(root, direct).evidence(key);
+  if (direct && prior?.state === "observed" && !prior.delegatedAt)
+    return { binding: direct, valid: async () => true };
+  const pair = await delegation(root, session);
+  if (!pair) return;
+  const request = await delegatedRequest(session, turn);
+  if (!request || !canFold(request.prompt) || request.prompt.trimStart().startsWith("<")) return;
+  const binding = await active(root, request.cwd);
+  if (!binding || binding.directory !== request.cwd || (direct && !isDeepStrictEqual(direct, binding)) ||
+      pair !== delegationDigest(binding, session, request.source) || !await inScope(root, binding, cwd)) return;
+  const valid = async () => await delegation(root, session) === pair;
+  if (!await valid()) return;
+  if (prior?.state !== "observed") {
+    await new Project(root, binding).permit(key, true, "raw_requested", session, true);
+  }
+  return { binding, valid };
 }

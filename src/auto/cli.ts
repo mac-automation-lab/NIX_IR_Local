@@ -8,7 +8,7 @@ import { publicError } from "../host/tools.js";
 import {
   allEnabled, composerEnabled, compressionEnabled, disable, enable, lookup, optimizationEnabled,
   registerLabel, registerRoot, reset, setAll, setComposer, setCompression, setOptimization,
-  setV3, v3Enabled, getMenuName, setMenuName,
+  setV3, v3Enabled, getMenuName, setMenuName, delegation, delegationDigest, setDelegation,
 } from "./bindings.js";
 import { memoryKey, permitsGeneral, prepare, runGeneral, type GeneralResult } from "../compress/general.js";
 import { forget, learningStats } from "../compress/memory.js";
@@ -207,6 +207,13 @@ async function main() {
   if (mode === "inline" && (!args.length || args.length === 1 && args[0] === "--preview") && !process.stdin.isTTY) {
     return inline(root, cwd, await stdin(131072), args[0] === "--preview");
   }
+  if (mode === "delegated" && args.length === 3 && ["on", "off", "status"].includes(args[0])) {
+    const [action, receiver, source] = args;
+    const binding = await active(root, cwd);
+    if (!binding || binding.directory !== cwd) throw new IRFailure("NO_BINDING", "auto");
+    if (action !== "status") await setDelegation(root, binding, receiver, source, action === "on");
+    return { delegated: await delegation(root, receiver) === delegationDigest(binding, receiver, source) };
+  }
   if (mode === "enable" && args.length === 1) return { enabled: true, ...await enable(root, cwd, args[0]) };
   if (mode === "all" && args.length === 1 && ["on", "off", "status"].includes(args[0])) {
     if (args[0] !== "status") await setAll(root, args[0] === "on");
@@ -237,7 +244,7 @@ async function main() {
       : await runAuto(root, cwd, text.trim()) ?? await runGeneral(root, cwd, text);
     return result ?? { kind: "pass", forwarded: false };
   }
-  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | logs | composer register [name] | inline [--preview] | learning status|forget | root | enable <project> | status | disable | reset | ask|preview <text>", "auto");
+  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
 }
 
 main().then(result => {

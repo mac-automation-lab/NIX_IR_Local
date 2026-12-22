@@ -20,7 +20,7 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.2.1";
+const version = "3.4.0";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -69,16 +69,18 @@ async function verifyDashboard(path, temp, env) {
   assert.equal("lastModel" in empty, false);
   const dir = join(temp, ".v2");
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  const profile = async (name, stats, lastModel, matched) => writeFile(join(dir, name.repeat(64) + ".json"),
-    JSON.stringify({ v: 2, notes: {}, permits: [], stats, lastModel, matched }), { mode: 0o600, flag: "wx" });
+  const profile = async (name, stats, lastModel, matched, permits = []) => writeFile(join(dir, name.repeat(64) + ".json"),
+    JSON.stringify({ v: 2, notes: {}, permits, stats, lastModel, matched }), { mode: 0o600, flag: "wx" });
   const turn = { input: 400, cached: 380, uncached: 20, output: 65, total: 465, at: Date.now() - 1000 };
+  const receipt = { key: "e".repeat(64), expires: turn.at + 60000, delegatedAt: turn.at - 100,
+    postAt: turn.at - 50, folded: 1, autoSaved: 120, settled: true };
   await profile("a", {
     auto: { commands: 3, folds: 3, before: 2400, after: 440, repeats: 4, reasons: {} },
     duplicate: { folds: 1, before: 1000, after: 40 },
     changed: { folds: 1, before: 900, after: 300 },
     manual: { commands: 1, folds: 1, before: 500, after: 100, repeats: 7, reasons: {} },
     daily: {}, queries: 0, last: 0,
-  }, turn, { turns: 1, total: 465, saved: 120 });
+  }, turn, { turns: 1, total: 465, saved: 120 }, [receipt]);
   assert.deepEqual(read().lastModel, turn);
   await profile("b", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 });
   await profile("c", {});
@@ -94,7 +96,8 @@ async function verifyDashboard(path, temp, env) {
   assert.equal(report.rows[1].metrics.matched, undefined);
   assert.equal(report.comparison, undefined);
   const newer = { input: 300, cached: 250, uncached: 50, output: 90, total: 390, at: Date.now(), responses: 3 };
-  await profile("d", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 }, newer);
+  await profile("d", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 }, newer,
+    undefined, [{ ...receipt, futureField: true }]);
   assert.deepEqual(read().lastModel, newer);
   // Exercise the packaged process pipe, not just in-memory Swift decoding.
   // Project output is larger than a typical pipe buffer.

@@ -45,21 +45,30 @@ const matched = z.object({
 export type MatchedUsage = z.infer<typeof matched>;
 const assistance = z.object({
   requests: count, files: count, hits: count, addedTokens: count,
+  reused: count.optional(), omittedTokens: count.optional(),
 }).strict().refine(a => a.hits <= a.files);
-const state = z.object({
-  v: z.literal(2), notes, stats: statsSchema,
-  lastModel: model.optional(), assistance: assistance.optional(), matched: matched.optional(),
+// The menu ships separately from the hooks. Validate only the fields it
+// displays, so a new receipt or cache format cannot hide a healthy project.
+// Hook reads and writes still require the entire strict state below.
+const metricsFields = z.object({
+  v: z.literal(2), stats: statsSchema, lastModel: model.optional(), matched: matched.optional(),
+});
+type DashboardState = z.infer<typeof metricsFields>;
+const validMatch = (s: DashboardState) => !s.matched || s.matched.saved <= s.stats.auto.before - s.stats.auto.after;
+const dashboardState = metricsFields.refine(validMatch);
+const state = metricsFields.extend({
+  notes, assistance: assistance.optional(),
   reads: z.array(baseline).max(maxReads).optional(),
   permits: z.array(z.object({
     key: digest, expires: count, denied: z.literal(true).optional(),
     reason: denial.optional(),
-    submittedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
-    supplied: count.optional(),
+    submittedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
+    supplied: count.optional(), context: z.object({ session: digest, fingerprint: digest }).strict().optional(),
     // Undefined denotes a pre-upgrade receipt. A zero is a measured zero.
     autoSaved: count.optional(), settled: z.literal(true).optional(),
   }).strict().refine(p => (!p.reason || p.denied) &&
-    (p.autoSaved === undefined ? !p.settled : p.submittedAt !== undefined))).max(48),
-}).strict().refine(s => !s.matched || s.matched.saved <= s.stats.auto.before - s.stats.auto.after);
+    (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.delegatedAt) !== undefined))).max(48),
+}).strict().refine(validMatch);
 type State = z.infer<typeof state>;
 // 48 receipts, 31 active dates and at most 4096 line digests per project.
 const maxStateBytes = 256 * 1024;
@@ -88,20 +97,25 @@ async function location(root: string, project: Binding, create: boolean) {
   return join(dir, projectDigest(project)+".json");
 }
 
-async function read(path: string, allowMissing = true): Promise<State> {
-  let file;
+async function readProfile(path: string): Promise<unknown> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const s = await file.stat();
     if (!s.isFile() || s.uid !== process.getuid!() || (s.mode & 0o077) || s.nlink !== 1 || s.size > maxStateBytes) invalid();
-    return state.parse(JSON.parse(await file.readFile("utf8")));
+    return JSON.parse(await file.readFile("utf8"));
+  } finally {
+    await file.close();
+  }
+}
+
+async function read(path: string): Promise<State> {
+  try {
+    return state.parse(await readProfile(path));
   } catch (error) {
-    if (allowMissing && (error as NodeJS.ErrnoException).code === "ENOENT") return {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {
       v: 2, notes: {}, stats: emptyCounters(), permits: [],
     };
     return invalid();
-  } finally {
-    await file?.close();
   }
 }
 
@@ -148,7 +162,7 @@ export class Project {
     // completion time against this receipt, not the time of this lookup. A
     // replay with an evicted key cannot match a newly issued, later receipt.
     const find = (s: State) => s.permits.find(p => p.key === key && !p.settled &&
-      (p.submittedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
+      (p.submittedAt ?? p.delegatedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
     if (!find(await this.load())) return;
     await this.edit(s => {
       const receipt = find(s);
@@ -170,18 +184,36 @@ export class Project {
       }
     });
   }
-  async supply(key: string, files: number, hits: number, addedTokens: number) {
-    return await this.edit(s => {
-      const p = s.permits.find(p => p.key === key && p.expires > Date.now());
-      if (!p || p.settled || p.denied || p.supplied !== undefined) return noWrite;
-      p.supplied = files;
+  // Only reuse previously delivered excerpts from a completed turn in
+  // this session. A reference never becomes a new base or extends its TTL.
+  async supply(key: string, files: number, hits: number, addedTokens: number,
+    reference?: { session: string; fingerprint: string; cost: number }) {
+    const choice = await this.edit(s => {
+      const now = Date.now();
+      const p = s.permits.find(p => p.key === key && p.expires > now);
+      if (!p || p.settled || p.denied || p.supplied !== undefined || !p.submittedAt) return noWrite;
+      const session = reference && hash(reference.session);
+      const reuse = !!(reference && session && files && reference.cost < addedTokens &&
+        s.permits.some(other => other.key !== key && other.settled && !other.denied && !!other.supplied &&
+          other.context?.session === session && other.context.fingerprint === reference.fingerprint &&
+          !!other.submittedAt && other.submittedAt <= p.submittedAt! && other.submittedAt <= now &&
+          now - other.submittedAt < 10 * 60 * 1000 && other.expires > now));
+      p.supplied = reuse ? 0 : files;
       const a = s.assistance ??= { requests: 0, files: 0, hits: 0, addedTokens: 0 };
       a.requests++;
+      if (reuse && reference) {
+        a.reused = (a.reused ?? 0) + 1;
+        a.omittedTokens = (a.omittedTokens ?? 0) + addedTokens - reference.cost;
+        a.addedTokens += reference.cost;
+        return "reference" as const;
+      }
+      if (reference && session && files) p.context = { session, fingerprint: reference.fingerprint };
       a.files += files;
       a.hits += hits;
       a.addedTokens += addedTokens;
-      return true;
-    }) === true;
+      return "full" as const;
+    });
+    return choice === noWrite ? undefined : choice;
   }
   async query() { return this.edit(s => { s.stats.queries++; return report(s.stats); }); }
   async skip(reason: SkipReason, key?: string) {
@@ -217,8 +249,13 @@ export class Project {
   // A resumed or compacted conversation may no longer contain the first read.
   async clearReads(session: unknown) {
     const id = typeof session === "string" && session ? hash(session) : undefined;
-    if (!(await this.load()).reads?.some(b => !id || b.session === id)) return;
-    await this.edit(data => { data.reads = data.reads?.filter(b => id && b.session !== id); });
+    const snapshot = await this.load();
+    if (!snapshot.reads?.some(b => !id || b.session === id) &&
+        !snapshot.permits.some(p => p.context && (!id || p.context.session === id))) return;
+    await this.edit(data => {
+      data.reads = data.reads?.filter(b => id && b.session !== id);
+      for (const p of data.permits) if (p.context && (!id || p.context.session === id)) delete p.context;
+    });
   }
 
   async recordRead(turn: string, baseId: string, kind: ReadKind, before: number, after: number) {
@@ -264,10 +301,13 @@ export class Project {
 
   // An opt-in for a specific host turn, never reusable by a different turn.
   // No prompt, command, session id, tool output or plaintext directory stored.
-  async permit(key: string, enabled = true, reason: Denial = "raw_requested", session?: string) {
+  async permit(key: string, enabled = true, reason: Denial = "raw_requested", session?: string, forwarded = false) {
     return this.edit(s => {
       const now = Date.now();
       s.permits = s.permits.filter(p => p.expires > now);
+      // A delegated result cannot change an existing receipt, including a
+      // concurrent denial or a settled turn. It is not a user submission.
+      if (forwarded && s.permits.some(p => p.key === key)) return noWrite;
       const id = session && hash(session);
       if (s.reads) s.reads = s.reads.filter(b => b.turn === key ? enabled : b.session !== id);
       const prior = s.permits.find(p => p.key === key);
@@ -280,7 +320,7 @@ export class Project {
         return;
       }
       if (s.permits.length >= 48) s.permits.shift();
-      s.permits.push({ key, submittedAt: now, expires: now + 4*60*60*1000, autoSaved: 0,
+      s.permits.push({ key, ...(forwarded ? { delegatedAt: now } : { submittedAt: now }), expires: now + 4*60*60*1000, autoSaved: 0,
         ...(enabled ? {} : { denied: true, reason }) });
     });
   }
@@ -305,8 +345,9 @@ export class Project {
 
   async evidence(key: string) {
     const receipt = (await this.load()).permits.find(p => p.key === key && p.expires > Date.now());
-    if (!receipt?.submittedAt) return { state: "unconfirmed" as const };
-    return { state: "observed" as const, submittedAt: receipt.submittedAt, firstBashAt: receipt.postAt ?? null,
+    if (!receipt?.submittedAt && !receipt?.delegatedAt) return { state: "unconfirmed" as const };
+    return { state: "observed" as const, submittedAt: receipt.submittedAt,
+      ...(receipt.delegatedAt && { delegatedAt: receipt.delegatedAt }), firstBashAt: receipt.postAt ?? null,
       eligible: !receipt.denied, automaticFolds: receipt.folded ?? 0,
       ...(receipt.supplied !== undefined && { suppliedFiles: receipt.supplied }) };
   }
@@ -336,7 +377,19 @@ function add(out: Volume, row: Volume) {
   }
 }
 
-function include(result: DashboardMetrics, data: State, stats: Stats) {
+async function readDashboard(path: string) {
+  const data = dashboardState.parse(await readProfile(path));
+  const stats = report(data.stats);
+  // Match Swift's ToolVolume checks here. Invalid legacy or derived totals
+  // should skip just this file, not invalidate every row in the menu.
+  for (const row of [stats, ...groups.map(k => stats[k]), ...(stats.legacy ? [stats.legacy] : [])]) {
+    if (![row.before, row.after, row.saved, row.folds].every(n => Number.isSafeInteger(n) && n >= 0) ||
+        (row.folds ? row.saved < row.folds : row.before !== 0)) invalid();
+  }
+  return { data, stats };
+}
+
+function include(result: DashboardMetrics, data: DashboardState, stats: Stats) {
   if (data.lastModel && data.lastModel.at <= Date.now() + 60_000 &&
       data.lastModel.at > (result.lastModel?.at ?? 0)) result.lastModel = data.lastModel;
   if (data.matched) {
@@ -366,9 +419,9 @@ async function collect(root: string, rows?: DashboardRow[]) {
   }
   const files = (await readdir(dir)).filter(name => /^[a-f0-9]{64}\.json$/u.test(name)).sort();
   for (const [index, name] of files.entries()) {
-    const data = await read(join(dir, name), false).catch(() => undefined);
-    if (!data) { result.skipped++; continue; }
-    const stats = report(data.stats);
+    const item = await readDashboard(join(dir, name)).catch(() => undefined);
+    if (!item) { result.skipped++; continue; }
+    const { data, stats } = item;
     include(result, data, stats);
     // Bound the menu payload, never the totals. Duplicate short IDs cannot
     // be selected unambiguously; projects minus rows.length reports omissions.
@@ -406,8 +459,8 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
   for (const [index, file] of files.entries()) {
     const id = file.slice(0, 12);
     if (!zero.has(id) || files[index - 1]?.startsWith(id) || files[index + 1]?.startsWith(id)) continue;
-    const item = await read(join(dir, file), false).catch(() => undefined);
-    if (!item || item.stats.auto.folds || item.stats.manual.folds || item.stats.legacy?.folds) continue;
+    const item = await readDashboard(join(dir, file)).catch(() => undefined);
+    if (!item || item.stats.folds) continue;
     const { commands, reasons } = item.stats.auto;
     const top = Object.entries(reasons)
       .filter(([, count]) => count > 0)

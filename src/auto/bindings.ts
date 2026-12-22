@@ -335,3 +335,30 @@ export async function* implicitParents(root: string, start: string) {
     yield parent;
   }
 }
+
+// Explicit opt-in for one sender, one receiving Desktop thread and one
+// project. Neither IDs nor the directory name are written to the registry.
+const threadId = z.string().uuid();
+const pairing = z.string().regex(/^[0-9a-f]{64}$/u);
+const delegationFile = (receiver: string) => key(threadId.parse(receiver)) + ".delegated";
+export function delegationDigest(binding: Binding, receiver: string, source: string) {
+  if (receiver === source) throw new IRFailure("INVALID_BINDING", "auto");
+  return key(JSON.stringify([binding.directory, binding.project, threadId.parse(receiver), threadId.parse(source)]));
+}
+
+export async function delegation(root: string, receiver: string) {
+  if (!threadId.safeParse(receiver).success) return;
+  const dir = await registry(root);
+  if (dir) return read(join(dir, delegationFile(receiver)), pairing);
+}
+
+export async function setDelegation(root: string, binding: Binding, receiver: string, source: string, enabled: boolean) {
+  const digest = delegationDigest(binding, receiver, source);
+  const existing = await delegation(root, receiver);
+  if (existing && existing !== digest) throw new IRFailure("INVALID_BINDING", "auto");
+  if (enabled) await write(root, delegationFile(receiver), digest);
+  else if (existing) {
+    const dir = await registry(root);
+    if (dir) await remove(join(dir, delegationFile(receiver)));
+  }
+}

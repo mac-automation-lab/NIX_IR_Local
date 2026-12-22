@@ -4,7 +4,7 @@ import { isPrimarySubmission } from "../compress/receipt.js";
 import { active, Project, turnKey, type Stats } from "./project.js";
 import { isSensitive } from "../compress/rules.js";
 import { canFold, evaluateTool } from "./logs.js";
-import { resultOwner, resultScope } from "./resultRoute.js";
+import { resultAccess, resultScope } from "./resultRoute.js";
 import { observeInspection, parseReadOnly } from "./readOnlyOutput.js";
 import { observeRead, observeConcat, reduceRead } from "./fileReads.js";
 import { sessionSnapshot } from "./usage.js";
@@ -75,7 +75,8 @@ export async function submitted(root: string, e: Event) {
     return text + (last ? "\n직전 완료 작업 " + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
       + " · 비캐시 " + last.uncached + (last.input ? " · 캐시 " + (last.cached*100/last.input).toFixed(1) + "%" : "")
       + (responses ? " · 모델 응답 " + responses + "회" : "") : "")
-      + (a ? "\nV3 추가 문맥 " + a.requests + "회 · 파일 " + a.files + "건 · 구조 캐시 " + a.hits + "건 · 추가 " + a.addedTokens + "토큰 추정" : "")
+      + (a ? "\nV3 추가 문맥 " + a.requests + "회 · 파일 " + a.files + "건 · 구조 캐시 " + a.hits + "건 · 추가 " + a.addedTokens + "토큰 추정" +
+          (a.reused ? " · 동일 문맥 재사용 " + a.reused + "회 · 재첨부 생략 " + a.omittedTokens + "토큰 추정" : "") : "")
       + "\n이 프로젝트의 도구 처리 " + stats.commands + "건 · 축약한 본문 " + stats.saved + "토큰 절감 추정"
       + "\n" + channel("자동", stats.auto) + "\n" + channel("수동", stats.manual)
       + "\n반복 로그 " + stats.logs.saved + " · 중복 조회 " + stats.duplicate.saved +
@@ -117,11 +118,13 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   }
   const key = turnKey(e);
   if (e.permission_mode === "plan" || !key) return;
-  const binding = await resultOwner(root, e.cwd, local, key);
-  if (!binding) return;
+  const access = await resultAccess(root, e.cwd, local, key, e.session_id as string, e.turn_id as string);
+  if (!access) return;
+  const { binding } = access;
   const project = new Project(root, binding);
   const scope = resultScope(root, binding, e.cwd);
-  if (!await scope.valid()) return;
+  const valid = async () => await scope.valid() && await access.valid();
+  if (!await valid()) return;
   const permission = await project.observeResult(key);
   if (permission === "missing_permit") return;
   if (permission !== "allowed") {
@@ -142,7 +145,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
           return;
         }
       }
-      if (!await scope.valid() || !await project.record(compact.before, compact.after, compact.repeats, key)) return;
+      if (!await valid() || !await project.record(compact.before, compact.after, compact.repeats, key)) return;
       return { decision: "block", reason: compact.feedback };
     }
     if (["unsupported_command", "no_exact_repeat", "below_threshold", "short_log", "parse_error"].includes(compact.reason)) {
@@ -152,7 +155,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     }
     if (!read) read = compact;
   }
-  if (!await scope.valid()) return;
+  if (!await valid()) return;
   if ("reason" in read) {
     await project.skip(read.reason, key);
     return;
@@ -160,7 +163,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   const base = await project.readBase(key, e.session_id as string, read.key, read.snapshot);
   if (!base) return;
   const change = await reduceRead(read, base.snapshot);
-  if (!await scope.valid()) return;
+  if (!await valid()) return;
   if ("reason" in change) {
     await project.skip(change.reason, key);
     return;

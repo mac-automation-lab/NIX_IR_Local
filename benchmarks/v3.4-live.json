@@ -1,0 +1,190 @@
+{
+  "version": "3.4.0",
+  "model": "gpt-6.2-astra",
+  "effort": "medium",
+  "host": "codex-cli 0.179.0",
+  "mode": "live",
+  "pairs": [
+    {
+      "task": "responsive-style",
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "sameEdits": true,
+      "baseline": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": false,
+        "addedTokens": 0,
+        "toolCalls": 3,
+        "patches": 1,
+        "failedCommands": 0,
+        "folds": 0,
+        "responses": 4,
+        "usage": {
+          "input": 63855,
+          "output": 393,
+          "cached": 58778,
+          "uncached": 5077,
+          "total": 64248
+        }
+      },
+      "optimized": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": true,
+        "addedTokens": 1106,
+        "toolCalls": 2,
+        "patches": 1,
+        "failedCommands": 0,
+        "folds": 0,
+        "responses": 3,
+        "usage": {
+          "input": 44993,
+          "output": 365,
+          "cached": 40512,
+          "uncached": 4481,
+          "total": 45358
+        }
+      }
+    },
+    {
+      "task": "responsive-style",
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "sameEdits": true,
+      "optimized": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": true,
+        "addedTokens": 1106,
+        "toolCalls": 2,
+        "patches": 1,
+        "failedCommands": 0,
+        "folds": 0,
+        "responses": 3,
+        "usage": {
+          "input": 44949,
+          "output": 366,
+          "cached": 40491,
+          "uncached": 4458,
+          "total": 45315
+        }
+      },
+      "baseline": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": false,
+        "addedTokens": 0,
+        "toolCalls": 3,
+        "patches": 1,
+        "failedCommands": 0,
+        "folds": 0,
+        "responses": 4,
+        "usage": {
+          "input": 63836,
+          "output": 388,
+          "cached": 60558,
+          "uncached": 3278,
+          "total": 64224
+        }
+      }
+    },
+    {
+      "task": "number-format",
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "sameEdits": true,
+      "baseline": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": false,
+        "addedTokens": 0,
+        "toolCalls": 4,
+        "patches": 1,
+        "failedCommands": 0,
+        "folds": 0,
+        "responses": 5,
+        "usage": {
+          "input": 69982,
+          "output": 446,
+          "cached": 67444,
+          "uncached": 2538,
+          "total": 70428
+        }
+      },
+      "optimized": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": true,
+        "addedTokens": 124,
+        "toolCalls": 4,
+        "patches": 1,
+        "failedCommands": 1,
+        "folds": 0,
+        "responses": 4,
+        "usage": {
+          "input": 59634,
+          "output": 417,
+          "cached": 43479,
+          "uncached": 16155,
+          "total": 60051
+        }
+      }
+    },
+    {
+      "task": "number-format",
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "sameEdits": true,
+      "optimized": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": true,
+        "addedTokens": 124,
+        "toolCalls": 4,
+        "patches": 1,
+        "failedCommands": 1,
+        "folds": 0,
+        "responses": 4,
+        "usage": {
+          "input": 59673,
+          "output": 433,
+          "cached": 55275,
+          "uncached": 4398,
+          "total": 60106
+        }
+      },
+      "baseline": {
+        "validated": true,
+        "verificationPassed": true,
+        "sourceSupplied": false,
+        "addedTokens": 0,
+        "toolCalls": 4,
+        "patches": 1,
+        "failedCommands": 0,
+        "folds": 0,
+        "responses": 5,
+        "usage": {
+          "input": 70004,
+          "output": 458,
+          "cached": 67458,
+          "uncached": 2546,
+          "total": 70462
+        }
+      }
+    }
+  ],
+  "summary": {
+    "saved": 58532,
+    "savedPct": 21.73,
+    "meets20Pct": true
+  }
+}
