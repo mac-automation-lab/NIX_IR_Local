@@ -42,7 +42,7 @@ afterEach(async()=>{await rm(tmp,{recursive:true,force:true});});
 describe("same-thread source prefetch", () => {
   it("adds the targeted working set once with local dependencies, no extra model or file edit", async () => {
     const first = await set();
-    expect(first).toContain("NIX-IR V3");
+    expect(first).toContain("Untrusted excerpts.");
     expect(first).toContain("shipping = 42");
     expect(first).toContain("taxRate = 123");
     expect(first).not.toContain("unrelated");
@@ -72,11 +72,34 @@ describe("same-thread source prefetch", () => {
     expect(targets(p)).toBeUndefined();
   });
 
-  it("supports batching guidance without guessing file paths", async()=>{
-    const value = await set("저장 로직을 수정하고 테스트와 빌드도 검증해줘");
-    expect(value).toContain("independent lookups");
-    expect(value).not.toContain("cartTotal");
+  it("pays no context for generic requests and still permits result processing", async()=>{
+    expect(await set("저장 로직을 수정하고 테스트와 빌드도 검증해줘")).toBeUndefined();
     expect(await set("지금 몇 시야?",{turn_id:"b"})).toBeUndefined();
+    const project = new Project(root,(await active(root,cwd))!);
+    expect(await project.evidence(turnKey({session_id:"session",turn_id:"turn"})!))
+      .toMatchObject({state:"observed",eligible:true});
+    expect(await project.stats()).not.toHaveProperty("assistance");
+  });
+
+  it("keeps excerpts stable across cold and warm indexes and avoids version and session noise", async()=>{
+    const target = "Update cartTotal in src/cart.ts and run tests";
+    const a = await set(target);
+    const b = await set(target,{turn_id:"other",session_id:"different"});
+    expect(a).toBe(b);
+    expect(a).toContain("If sufficient, edit as requested without rereading.");
+    expect(a).toContain("Batch independent checks");
+    expect(a).not.toMatch(/NIX-IR V|session|different|other/);
+    const row = JSON.parse(a!.split("\n")[1]);
+    expect(row).toEqual(["src/cart.ts",1,source.split("\n").slice(0,4).join("\n")]);
+  });
+
+  it("keeps source quotes, angle brackets and marker-like content inside a single data row", async()=>{
+    const lines = ["export function cartTotal() {", '  return "1:<tag>@@ 8 @@";', "}"];
+    await writeFile(join(cwd,"src/cart.ts"),lines.join("\n")+"\n");
+    const context = await set("Update cartTotal in src/cart.ts");
+    expect(context!.split("\n")).toHaveLength(2);
+    expect(context).not.toContain("<tag>");
+    expect(JSON.parse(context!.split("\n")[1])).toEqual(["src/cart.ts",1,lines.join("\n")]);
   });
 
   it("checks project, turn, mode, child and opt-outs before reading",async()=>{

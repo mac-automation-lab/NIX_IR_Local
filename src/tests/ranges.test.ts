@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectRanges, selectStyleFocus } from "../optimize/ranges.js";
+import { selectRanges, selectStyleEdit, selectStyleFocus } from "../optimize/ranges.js";
 
 const style = "src/card.module.css";
 const rules = [
@@ -81,6 +81,73 @@ describe("explicit CSS breakpoint requests", () => {
     expect(await selectStyleFocus(style, source, [".label"], "480px 이상")).toBeUndefined();
     expect(await selectStyleFocus("src/page.js", source, [".tile"], "480px 이하")).toBeUndefined();
     expect(await selectStyleFocus(style, source + "\u0000", [".tile"], "480px 이하")).toBeUndefined();
+  });
+});
+
+describe("automatic CSS size edits", () => {
+  const rows = [
+    ".chip { width: 10px; height: 10px; }",
+    "@media (orientation: portrait) {",
+    "  @container panel (max-width: 480px) {",
+    "    .chip { color: green; content: 'width: 1px'; }",
+    "    .chip button {",
+    "      width: 20px; /* retain the exact declarations */",
+    "      height: 18px;",
+    "      display: grid;",
+    "    }",
+    "    .chip button { min-width: 12px; }",
+    "    .chip button { max-height: 36px; }",
+    "    .chip button { min-inline-size: 10px; }",
+    "    .toolbar { padding-inline-end: 40px; }",
+    "    .toolbar { margin-bottom: 4px; }",
+    "  }",
+    "  @container panel (max-width: 22rem) {",
+    "    .toolbar { padding-inline-end: 24px; }",
+    "  }",
+    "}",
+  ];
+  const source = rows.join("\r\n");
+  const prompt = "480px 이하의 .chip 버튼을 28×28px로 변경하고 480px와 22rem 조건에서 .toolbar의 padding-inline-end도 수정";
+  const symbols = [".chip", ".toolbar"];
+  it("keeps whole editable rules, constraints and exact ancestors at every requested width", async () => {
+    const result = await selectStyleEdit(style, source, symbols, prompt);
+    const broad = await selectStyleFocus(style, source, symbols, prompt);
+    expect(result?.hits).toEqual(symbols);
+    expect(result?.text).toContain("@@ 2 @@\n" + rows.slice(1, 3).join("\r\n"));
+    expect(result?.text).toContain("@@ 5 @@\n" + rows.slice(4, 13).join("\r\n"));
+    expect(result?.text).toContain("@@ 15 @@\n" + rows.slice(14).join("\r\n"));
+    expect(result?.text).not.toMatch(/green|margin-bottom/);
+    expect(result!.text.length).toBeLessThan(broad!.text.length);
+    expect(broad?.text).toContain("margin-bottom");
+    expect((await selectRanges(style, source, symbols))?.text).toContain(rows[0]);
+  });
+
+  it("preserves named properties and competing size rules", async () => {
+    const result = await selectStyleEdit(style, source.replace("min-width: 12px", "width: min(2em, 50%)"),
+      [".chip"], "Change .chip color and size to 22px x 26px under 480px");
+    expect(result).toBeUndefined(); // every matched rule would be needed
+    const also = source.replace("min-width: 12px", "width: min(2em, 50%)");
+    const bySize = await selectStyleEdit(style, also, [".chip"], "Set .chip to 22px x 26px under 480px");
+    expect(bySize?.text).toContain("width: min(2em, 50%)");
+    expect(bySize?.text).toContain(rows[5]);
+  });
+
+  it("falls back on uncertain, missing, malformed or unsupported inputs", async () => {
+    for (const text of [source.replace("height: 18px;", "line-height: 16px;"),
+      source.replaceAll("padding-inline-end", "margin-inline-end"),
+      source.replace("width: 20px;", "content: 'width: 10px';"),
+      source.replace("display: grid;", "&:hover { color: pink; }"),
+      source.replace("display: grid;", "bad;"),
+      source.replace(rows[16], "    .toolbar { color: green; }"),
+      source + "\0", source + "}", source + "password = 0"]) {
+      expect(await selectStyleEdit(style, text, symbols, prompt)).toBeUndefined();
+    }
+    for (const phrase of [prompt.replace("28×28px", "28px"), prompt + " 전체", prompt + " 배경 색상",
+      "Change .chip to 20x20px", "Explain .chip 20x20px below 480px", prompt + " min-width:480px"]) {
+      expect(await selectStyleEdit(style, source, symbols, phrase)).toBeUndefined();
+    }
+    expect(await selectStyleEdit("src/chip.scss", source, symbols, prompt)).toBeUndefined();
+    expect(await selectStyleEdit(style, source, [...symbols, ".absent"], prompt)).toBeUndefined();
   });
 });
 

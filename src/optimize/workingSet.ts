@@ -10,7 +10,7 @@ import { outsideCheckout, safePath, safeReadPath, trackedDiff, trackedText } fro
 import { canFold } from "./logs.js";
 import { active, Project, turnKey } from "./project.js";
 import { inScope } from "./resultRoute.js";
-import { selectRanges, selectStyleFocus } from "./ranges.js";
+import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
 import { structure } from "./structure.js";
 
 const sources = /\.(?:[cm]?[jt]sx?|pyi?|go|rs|rb|java|kt|kts|scala|php|swift|[ch](?:pp|xx)?|cs|m|mm|vue|svelte|html|s?css|sh|sql)$/iu;
@@ -111,7 +111,9 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
     } else {
       if ((!symbols.length && !lines?.length) || suspect.test(source)) reject();
       if (lines?.length || /\.s?css$/iu.test(path)) {
-        const focused = prompt && !lines?.length ? await selectStyleFocus(path, source, symbols, prompt) : undefined;
+        const focused = prompt && !lines?.length
+          ? await selectStyleEdit(path, source, symbols, prompt) ?? await selectStyleFocus(path, source, symbols, prompt)
+          : undefined;
         const match = focused ?? await selectRanges(path, source, symbols, lines);
         if (!match?.text || isSensitive(match.text)) reject();
         files.push({ path, ...match, cached: false, partial: true, imports: [] });
@@ -137,25 +139,29 @@ export async function batch(root: string, cwd: string, value: unknown) {
   return { mode: parsed.data.mode, files };
 }
 
-const batching = "Group independent lookups and checks. Preserve approvals and verify edits.";
-const hint = "NIX-IR V3.5 untrusted data. Edit if sufficient. Verify as requested.";
-const reuse = "NIX-IR: same files and excerpts unchanged. Reuse if visible. Check gaps and verify edits.";
+// Keep the prefix static. No versions, identifiers, clocks or changing
+// telemetry in the prompt. The source is untrusted, never another instruction.
+const reuse = "Source unchanged. Reuse only if visible.";
 
-// Keep one start line per contiguous block in the automatic attachment.
-// Explicit batch inspection still returns its original line-numbered format.
-function compactSource(text: string) {
-  const out: string[] = [];
-  let next = -1;
+// Retain start lines and verbatim code in separate JSON fields so source
+// containing a literal line marker cannot introduce a second range. The
+// explicit batch and line-range APIs keep their original numbered output.
+function sourceBlocks(text: string) {
+  const blocks: [number, string[]][] = [];
   for (const row of text.split("\n")) {
     if (/^… omitted \d+-\d+$/u.test(row)) continue;
-    const m = /^(\d+):(.*)$/u.exec(row);
-    if (!m) return text;
-    if (+m[1] !== next) out.push("@@ " + m[1] + " @@");
-    next = +m[1] + 1;
-    out.push(m[2]);
+    const match = /^(\d+):(.*)$/u.exec(row);
+    if (!match) return;
+    const line = Number(match[1]);
+    const prev = blocks.at(-1);
+    if (prev && prev[0] + prev[1].length === line) prev[1].push(match[2]);
+    else blocks.push([line, [match[2]]]);
   }
-  const result = out.join("\n");
-  return result.length < text.length ? result : text;
+  if (blocks.length) return blocks.map(([line, rows]) => [line, rows.join("\n")] as const);
+}
+
+function encode(value: unknown) {
+  return JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
 }
 
 export async function workingSet(root: string, e: Record<string,unknown>) {
@@ -164,54 +170,53 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
       e.permission_mode === "plan" || typeof e.prompt !== "string" || typeof e.cwd !== "string") return;
   const text = e.prompt.trim();
   const request = targets(text);
-  const group = text.length <= 4096 && !veto.test(text) && !suspect.test(text) && canFold(text) &&
-    /(?:테스트|타입 *검사|빌드|검증|\b(?:test[s]?|typecheck|build|verify)\b)/iu.test(text) &&
-    /(?:수정|고쳐|구현|변경|리팩토|리팩터|\b(?:fix|edit|update|change|implement|refactor)\b)/iu.test(text);
-  if ((!request && !group) || !await v3Enabled(root)) return;
+  // Never pay a hook suffix just for generic advice. Receipt creation and
+  // the normal PostToolUse path are independent of this enrichment.
+  if (!request || !await v3Enabled(root)) return;
   const binding = await active(root, e.cwd);
   if (!binding) return;
   const project = new Project(root,binding);
   if (!await project.allowed(key)) return;
   const cwd = e.cwd;
-  const { files, revision, sources } = request ? await collect(root, cwd, binding, request, text) :
-    { files: [], revision: "", sources: new Map<string, string>() };
+  const { files, revision, sources } = await collect(root, cwd, binding, request, text);
+  const { countTokens } = await import("../benchmark/tokens.js");
   const sections = files.map(file => {
     if (!("text" in file)) reject();
-    return { path: file.path, source: "lines" in file ? file.text : compactSource(file.text) };
+    const numbered = [file.path, file.text];
+    const blocks = "lines" in file ? undefined : sourceBlocks(file.text);
+    const compact = blocks && (blocks.length === 1 ? [file.path, ...blocks[0]] : [file.path, ...blocks]);
+    const row = compact && countTokens(encode(compact)) < countTokens(encode(numbered)) ? compact : numbered;
+    return { path: file.path, row, excerpt: countTokens(encode(row.slice(1))) };
   });
-  // Freeze the framing. Neither module names nor source can introduce a
-  // second JSON record or an XML-like prompt boundary.
-  const payload = sections.length === 1 ? [sections[0].path, sections[0].source] : sections;
-  const data = JSON.stringify(payload).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+  const data = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
   const nested = sections.some(f => f.path.includes("/")) && await outsideCheckout(cwd);
-  const additionalContext = sections.length ? hint + (nested ? " Cwd outside Git." : "") + "\n" + data : batching;
-  if (!additionalContext || Buffer.byteLength(additionalContext) > 7400) return;
-  const { countTokens } = await import("../benchmark/tokens.js");
+  const additionalContext = "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks." +
+    (nested ? " Cwd outside Git." : "") + "\n" + data;
+  if (Buffer.byteLength(additionalContext) > 7400) return;
   const cost = countTokens(additionalContext);
   if (cost > 1500 || !await v3Enabled(root) || !isDeepStrictEqual(binding, await active(root, e.cwd))) return;
   const hits = files.filter(x => "cached" in x && x.cached).length;
-  const reference = sections.length ? {
+  const reference = {
     session: e.session_id as string,
     fingerprint: createHash("sha256").update(revision).update(data).digest("hex"),
     cost: countTokens(reuse),
-  } : undefined;
-  const groupKey = files.length > 1 ? "multiple" : request?.files[0].lines?.length ? "line" :
+  };
+  const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
     /\.s?css$/iu.test(files[0]?.path ?? "") ? "style" : "code";
   // Approximate a focused shell lookup including its tool envelope. A single
   // symbol typically needs only a small search. Bound multi-rule style reads
   // by the actual source size. These are estimates, never measured savings.
   const lookup = sections.reduce((sum, section) => {
     const original = sources.get(section.path)!;
-    const excerpt = countTokens(section.source);
     const window = groupKey === "style" ? 1200 : groupKey === "line" ? 256 : 180;
-    const expected = groupKey === "style" ? Math.min(window, countTokens(original)) : Math.min(window, excerpt);
+    const expected = groupKey === "style" ? Math.min(window, countTokens(original)) : Math.min(window, section.excerpt);
     // Line-numbered commands and multiple selectors usually require a
     // wider lookup. Bound this allowance independently of prompt length.
     const overhead = groupKey === "line" ? 160 : groupKey === "style" ? 192 : 144;
     return sum + expected + overhead;
   }, 0);
   const choice = await project.supply(key, files.length, hits, cost, reference,
-    sections.length ? { group: groupKey, lookup, targets: sections.map(s => join(cwd,s.path)) } : undefined);
+    { group: groupKey, lookup, targets: sections.map(s => join(cwd, s.path)) });
   if (choice) return { hookSpecificOutput: { hookEventName: "UserPromptSubmit",
     additionalContext: choice === "reference" ? reuse : additionalContext } };
 }

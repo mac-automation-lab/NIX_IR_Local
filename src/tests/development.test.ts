@@ -21,20 +21,20 @@ const sample = {
 };
 
 describe("development A/B menu sample", () => {
-  it("keeps regressions visible and stores only anonymous totals", async () => {
+  it.each(["3.5.0", "3.6.0"])("keeps %s regressions visible and stores only anonymous totals", async version => {
     expect(standardCredits(off)).toBe(0.148);
     expect(standardCredits(on)).toBe(0.1395);
     expect(await readDevelopment(root)).toBeUndefined();
     const expected = { pairs:4, before:{ cached:800, uncached:200, output:100 },
       after:{ cached:450, uncached:300, output:75 } };
-    await recordDevelopment(root, { ...sample, extra:"sensitive text" });
+    await recordDevelopment(root, { ...sample, version, extra:"sensitive text" });
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual(expected);
     expect((await lstat(file)).mode & 0o777).toBe(0o600);
     expect((await menuReport(root, root)).development).toEqual(expected);
   });
   it("rejects inconsistent inputs, unmatched pairs and a different credit basis", async () => {
     const saved = await recordDevelopment(root, sample);
-    for (const changes of [{model: "other"}, {estimatedOnly:false}, { weightsPerMillion:{} },
+    for (const changes of [{version:"unknown"}, {model: "other"}, {estimatedOnly:false}, { weightsPerMillion:{} },
       ...[{valid:false},{wire:false},{runs:3},{off:{...off,uncached:150}},{on:{...on,total:900}}]
         .map(data=>({aggregate:{...sample.aggregate,...data}}))]) {
       await expect(recordDevelopment(root, {...sample,...changes})).rejects.toThrow();

@@ -49,12 +49,12 @@ describe("project prefetch budget", () => {
     for (const turn of ["equal", "too-large", "max", "over"]) await project.permit(key(turn));
     expect(await supply("equal", 168)).toBe("full");
     expect(await supply("too-large", 167)).toBeUndefined();
-    expect(await supply("max", 2000, 640)).toBe("full");
-    expect(await supply("over", 2000, 641)).toBeUndefined();
+    expect(await supply("max", 2000, 256)).toBe("full");
+    expect(await supply("over", 2000, 257)).toBeUndefined();
     expect(await project.evidence(key("too-large"))).toMatchObject({ contextWithheld: true, eligible: true });
     expect(await project.evidence(key("too-large"))).not.toHaveProperty("suppliedFiles");
     expect(await project.stats()).toMatchObject({
-      saved: 0, commands: 0, assistance: { requests: 2, files: 2, addedTokens: 720, withheld: 2 },
+      saved: 0, commands: 0, assistance: { requests: 2, files: 2, addedTokens: 336, withheld: 2 },
     });
   });
 
@@ -96,6 +96,18 @@ describe("project prefetch budget", () => {
     await project.clearReads(session);
     expect(await supply("cleared")).toBe("full");
     expect(await project.stats()).toMatchObject({ assistance: { withheld: 1, readAgain: 2 } });
+  });
+
+  it("limits new input for frequent rereads but still allows a cheap reference", async () => {
+    await sample("one", true);
+    await sample("two", true);
+    await sample("three", false);
+    for (const id of ["at-cap","past-cap","other-group","reuse"]) await project.permit(key(id));
+    expect(await supply("at-cap", 2000, 128)).toBe("full");
+    expect(await supply("past-cap", 2000, 129)).toBeUndefined();
+    expect(await supply("other-group", 2000, 129, "line")).toBe("full");
+    expect(await supply("reuse", 2000, 129, "code", "one")).toBe("reference");
+    expect(await project.stats()).toMatchObject({ saved: 0, assistance: { withheld: 1, reused: 1 } });
   });
 
   it("uses only the latest eight samples and counts an even split as costly", async () => {

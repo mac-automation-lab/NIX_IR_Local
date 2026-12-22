@@ -107,7 +107,7 @@ const measured = z.object({
 }).refine(v => v.input === v.uncached + v.cached && v.total === v.input + v.output)
   .transform(({ uncached, cached, output }) => ({ uncached, cached, output }));
 const verified = z.object({
-  version: z.literal("3.5.0"), model: z.literal("gpt-6.2-astra"), estimatedOnly: z.literal(true),
+  version: z.enum(["3.5.0", "3.6.0"]), model: z.literal("gpt-6.2-astra"), estimatedOnly: z.literal(true),
   weightsPerMillion: z.object({ uncached: z.literal(200), cached: z.literal(10), output: z.literal(1000) }),
   aggregate: z.object({ valid: z.literal(true), wire: z.literal(true), runs: positive.multipleOf(2),
     off: measured, on: measured }),

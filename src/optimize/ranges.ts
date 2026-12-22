@@ -104,10 +104,32 @@ function matchingWidths(head: string, widths: Widths) {
   return matches;
 }
 
+type SizeEdit = {
+  required: Set<string>; mentioned: Set<string>; families: Set<string>; found: Set<string>; skipped: boolean;
+};
+
+// An explicit two-dimensional edit can target a small subset of responsive
+// rules. Keep constraints and shorthand/longhand siblings of named properties.
+// Unqualified spacing or typography requests need the broader selector view.
+function sizeEdit(prompt: string): SizeEdit | undefined {
+  if (!/(?:수정|바꿔|바꾸|변경|조정|\b(?:change|edit|set|resize|adjust|update)\b)/iu.test(prompt) ||
+      !/(?<![\w.+-])\d+(?:\.\d+)?\s*(?:px|em|rem)?\s*[×x]\s*\d+(?:\.\d+)?(?:px|em|rem)\b/iu.test(prompt) ||
+      /(?:색상|배경|테두리|글꼴|폰트|분석|설명|\b(?:analyze|explain|review|audit|spacing|typography)\b)/iu.test(prompt)) return;
+  const mentioned = new Set(Array.from(prompt.toLowerCase().matchAll(/(?<![.#\w-])[a-z][a-z0-9-]*\b/gu), m => m[0]));
+  const required = new Set(["width", "height"]);
+  for (const name of mentioned) {
+    if (/^(?:padding|margin|gap|inset|color|background|font|border|display|opacity)(?:-|$)/u.test(name))
+      required.add(name);
+  }
+  if (/여백|간격/u.test(prompt) && ![...required].some(n => /^(?:padding|margin|gap)/u.test(n))) return;
+  const families = new Set(Array.from(required, key => key.split("-", 1)[0]));
+  return { required, mentioned, families, found: new Set(), skipped: false };
+}
+
 // A bounded CSS scanner. Skip comments, quoted values and attribute selectors
 // while looking for class names. Keep the original source for rendering.
-function styleRanges(source: string, wanted: Set<string>, widths?: Widths): Match[] {
-  type Rule = { start: number; open: number; names: string[]; childHit: boolean; conditions?: string[] };
+function styleRanges(source: string, wanted: Set<string>, widths?: Widths, edit?: SizeEdit): Match[] {
+  type Rule = { start: number; open: number; names: string[]; childHit: boolean; conditions?: string[]; relevant?: boolean };
   const stack: Rule[] = [], result: Match[] = [];
   const covered = new Set<string>();
   let row = 0, start = -1, selector = "", quote = "", comment = false, square = 0, round = 0;
@@ -142,6 +164,20 @@ function styleRanges(source: string, wanted: Set<string>, widths?: Widths): Matc
       selector += char;
       continue;
     }
+    const current = stack.at(-1);
+    if (edit && current?.names.length) {
+      // Nested selectors, escaped declarations and malformed properties are
+      // ambiguous. Let the ordinary selector scanner handle the entire rule.
+      if (char === "{" || escaped) return [];
+      if (selector.trim()) {
+        const key = /^\s*([a-z-][\w-]*)\s*:/iu.exec(selector)?.[1].toLowerCase();
+        if (!key) return [];
+        edit.found.add(key);
+        if (/^(?:(?:min-|max-)?(?:width|height|inline-size|block-size)|box-sizing|aspect-ratio|flex(?:-basis)?|all)$/u.test(key) ||
+            edit.mentioned.has(key) || edit.families.has(key.split("-", 1)[0]))
+          current.relevant = true;
+      }
+    }
     if (char === "{") {
       if (stack.length >= 32 || !selector.trim()) return [];
       const head = selector.trim().replace(/\s+/gu, " ");
@@ -162,6 +198,10 @@ function styleRanges(source: string, wanted: Set<string>, widths?: Widths): Matc
     } else if (char === "}") {
       const rule = stack.pop();
       if (!rule) return [];
+      if (edit && rule.names.length && !rule.relevant) {
+        edit.skipped = true;
+        rule.names.length = 0;
+      }
       if (rule.names.length || rule.childHit) {
         if (rule.conditions) for (const value of rule.conditions) covered.add(value);
         const parent = stack.at(-1);
@@ -179,6 +219,20 @@ function styleRanges(source: string, wanted: Set<string>, widths?: Widths): Matc
   return stack.length || comment || quote || square || round || (widths && covered.size !== widths.size) ? [] : result;
 }
 
+/** Optional automatic excerpt for explicitly sized CSS edits. Keep whole
+ * matching rules and all enclosing conditions. Never narrow a manual read. */
+export async function selectStyleEdit(path: string, source: string, symbols: string[], prompt: string) {
+  if (!/\.css$/iu.test(path)) return;
+  const widths = requestedWidths(prompt);
+  const edit = widths && sizeEdit(prompt);
+  if (!edit) return;
+  const result = await select(path, source, symbols, [], widths, edit);
+  if (!result || !edit.skipped || !symbols.every(s => result.hits.includes(s)) ||
+      ![...edit.required].every(name => edit.found.has(name))) return;
+  const broad = await select(path, source, symbols, [], widths);
+  if (broad && result.lines < broad.lines && Buffer.byteLength(result.text) < Buffer.byteLength(broad.text)) return result;
+}
+
 /** Fall back to the general selector if any requested name or condition is absent. */
 export async function selectStyleFocus(path: string, source: string, symbols: string[], prompt: string) {
   if (!css.test(path)) return;
@@ -194,7 +248,7 @@ export async function selectRanges(path: string, source: string, symbols: string
   return select(path, source, symbols, lineNumbers);
 }
 
-async function select(path: string, source: string, symbols: string[], lineNumbers: number[], widths?: Widths) {
+async function select(path: string, source: string, symbols: string[], lineNumbers: number[], widths?: Widths, edit?: SizeEdit) {
   if (!safePath(path) || !source || Buffer.byteLength(source) > 192 * 1024 || isSensitive(source) ||
       /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]|\r(?!\n)/u.test(source) ||
       symbols.length > 24 || lineNumbers.length > 12) return;
@@ -214,7 +268,7 @@ async function select(path: string, source: string, symbols: string[], lineNumbe
     (css.test(path) && /^[.#]?[\p{L}_-][\p{L}\p{M}\p{N}_.# :>-]*$/u.test(name)))));
   const hits = new Set<string>();
   if (wanted.size) {
-    const matches = css.test(path) ? styleRanges(source, wanted, widths) :
+    const matches = css.test(path) ? styleRanges(source, wanted, widths, edit) :
       js.test(path) ? await scriptRanges(path, source, wanted).catch(() => []) : [];
     for (const { name, ranges } of matches) {
       for (const range of ranges) if (!include(range)) return;
@@ -231,7 +285,8 @@ async function select(path: string, source: string, symbols: string[], lineNumbe
   const blocks: string[] = [];
   for (const [first, last] of spans) {
     if (first > 0) blocks.push("…\n");
-    blocks.push("@@ " + (first + 1) + "-" + (last + 1) + "/" + rows.length + " @@\n",
+    const location = edit ? String(first + 1) : (first + 1) + "-" + (last + 1) + "/" + rows.length;
+    blocks.push("@@ " + location + " @@\n",
       rows.slice(first, last + 1).join(""));
   }
   if (spans.at(-1)![1] < rows.length - 1) blocks.push("…");

@@ -41,6 +41,8 @@ test("backs up before a failed upgrade and restores only the managed payloads an
   const original = [entry, old, catalog, config, signature, switchFile];
   for (const file of original) await put(file, "prior");
   await put(executable, "signed", 0o755);
+  // Test a known original mode even when the caller uses umask 077.
+  await chmod(executable, 0o755);
   const others = [join(bindings, "project-a.json"), join(bindings, "project-a.label"),
     join(options.home, ".nix-ir/.phrases/project-a.json"), join(options.home, ".nix-ir/.v2/project-a.json"),
     join(options.codexHome, "plugins/cache/personal/other/manifest.json"), join(options.home, "plugins/other/a")];

@@ -214,7 +214,10 @@ export class Project {
         const recent = s.permits.filter(r => r.settled && !r.denied && r.expires > now &&
           r.context?.category === budget.group).slice(-8);
         const costly = recent.length >= 3 && 2 * recent.filter(r => r.context?.readAgain).length >= recent.length;
-        if (addedTokens > 640 || (addedTokens + 4) * (costly ? 3 : 2) > budget.lookup) {
+        // Bound new input even for expensive estimated lookups. Reuse has
+        // already been checked, and a withheld excerpt cannot count as saved.
+        const cap = costly ? 128 : 256;
+        if (addedTokens > cap || (addedTokens + 4) * (costly ? 3 : 2) > budget.lookup) {
           p.withheld = true;
           a.withheld = (a.withheld ?? 0) + 1;
           return "withheld" as const;
