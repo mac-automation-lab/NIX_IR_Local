@@ -58,6 +58,7 @@ describe("V2.1 per-project observations", () => {
     expect(await project.observeResult(key)).toBe("allowed");
     await project.permit(key, false);
     expect(await project.observeResult(key)).toBe("raw_requested");
+    expect(await project.evidence(key)).toMatchObject({ denialReason: "raw_requested" });
     expect(await project.record(500, 200, 7, key)).toBe(false);
     await project.permit(key, false, "sensitive_detected");
     await project.permit(key, true);
@@ -68,7 +69,7 @@ describe("V2.1 per-project observations", () => {
       commands: 2, folds: 0, before: 0, after: 0, saved: 0, repeats: 0,
       reasons: { raw_requested: 1, sensitive_detected: 1 },
     });
-    expect(await project.evidence(key)).toMatchObject({ automaticFolds: 0, eligible: false });
+    expect(await project.evidence(key)).toMatchObject({ automaticFolds: 0, eligible: false, denialReason: "sensitive_detected" });
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 5 * 3600 * 1000);
     expect(await project.observeResult(key)).toBe("missing_permit");
     expect(await project.skip("short_log", key)).toBe(false);
@@ -91,6 +92,10 @@ describe("V2.1 per-project observations", () => {
     });
     expect(await readFile(path, "utf8")).toBe(original);
     expect(await project.observeResult(key)).toBe("raw_requested");
+    // Legacy receipts block folding, but do not identify why they were denied.
+    const evidence = await project.evidence(key);
+    expect(evidence).toMatchObject({ eligible: false, automaticFolds: 0 });
+    expect(evidence).not.toHaveProperty("denialReason");
     await project.record(500, 200, 10);
     await project.query();
     expect(await project.stats()).toMatchObject({

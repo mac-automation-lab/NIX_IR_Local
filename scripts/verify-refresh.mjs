@@ -205,6 +205,11 @@ try {
   assert.equal(blocked.state, "post-observed");
   assert.match(blocked.advice, /다음 요청/);
   assert.doesNotMatch(blocked.advice, /Hooks/);
+  const adviceFor = denialReason => coverage({ ...sample, lastTurn: { ...denied, denialReason } }).advice;
+  assert.match(adviceFor("raw_requested"), /원문 출력 요청/);
+  assert.doesNotMatch(adviceFor("raw_requested"), /민감정보/);
+  assert.match(adviceFor("sensitive_detected"), /민감정보/);
+  assert.doesNotMatch(adviceFor("sensitive_detected"), /원문/);
   assert.equal(coverage({ ...sample, lastTurn: { ...observed, eligible: true } }).advice, null);
   assert.equal(coverage({ ...sample, lastTurn: { ...denied, automaticFolds: 1 } }).state, "fold-observed");
   assert.equal(coverage({ ...sample, lastTurn: { ...observed, automaticFolds: 1 } }).state, "fold-observed");

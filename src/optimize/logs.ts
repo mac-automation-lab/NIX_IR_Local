@@ -90,7 +90,12 @@ function clarificationAllowsFold(text: string) {
       // direct requests, but ignore a past-tense diagnostic in the preamble.
       const question = row.question.replace(
         /(?:현상|문제|오류|상황|증상|동작)(?:을|를)? *재현(?:했습니다|했어요|됐습니다|됐어요)/gu, "확인했습니다");
-      return plainAllowsFold(row.answer) && plainAllowsFold(question);
+      // The host echoes the whole confirmation. A declarative sentence about
+      // preserving settings is not an instruction to reproduce tool output.
+      // Only ignore complete, known subjects here, never the user's answer.
+      const request = question.replace(
+        /(^|[.!?,]\s+)(?:기존\s+)?(?:Composer와\s+)?(?:손쉬운\s+사용\s+|앱\s+|훅\s+)?(?:권한|설정)(?:은|는|을|를)\s+그대로\s+유지합니다\.(?=\s|$)/gu, "$1설정 확인.");
+      return plainAllowsFold(row.answer) && plainAllowsFold(request);
     });
   } catch { return false; }
 }
@@ -101,11 +106,19 @@ export function canFold(prompt: string) {
   return !isSensitive(text) && clarificationAllowsFold(text);
 }
 
+// Match a question about a past decision, not a request to make that
+// decision. Keep the rest of the message subject to every raw-output rule.
+function decisionMentions(text: string) {
+  return text
+    .replace(/(^|[\s(])왜\s+[“"'‘`]?원문\s*유지[”"'’`]?(?=(?:로|라고)\s*(?:판정|분류|표시|처리)(?:된|됐|되었|했|되나요|되는지))/gu, "$1왜 상태")
+    .replace(/(^|[\s(])[“"'‘`]?원문\s*유지[”"'’`]?(?=(?:(?:로|라고)\s*(?:판정|분류|표시|처리)(?:된|되는)|\s*판정(?:의)?)\s*(?:사유|원인|이유))/gu, "$1상태");
+}
+
 function plainAllowsFold(prompt: string) {
   if (/전체 *(?:파일|코드|소스|내용)|(?:파일|코드|소스|내용) *(?:전체|전부)|(?:다시|새로) *전부 *읽|축약 *말고|\b(?:full|complete|entire|raw|original) (?:source|code|text|files?)\b/iu.test(prompt))
     return false;
   return !!prompt.trim() && !isSensitive(prompt) &&
-    !/원문|그대로|전문|모든 *줄|전체 *(?:로그|출력)|(?:로그|출력) *(?:전체|전부)|생략|한 *줄씩|복사|누락|재현|줄 *번호|줄 *수를|저장해|붙여|바이트|(?:압축|축약) *(?:금지|없이|하지)|\b(?:verbatim|unmodified|unabridged|byte[- ]for[- ]byte|copy|reproduce|no (?:folding|compression)|(?:raw|exact|full|complete|entire|original) (?:file|logs?|output|contents?)|(?:every|all|each) lines?|line numbers?)\b/iu.test(prompt);
+    !/원문|그대로|전문|모든 *줄|전체 *(?:로그|출력)|(?:로그|출력) *(?:전체|전부)|생략|한 *줄씩|복사|누락|재현|줄 *번호|줄 *수를|저장해|붙여|바이트|(?:압축|축약) *(?:금지|없이|하지)|\b(?:verbatim|unmodified|unabridged|byte[- ]for[- ]byte|copy|reproduce|no (?:folding|compression)|(?:raw|exact|full|complete|entire|original) (?:file|logs?|output|contents?)|(?:every|all|each) lines?|line numbers?)\b/iu.test(decisionMentions(prompt));
 }
 
 // Only simple commands. Never rewrite command strings, pipes or exit codes.

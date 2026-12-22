@@ -22,6 +22,34 @@ const exception = "TypeError: missing item\n    at run (/app/checkout.ts:9:15)\n
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("V2.1 log decision", () => {
+  it("distinguishes status questions from commands and rechecks the remaining text", () => {
+    for (const prompt of ["이번 턴은 왜 원문 유지로 판정된 거야? 원인을 확인해줘",
+      "왜 ‘원문 유지’로 표시됐어?", "원문 유지로 판정된 이유를 찾아줘", "원문 유지 판정의 원인을 확인해줘"])
+      expect(canFold(prompt), prompt).toBe(true);
+    for (const prompt of ["원문 유지", "원문 유지로 판정해 줘", "로그를 원문 유지로 처리했으면 좋겠어",
+      "왜 원문 유지로 판정된거야? 전체 로그도 보여줘", "왜 원문 유지로 판정됐어? 원문을 보여줘",
+      "왜 원문 유지로 판정됐어? 요약하지 말고 그대로 출력", "원문 유지 판정의 원인, 압축 없이 알려줘",
+      "왜 원문 유지로 판정된 거야? password=private"])
+      expect(canFold(prompt), prompt).toBe(false);
+  });
+
+  it("exempts only an echoed declaration about retaining access, never output or an answer", () => {
+    const answer = "기존 훅만 등록";
+    const reply = (question: string, choice = answer) => "<send_user_message_question_reply>\n" + JSON.stringify([{
+      questionItemId: JSON.stringify(["request_user_input_async", "call_access_example", 0]),
+      question, answer: choice,
+    }]) + "\n</send_user_message_question_reply>";
+    const notice = "기존 훅만 등록할까요? 설치 범위를 제한하며, 기존 Composer와 손쉬운 사용 권한은 그대로 유지합니다.";
+    expect(canFold(reply(notice))).toBe(true);
+    expect(canFold(reply("기존 설정을 그대로 유지합니다. 계속할까요?"))).toBe(true);
+    expect(canFold(reply(notice, "전체 출력도 그대로 보여줘"))).toBe(false);
+    expect(canFold(reply(notice, "기존 설정을 그대로 유지합니다."))).toBe(false);
+    expect(canFold(reply(notice + " 로그를 그대로 유지할까요?", "네"))).toBe(false);
+    expect(canFold(reply("로그는 그대로 유지합니다. 계속할까요?", "네"))).toBe(false);
+    expect(canFold(reply(notice + " password=private"))).toBe(false);
+    expect(canFold(notice)).toBe(false);
+  });
+
   it("distinguishes a clarification answer from quoted diagnostics without relaxing direct opt-outs", () => {
     const row = {
       questionItemId: JSON.stringify(["request_user_input_async", "call_example", 0]),
@@ -132,7 +160,8 @@ describe("V2.1 log decision", () => {
         question: "현상을 재현했습니다. 설정을 다시 켰나요?",
         answer: "다시 켰어요",
       }]) + "\n</send_user_message_question_reply>";
-      await submit("앱을 재시작하지 않고 로그를 확인해 줘");
+      await submit("테스트 결과는 왜 원문 유지로 판정된거죠? 이유를 알려주세요.");
+      await submit(answer.replace("현상을 재현했습니다.", "기존 Composer와 손쉬운 사용 권한은 그대로 유지합니다."));
       await submit(answer);
       expect(await run()).toMatchObject({ decision: "block" });
       await submit("이제 전체 로그를 그대로 보여줘");

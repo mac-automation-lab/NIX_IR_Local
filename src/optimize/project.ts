@@ -381,6 +381,7 @@ export class Project {
     return { state: "observed" as const, submittedAt: receipt.submittedAt,
       ...(receipt.delegatedAt && { delegatedAt: receipt.delegatedAt }), firstBashAt: receipt.postAt ?? null,
       eligible: !receipt.denied, automaticFolds: receipt.folded ?? 0,
+      ...(receipt.denied && receipt.reason && { denialReason: receipt.reason }),
       ...(receipt.withheld && { contextWithheld: true }),
       ...(receipt.supplied !== undefined && { suppliedFiles: receipt.supplied }) };
   }
