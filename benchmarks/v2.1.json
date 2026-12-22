@@ -1,0 +1,159 @@
+{
+  "version": "2.1.0",
+  "mode": "offline",
+  "modelCalls": 0,
+  "node": "v20.11.0",
+  "typescript": "5.9.3",
+  "encoding": "o200k_base",
+  "scope": "tool body including replacement notice",
+  "cases": [
+    {
+      "name": "typescript",
+      "source": "command",
+      "exitCode": 2,
+      "bytes": 3679,
+      "before": 1165,
+      "after": 305,
+      "saved": 860,
+      "savedPct": 73.82,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "test-failure",
+      "source": "command",
+      "exitCode": 1,
+      "bytes": 4330,
+      "before": 1013,
+      "after": 392,
+      "saved": 621,
+      "savedPct": 61.3,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "node-stack",
+      "source": "command",
+      "exitCode": 1,
+      "bytes": 7724,
+      "before": 2590,
+      "after": 591,
+      "saved": 1999,
+      "savedPct": 77.18,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "clock",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 1950,
+      "before": 600,
+      "after": 185,
+      "saved": 415,
+      "savedPct": 69.17,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "iso",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 5100,
+      "before": 1400,
+      "after": 217,
+      "saved": 1183,
+      "savedPct": 84.5,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "line",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 2240,
+      "before": 550,
+      "after": 183,
+      "saved": 367,
+      "savedPct": 66.73,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "location",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 4991,
+      "before": 1000,
+      "after": 299,
+      "saved": 701,
+      "savedPct": 70.1,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "tmp",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 2390,
+      "before": 600,
+      "after": 185,
+      "saved": 415,
+      "savedPct": 69.17,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "macTemp",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 5740,
+      "before": 1250,
+      "after": 211,
+      "saved": 1039,
+      "savedPct": 83.12,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "requestId",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 4800,
+      "before": 900,
+      "after": 197,
+      "saved": 703,
+      "savedPct": 78.11,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "uuid",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 5700,
+      "before": 1777,
+      "after": 1286,
+      "saved": 491,
+      "savedPct": 27.63,
+      "roundTrip": true,
+      "evidenceVerified": true
+    },
+    {
+      "name": "hash",
+      "source": "fixture",
+      "exitCode": 0,
+      "bytes": 5750,
+      "before": 1619,
+      "after": 1075,
+      "saved": 544,
+      "savedPct": 33.6,
+      "roundTrip": true,
+      "evidenceVerified": true
+    }
+  ],
+  "conflict": {
+    "reason": "conflicting_output_fields",
+    "originalIntact": true
+  }
+}

@@ -1,0 +1,264 @@
+import { createHash, randomUUID } from "node:crypto";
+import { constants, type Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, realpath, rename, rm, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { z } from "zod";
+import { assertSafe, IRFailure } from "../converter/validate.js";
+import { createTextStore } from "../host/textStore.js";
+
+export interface Binding {
+  directory: string;
+  project: string;
+  automatic?: true;
+}
+
+const marker = z.literal(true);
+const override = z.union([
+  z.object({ p: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/) }).strict(),
+  z.literal(false),
+]);
+
+async function inspect(path: string) {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new IRFailure("INVALID_BINDING", "auto");
+  }
+}
+
+function privateToUser(info: Stats) {
+  return !process.getuid || (info.uid === process.getuid() && (info.mode & 0o077) === 0);
+}
+
+async function registry(root: string, create = false) {
+  const base = resolve(root);
+  if (create) await mkdir(base, { recursive: true, mode: 0o700 });
+  const parent = await inspect(base);
+  if (!parent) return undefined;
+  if (!parent.isDirectory()) throw new IRFailure("INVALID_BINDING", "auto");
+  const dir = join(base, ".bindings");
+  if (create) await mkdir(dir, { recursive: true, mode: 0o700 });
+  const info = await inspect(dir);
+  if (!info) return undefined;
+  if (!info.isDirectory() || !privateToUser(info)) throw new IRFailure("INVALID_BINDING", "auto");
+  return dir;
+}
+
+// Only the physical directory's digest is stored. A checkout cannot supply its own settings.
+function key(directory: string) {
+  return createHash("sha256").update(directory).digest("hex");
+}
+
+async function read<T>(path: string, schema: z.ZodType<T>) {
+  const info = await inspect(path);
+  if (!info) return undefined;
+  if (!info.isFile() || !privateToUser(info)) throw new IRFailure("INVALID_BINDING", "auto");
+  let file;
+  try {
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const stat = await file.stat();
+    if (!stat.isFile() || !privateToUser(stat) || stat.nlink > 1 || stat.size > 256) {
+      throw new IRFailure("INVALID_BINDING", "auto");
+    }
+    const data = schema.parse(JSON.parse(await file.readFile("utf8")));
+    assertSafe(data);
+    return data;
+  } catch (error) {
+    // A concurrent disable may have removed the binding after inspection.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new IRFailure("INVALID_BINDING", "auto");
+  } finally {
+    await file?.close();
+  }
+}
+
+async function target(cwd: string) {
+  const directory = await realpath(cwd);
+  if (directory === dirname(directory) || directory === await realpath(homedir())
+    || !(await lstat(directory)).isDirectory()) {
+    throw new IRFailure("INVALID_DIRECTORY", "auto");
+  }
+  return directory;
+}
+
+async function write(root: string, name: string, value: boolean | { p: string }) {
+  const dir = await registry(root, true);
+  if (!dir) throw new IRFailure("INVALID_BINDING", "auto");
+  const path = join(dir, name);
+  const temp = path + "." + randomUUID();
+  try {
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: "wx", flush: true });
+    await rename(temp, path);
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+async function remove(path: string) {
+  try {
+    await unlink(path);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw new IRFailure("INVALID_BINDING", "auto");
+  }
+}
+
+export async function setAll(root: string, enabled: boolean): Promise<void> {
+  if (enabled) return write(root, "all.json", true);
+  const dir = await registry(root);
+  if (dir) await remove(join(dir, "all.json"));
+}
+
+export async function allEnabled(root: string): Promise<boolean> {
+  const dir = await registry(root);
+  if (!dir) return false;
+  return await read(join(dir, "all.json"), marker) === true;
+}
+
+// A second process for independent questions is an opt-in, even on upgrades.
+export async function setCompression(root: string, enabled: boolean) {
+  if (enabled) return write(root, "compress.json", true);
+  const dir = await registry(root);
+  if (dir) await remove(join(dir, "compress.json"));
+}
+
+export async function compressionEnabled(root: string) {
+  const dir = await registry(root);
+  return !!dir && await read(join(dir, "compress.json"), marker) === true;
+}
+
+export async function composerEnabled(root: string) {
+  const dir = await registry(root);
+  return !!dir && await read(join(dir, "composer.json"), marker) === true;
+}
+
+export async function setComposer(root: string, enabled: boolean) {
+  if (enabled) return write(root, "composer.json", true);
+  const dir = await registry(root);
+  if (dir) await remove(join(dir, "composer.json"));
+}
+
+export async function optimizationEnabled(root: string) {
+  const dir = await registry(root);
+  return !!dir && await read(join(dir, "optimize.json"), marker) === true;
+}
+
+export async function setOptimization(root: string, enabled: boolean) {
+  if (enabled) return write(root, "optimize.json", true);
+  const dir = await registry(root);
+  if (dir) await remove(join(dir, "optimize.json"));
+}
+
+// The master switch and existing per-folder exclusions still apply. This
+// additional opt-out lets an installation retain just the V2 behavior.
+export async function v3Enabled(root: string): Promise<boolean> {
+  if (process.env.NIX_IR_V3 === "0") return false;
+  const dir = await registry(root);
+  return !!dir && !await read(join(dir, "no-v3.json"), marker);
+}
+
+export async function setV3(root: string, enabled: boolean) {
+  if (!enabled) return write(root, "no-v3.json", true);
+  const dir = await registry(root);
+  if (dir) await remove(join(dir, "no-v3.json"));
+}
+
+// The macOS composer exposes a project label, not a filesystem path. Index
+// digests in both directions without persisting either the label or the path.
+function labelKey(name: string) {
+  return key(name.trim().normalize("NFC").toLowerCase());
+}
+
+export async function registerLabel(root: string, binding: Binding, label = basename(binding.directory)) {
+  if (!label.trim() || label.length > 256) throw new IRFailure("INVALID_LABEL", "composer");
+  const file = labelKey(label) + "." + key(binding.directory) + ".label";
+  const dir = await registry(root, true);
+  if (!dir) return;
+  // Without a Git or registered root boundary a future parent exclusion
+  // could apply here. Store only the boundary bit, never a pathname.
+  const boundary = !!await inspect(join(binding.directory, ".git")) ||
+    !!await read(join(dir, key(binding.directory) + ".root"), marker);
+  if (await read(join(dir, file), z.boolean()) !== boundary) await write(root, file, boundary);
+}
+
+// Unknown labels can use stateless rules in all-project mode only when there
+// are no exclusions. Never pool usage counts across ambiguous projects.
+export async function composerScope(root: string, label: string): Promise<string | undefined> {
+  const dir = await registry(root);
+  if (!dir || !await composerEnabled(root) || !await compressionEnabled(root)) return;
+  const files = await readdir(dir);
+  const names = files.filter(n => n.startsWith(labelKey(label) + ".") && /^[0-9a-f]{64}\.[0-9a-f]{64}\.label$/.test(n));
+  if (names.length > 1) return;
+  let unbounded = "";
+  if (names.length === 1 && label.trim()) {
+    const id = names[0].split(".")[1];
+    const boundary = await read(join(dir, names[0]), z.boolean());
+    if (boundary === undefined) return;
+    const local = await read(join(dir, id + ".json"), override);
+    if (local === false || !local && !await allEnabled(root)) return;
+    if (local || boundary) return id;
+    unbounded = id;
+  }
+  if (!await allEnabled(root)) return;
+  for (const name of files.filter(n => /^[0-9a-f]{64}\.json$/.test(n))) {
+    if (await read(join(dir, name), override) === false) return;
+  }
+  return unbounded;
+}
+
+/** Root boundaries are independent of manual bindings and opt-outs. */
+export async function registerRoot(root: string, cwd: string): Promise<void> {
+  const directory = await target(cwd);
+  await write(root, key(directory) + ".root", true);
+}
+
+export async function enable(root: string, cwd: string, project: string): Promise<Binding> {
+  const directory = await target(cwd);
+  const { state } = await createTextStore(root).load(project);
+  if (!state.spec) throw new IRFailure("NOT_FOUND", "auto");
+  await write(root, key(directory) + ".json", { p: project });
+  return { directory, project };
+}
+
+/** Remove the exact override and resume normal inheritance. */
+export async function reset(root: string, cwd: string): Promise<boolean> {
+  const dir = await registry(root);
+  if (!dir) return false;
+  return remove(join(dir, key(await target(cwd)) + ".json"));
+}
+
+export async function disable(root: string, cwd: string): Promise<boolean> {
+  const dir = await registry(root);
+  if (!dir) return false;
+  const name = key(await target(cwd)) + ".json";
+  const path = join(dir, name);
+  if (await read(path, override) === false) return false;
+  if (!await read(join(dir, "all.json"), marker)) return remove(path);
+  await write(root, name, false);
+  return true;
+}
+
+export async function lookup(root: string, cwd: string): Promise<Binding | undefined> {
+  const dir = await registry(root);
+  if (!dir) return undefined;
+  const home = await realpath(homedir());
+  const start = await realpath(cwd);
+  if (start === home || start === dirname(start)) return undefined;
+  if (!(await lstat(start)).isDirectory()) throw new IRFailure("INVALID_DIRECTORY", "auto");
+  let directory = start;
+  for (let current = start; current !== home && current !== dirname(current); current = dirname(current)) {
+    const id = key(current);
+    const local = await read(join(dir, id + ".json"), override);
+    if (local === false) return undefined;
+    if (local) return { directory: current, project: local.p };
+    if (await inspect(join(current, ".git")) || await read(join(dir, id + ".root"), marker)) {
+      directory = current;
+      break;
+    }
+  }
+  if (!await read(join(dir, "all.json"), marker)) return undefined;
+  return { directory, project: "auto-" + key(directory).slice(0, 32), automatic: true };
+}

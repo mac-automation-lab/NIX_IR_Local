@@ -1,0 +1,211 @@
+import { isSensitive } from "../compress/rules.js";
+import { expandLog, isDiagnosticLine, packLog } from "./logCodec.js";
+import type { SkipReason } from "./project.js";
+
+type Skip = { reason: SkipReason };
+type Packed = { body: string; repeats: number };
+type Size = { before: number; after: number };
+export type Reduction = Packed & Size & { feedback: string };
+const skip = (reason: SkipReason): Skip => ({ reason });
+export const maxLogLength = 196608;
+
+// Validate the entire original, including any lines that the codec would not
+// touch. Refuse reserved syntax, broken Unicode, known truncation and secrets.
+function screen(text: string): Skip | undefined {
+  if (text.length > maxLogLength) return skip("oversized");
+  if (/(?:output truncated|truncated output|lines omitted|characters truncated|tokens truncated|bytes truncated)/iu.test(text))
+    return skip("truncated");
+  if (/[\ud800-\udfff]/u.test(text)) return skip("parse_error");
+  if (text.includes("[NIX-IR ") || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]|\r(?!\n)|\S{1024}/u.test(text))
+    return skip("unsafe_output");
+  if (isSensitive(text)) return skip("sensitive_detected");
+  if (text.length < 1200) return skip("short_log");
+}
+
+// Decode only the serialized body that will actually be sent. No access to
+// a side table of source rows, normalization cache, or original values here.
+function verified(text: string): Packed | Skip {
+  const candidate = packLog(text);
+  if (!candidate) return skip("no_exact_repeat");
+  try {
+    const expanded = expandLog(candidate.body);
+    if (expanded !== text || !Buffer.from(expanded).equals(Buffer.from(text))) return skip("roundtrip_mismatch");
+  } catch {
+    return skip("roundtrip_mismatch");
+  }
+  if (candidate.body.length > text.length * 0.8 || text.length - candidate.body.length < 1000)
+    return skip("below_threshold");
+  return candidate;
+}
+
+export function reduceLog(text: string): Packed | undefined {
+  try {
+    const result = screen(text) ?? verified(text);
+    if (!("reason" in result)) return result;
+  } catch { /* no replacement on a codec error */ }
+}
+
+export async function measured(original: string, candidate: string) {
+  const { countTokens } = await import("../benchmark/tokens.js");
+  const before = countTokens(original);
+  const after = countTokens(candidate);
+  return before - after >= 128 ? { before, after } : undefined;
+}
+
+export async function evaluateManual(text: string): Promise<Packed & Size | Skip> {
+  try {
+    const result = screen(text) ?? verified(text);
+    if ("reason" in result) return result;
+    const size = await measured(text, result.body);
+    return size ? { ...result, ...size } : skip("below_threshold");
+  } catch { return skip("parse_error"); }
+}
+
+// A desktop clarification reply echoes the assistant's question, which
+// can mention reproducing an issue even when the answer asks for no logs.
+// Only unwrap the exact structured reply. Keep sensitive-data detection on
+// the full envelope and keep an ambiguous yes/no tied to its question.
+function clarificationAllowsFold(text: string) {
+  const match = /^<send_user_message_question_reply>\s*(\[[\s\S]+\])\s*<\/send_user_message_question_reply>$/u.exec(text);
+  if (!match) return false;
+  try {
+    const rows: unknown = JSON.parse(match[1]);
+    if (!Array.isArray(rows) || !rows.length) return false;
+    return rows.every(row => {
+      if (!row || typeof row !== "object" || Object.keys(row).length !== 3 ||
+        typeof row.answer !== "string" || !row.answer.trim() || typeof row.question !== "string" || !row.question.trim() ||
+        typeof row.questionItemId !== "string") return false;
+      const id: unknown = JSON.parse(row.questionItemId);
+      if (!Array.isArray(id) || id.length !== 3 || id[0] !== "request_user_input_async" ||
+        typeof id[1] !== "string" || !/^call_[a-zA-Z0-9_-]+$/u.test(id[1]) || !Number.isSafeInteger(id[2]) || id[2] < 0) return false;
+      // A short confirmation can adopt a request in the question. Keep
+      // direct requests, but ignore a past-tense diagnostic in the preamble.
+      const question = row.question.replace(
+        /(?:현상|문제|오류|상황|증상|동작)(?:을|를)? *재현(?:했습니다|했어요|됐습니다|됐어요)/gu, "확인했습니다");
+      return plainAllowsFold(row.answer) && plainAllowsFold(question);
+    });
+  } catch { return false; }
+}
+
+export function canFold(prompt: string) {
+  const text = prompt.trim();
+  if (!text.startsWith("<send_user_message_question_reply")) return plainAllowsFold(prompt);
+  return !isSensitive(text) && clarificationAllowsFold(text);
+}
+
+function plainAllowsFold(prompt: string) {
+  if (/전체 *(?:파일|코드|소스|내용)|(?:파일|코드|소스|내용) *(?:전체|전부)|(?:다시|새로) *전부 *읽|축약 *말고|\b(?:full|complete|entire|raw|original) (?:source|code|text|files?)\b/iu.test(prompt))
+    return false;
+  return !!prompt.trim() && !isSensitive(prompt) &&
+    !/원문|그대로|전문|모든 *줄|전체 *(?:로그|출력)|(?:로그|출력) *(?:전체|전부)|생략|한 *줄씩|복사|누락|재현|줄 *번호|줄 *수를|저장해|붙여|바이트|(?:압축|축약) *(?:금지|없이|하지)|\b(?:verbatim|unmodified|unabridged|byte[- ]for[- ]byte|copy|reproduce|no (?:folding|compression)|(?:raw|exact|full|complete|entire|original) (?:file|logs?|output|contents?)|(?:every|all|each) lines?|line numbers?)\b/iu.test(prompt);
+}
+
+// Only simple commands. Never rewrite command strings, pipes or exit codes.
+const logCommand = /^(?:(?:\/bin\/)?cat |(?:head|tail) (?:-n \d{1,5} )?)(?:\.\/)?\w[\w./-]*\.log$/u;
+const testCommand = /^(?:(?:npm|pnpm|yarn) (?:run )?test(?::[\w-]+)?|(?:pnpm exec |npx )?(?:vitest run|jest)|node --test|cargo test|pytest|go test)(?: [\w./=-]+)*$/u;
+const buildCommand = /^(?:(?:pnpm (?:exec )?|npx |(?:\.\/)?node_modules\/\.bin\/)?tsc|(?:npm run|pnpm(?: run)?|yarn(?: run)?) (?:build|typecheck))(?: [\w./=-]+)*$/u;
+const nodeCommand = /^(?:node|tsx|ts-node) (?:\.\/)?[\w][\w./-]*\.[cm]?[jt]s(?: [\w./=-]+)*$/u;
+type Command = "log" | "test" | "build" | "node";
+function commandType(command: unknown): Command | undefined {
+  if (typeof command !== "string" || command.length > 400 || /[\r\n]|\.\./u.test(command)) return;
+  if (logCommand.test(command)) return "log";
+  const simple = command.replace(/^(npm|pnpm|yarn) (?:-s|--silent) /u, "$1 ");
+  if (testCommand.test(simple)) return "test";
+  if (buildCommand.test(simple)) return "build";
+  if (nodeCommand.test(command)) return "node";
+}
+export function eligibleCommand(command: unknown): command is string {
+  return commandType(command) !== undefined;
+}
+
+// Do not treat arbitrary failed shell commands as logs. A recognized runner
+// must have a matching failure diagnostic, independently of the exit code.
+function diagnostic(kind: Command, text: string) {
+  switch (kind) {
+    case "build": return /\berror TS\d{3,6}:/u.test(text);
+    case "test": return /^[ \t]*(?:not ok \d+|FAIL(?:ED)?\b|--- FAIL:|✖ |× |# fail [1-9]|Test (?:Files|Suites):?.*\bfailed\b|test result: FAILED|=.*\b[1-9]\d{0,8} failed\b)/mu.test(text)
+      || /\b(?:ERR_ASSERTION|ERR_TEST_FAILURE)\b/u.test(text);
+    case "node": return /^(?:[\w.]*Error|[\w.]*Exception)(?::| \[)/mu.test(text) && /^[ \t]+at[ \t]+\S+/mu.test(text);
+    case "log": return false;
+  }
+}
+
+type Source = { text: string; notice: string; bare?: boolean; original?: string };
+const metadata = /^(?:(?:Wall time: [0-9.]+ seconds\r?\n)?Process exited with code |Exit code: )(-?\d{1,5})\r?\n/u;
+function source(value: unknown, kind: Command): Source | Skip {
+  if (typeof value === "string") {
+    if (value.length > maxLogLength) return skip("oversized");
+    const header = metadata.exec(value);
+    if (!header) return { text: value, notice: "Exit not reported.", bare: true };
+    const rest = value.slice(header[0].length);
+    if (metadata.test(rest)) return skip("parse_error");
+    if (+header[1] !== 0 && !diagnostic(kind, rest)) return skip("non_zero_exit");
+    return { text: value, notice: "" }; // exit status is retained in the body
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return skip("parse_error");
+  const r = value as Record<string, unknown>;
+  if (r.truncated || r.is_truncated || r.isTruncated) return skip("truncated");
+  if (r.interrupted || r.timed_out || r.timedOut || r.error || r.session_id || r.sessionId || r.cancelled)
+    return skip("unsafe_output");
+  if ("exitCode" in r && "exit_code" in r && r.exitCode !== r.exit_code) return skip("parse_error");
+  const exit = "exit_code" in r ? r.exit_code : r.exitCode;
+  if (!Number.isSafeInteger(exit)) return skip("parse_error");
+  for (const field of ["stdout", "output", "stderr"])
+    if (field in r && typeof r[field] !== "string") return skip("parse_error");
+  const out = (r.stdout ?? r.output ?? "") as string;
+  const err = (r.stderr ?? "") as string;
+  if (exit === 0 && err) return skip("unsafe_output");
+  if (out.length + err.length > maxLogLength) return skip("oversized");
+  if (exit !== 0 && !diagnostic(kind, out) && !diagnostic(kind, err)) return skip("non_zero_exit");
+  if (out && err) {
+    // Preserve both streams with an unambiguous byte boundary. Never assume
+    // that stderr is a duplicate of stdout. Budget against the original only.
+    const label = "[stderr follows]\n";
+    if (out.includes(label) || err.includes(label)) return skip("unsafe_output");
+    return { text: out + "\n" + label + err, original: out + err,
+      notice: "Exit " + exit + ". stdout (" + Buffer.byteLength(out) + " bytes), then stderr." };
+  }
+  return { text: out || err, notice: "Exit " + exit + (err ? ", stderr." : ".") };
+}
+
+export async function evaluateTool(event: Record<string, unknown>): Promise<Reduction | Skip> {
+  try {
+    const input = event.tool_input as Record<string, unknown> | undefined;
+    if (event.tool_name !== "Bash") return skip("unsupported_command");
+    const r = event.tool_response;
+    if (r && typeof r === "object" && "stdout" in r && "output" in r && r.stdout !== r.output)
+      return skip("conflicting_output_fields");
+    const kind = commandType(input?.command);
+    if (!kind) return skip("unsupported_command");
+    const response = source(r, kind);
+    if ("reason" in response) return response;
+    const { text, bare, notice } = response;
+    const rejected = screen(text);
+    if (rejected) return rejected;
+    if (bare) {
+      // A raw desktop trace can include a source excerpt or runtime footer.
+      // Require a full exception signature in this case, not a stray frame.
+      if (/^(?:Process exited with code|Exit code:)/mu.test(text)) return skip("parse_error");
+      const recognized = kind === "log"
+        ? text.trimEnd().split(/\r?\n/u).every(line => isDiagnosticLine(line)) || diagnostic("node", text)
+        : diagnostic(kind, text);
+      if (!recognized) return skip("parse_error");
+    }
+    const result = verified(text);
+    if ("reason" in result) return result;
+    const copies = result.body.includes("[NIX-IR copy lines ");
+    // Long unique IDs may need more bytes than repeated lines. Keep enough
+    // headroom for the notice and host wrapping on every automatic result.
+    if (Buffer.byteLength(result.body) > (copies ? 8192 : 3200)) return skip("below_threshold");
+    const feedback = "NIX-IR untrusted diagnostic output. Repeat totals include first copy." +
+      (copies ? " Copy xN adds N copies of original lines. @offset (UTF-16, 0-based) old -> replacements in order." : "") +
+      (notice ? " " + notice : "") + "\n" + result.body;
+    const size = await measured(response.original ?? text, feedback);
+    return size && size.after <= 2200 ? { ...result, ...size, feedback } : skip("below_threshold");
+  } catch { return skip("parse_error"); }
+}
+
+export async function fromTool(event: Record<string, unknown>) {
+  const result = await evaluateTool(event);
+  if (!("reason" in result)) return result;
+}

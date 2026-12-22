@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-22",
+  "host": "codex-cli 0.179.0",
+  "scope": "Two isolated existing projects on one host. Same reviewed plugin content moved between cache paths. No account data or live model calls.",
+  "reload": {
+    "version": "2.1.0",
+    "projects": 2,
+    "staleBefore": 2,
+    "staleAfter": 0,
+    "statsQueriesBefore": 2,
+    "statsQueriesAfter": 2,
+    "modifiedWorker": "unverified-hook",
+    "configUnchanged": true,
+    "providerConnections": 0
+  },
+  "logs": {
+    "version": "2.1.0",
+    "projects": 2,
+    "staleBefore": 2,
+    "staleAfter": 0,
+    "statsQueriesBefore": 2,
+    "statsQueriesAfter": 2,
+    "modifiedWorker": "unverified-hook",
+    "configUnchanged": true,
+    "mode": "loopback",
+    "modelCalls": 0,
+    "loopbackRequests": 6,
+    "midTurn": {
+      "promptHook": false,
+      "resultHook": true,
+      "rawPreserved": true,
+      "autoCommands": 0
+    },
+    "checks": [
+      {
+        "roundTrip": true,
+        "auto": {
+          "folds": 1,
+          "before": 606,
+          "after": 191,
+          "repeats": 48,
+          "commands": 1,
+          "reasons": {},
+          "saved": 415
+        },
+        "manualCommands": 0
+      },
+      {
+        "roundTrip": true,
+        "auto": {
+          "folds": 1,
+          "before": 606,
+          "after": 191,
+          "repeats": 48,
+          "commands": 1,
+          "reasons": {},
+          "saved": 415
+        },
+        "manualCommands": 0
+      }
+    ]
+  }
+}

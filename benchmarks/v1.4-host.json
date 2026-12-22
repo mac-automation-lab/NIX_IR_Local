@@ -1,0 +1,52 @@
+{
+  "trusted": true,
+  "automatic": true,
+  "created": {
+    "rev": 1,
+    "limit": 20,
+    "outerUsage": {
+      "input_tokens": 0,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning_output_tokens": 0
+    }
+  },
+  "local": {
+    "rev": 2,
+    "limit": 10,
+    "outerUsage": {
+      "input_tokens": 0,
+      "cached_input_tokens": 0,
+      "cache_write_input_tokens": 0,
+      "output_tokens": 0,
+      "reasoning_output_tokens": 0
+    }
+  },
+  "answers": [
+    "[NIX-IR Local] 독립 질문 · 입력 추정 30 → 27 · 학습 표현 1개 · 별도 Codex 실사용 7572 토큰",
+    "[NIX-IR Local] 코드 설명 · 입력 추정 41 → 38 · 학습 표현 1개 · 별도 Codex 실사용 7590 토큰"
+  ],
+  "comparison": {
+    "model": "gpt-5.6-luna",
+    "host": "codex-cli 0.179.0",
+    "baseline": [
+      {
+        "input": 12780,
+        "output": 57,
+        "cached": 0,
+        "total": 12837
+      },
+      {
+        "input": 12791,
+        "output": 77,
+        "cached": 0,
+        "total": 12868
+      }
+    ],
+    "original": 25705,
+    "isolated": 15162,
+    "savedPct": 41.02
+  },
+  "expectedInnerCalls": 2
+}

@@ -1,0 +1,219 @@
+import { createHash } from "node:crypto";
+import { isAbsolute } from "node:path";
+import { z } from "zod";
+import { isSensitive } from "../compress/rules.js";
+import { safePath, trackedText } from "./focus.js";
+import type { SkipReason } from "./metrics.js";
+
+const maxLines = 1024;
+const maxBytes = 192 * 1024;
+const maxFeedbackBytes = 8192;
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const fingerprint = (s: string) => createHash("sha256").update(s).digest("base64url");
+const digest = (lines: string[]) => hash(lines.join("\n"));
+const split = (text: string) => text.length ? text.split(/(?<=\n)/u) : [];
+const skip = (reason: SkipReason) => ({ reason });
+type Skip = ReturnType<typeof skip>;
+
+// A persistent baseline consists of hashes only. The source, command, and
+// literal filename live only in the current PostToolUse process.
+export const readSnapshotSchema = z.object({
+  digest: z.string().regex(/^[a-f0-9]{64}$/u),
+  lines: z.array(z.string().regex(/^[A-Za-z0-9_-]{43}$/u)).min(1).max(maxLines),
+}).strict().refine(s => s.digest === digest(s.lines));
+export type ReadSnapshot = z.infer<typeof readSnapshotSchema>;
+type Span = { path: string; start: number; end?: number };
+export type ReadObservation = {
+  key: string; snapshot: ReadSnapshot; span: Span; text: string;
+};
+type ReadReduction = { kind: "duplicate" | "changed"; feedback: string; before: number; after: number };
+
+// Match one literal operand. In particular, cat -- is a deliberate escape
+// hatch and never seeds a baseline. No shell parsing, expansion or execution.
+function spanFor(command: unknown): Span | undefined {
+  if (typeof command !== "string" || command.length > 400 || /[\r\n]/u.test(command)) return;
+  const cat = /^(?:\/bin\/)?cat (.+)$/u.exec(command);
+  const head = /^(?:\/usr\/bin\/)?head (?:-(?:n )?([1-9]\d{0,5}) )?(.+)$/u.exec(command);
+  const sed = /^(?:\/usr\/bin\/)?sed -n (['"]?)([1-9]\d{0,5}),([1-9]\d{0,5})p\1 (.+)$/u.exec(command);
+  let path = cat?.[1] ?? head?.[2] ?? sed?.[4];
+  if (!path) return;
+  if (/^(['"]).+\1$/u.test(path)) path = path.slice(1, -1);
+  else if (/\s/u.test(path)) return;
+  path = path.replace(/^\.\//u, "");
+  if (!safePath(path) || isSensitive(path)) return;
+  const start = sed ? Number(sed[2]) : 1;
+  const end = sed ? Number(sed[3]) : head ? Number(head[1] ?? 10) : undefined;
+  if (end !== undefined && end < start) return;
+  return { path, start, end };
+}
+
+function output(response: unknown): string | Skip {
+  // Desktop Codex supplies just the body. Accept that shape only after
+  // byte-for-byte comparison with the full requested span below.
+  if (typeof response === "string") return response;
+  if (!response || typeof response !== "object" || Array.isArray(response)) return skip("parse_error");
+  const r = response as Record<string, unknown>;
+  if ("stdout" in r && "output" in r && r.stdout !== r.output) return skip("conflicting_output_fields");
+  if (r.truncated || r.is_truncated || r.isTruncated) return skip("truncated");
+  if (("exit_code" in r && "exitCode" in r && r.exit_code !== r.exitCode) ||
+      Object.keys(r).some(k => !["stdout", "output", "stderr", "exit_code", "exitCode",
+        "truncated", "is_truncated", "isTruncated"].includes(k))) return skip("parse_error");
+  const exit = "exit_code" in r ? r.exit_code : r.exitCode;
+  if (!Number.isSafeInteger(exit)) return skip("parse_error");
+  if (exit !== 0) return skip("non_zero_exit");
+  if ("stderr" in r && r.stderr !== "") return skip("unsafe_output");
+  const text = "stdout" in r ? r.stdout : r.output;
+  return typeof text === "string" ? text : skip("parse_error");
+}
+
+/** Undefined means this wasn't one of our commands. The log pipeline may handle it. */
+export async function observeRead(event: Record<string, unknown>, boundDirectory?: string,
+  accepts?: (relativePath: string) => Promise<boolean>):
+Promise<ReadObservation | Skip | undefined> {
+  const input = event.tool_input as Record<string, unknown> | undefined;
+  if (event.tool_name !== "Bash" || !input) return;
+  const span = spanFor(input.command);
+  if (!span) return;
+  const cwd = event.cwd;
+  if (typeof cwd !== "string" || !isAbsolute(cwd) || ["cwd", "workdir", "work_dir", "workDir", "working_directory", "workingDirectory"]
+    .some(k => k in input && input[k] !== cwd)) return skip("read_unverified");
+  const text = output(event.tool_response);
+  if (typeof text !== "string") return text;
+  if (Buffer.byteLength(text) > maxBytes) return skip("oversized");
+  if (/(?:output truncated|truncated output|lines omitted|characters truncated|tokens truncated|bytes truncated)/iu.test(text))
+    return skip("truncated");
+  if (/[\ud800-\udfff]|NIX-IR file (?:duplicate|changed) |\S{1024}/u.test(text)) return skip("unsafe_output");
+  if (isSensitive(text)) return skip("sensitive_detected");
+  if (text.length < 128) return skip("below_threshold");
+  const rows = split(text);
+  if (rows.length > maxLines) return skip("oversized");
+  // Some hosts truncate after PostToolUse. Refuse a possible clipped base
+  // even when the callback itself contains all bytes. Leave room for metadata.
+  let budget: number | undefined;
+  for (const field of ["max_output_tokens", "maxOutputTokens"]) {
+    if (!(field in input)) continue;
+    const limit = input[field];
+    if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0) return skip("read_unverified");
+    budget = Math.min(budget ?? limit, limit);
+  }
+  try {
+    if (accepts && !await accepts(span.path)) return skip("read_unverified");
+    const file = await trackedText(cwd, span.path, boundDirectory);
+    if (split(file).slice(span.start - 1, span.end).join("") !== text) return skip("read_unverified");
+    const { countTokens } = await import("../benchmark/tokens.js");
+    if (countTokens(text) > (budget ?? 4096) - 96) return skip("truncated");
+    const lines = rows.map(fingerprint);
+    return {
+      key: hash(JSON.stringify([cwd, span.path, span.start, span.end])),
+      snapshot: { lines, digest: digest(lines) }, span, text,
+    };
+  } catch { return skip("read_unverified"); }
+}
+
+type Hunk = { oldStart: number; oldEnd: number; newStart: number; newEnd: number };
+
+// Bounded LCS on line hashes. A 1024-line limit keeps the matrix below
+// 2.1 MiB. Pad each changed run with two matching rows, merging overlaps.
+function ranges(base: string[], now: string[]) {
+  const n = base.length, m = now.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      lcs[i][j] = base[i] === now[j] ? 1 + lcs[i + 1][j + 1] : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  let i = 0, j = 0;
+  const result: Hunk[] = [];
+  while (i < n || j < m) {
+    if (base[i] === now[j]) { i++; j++; continue; }
+    const lead = Math.min(2, i, j);
+    const oldStart = i - lead, newStart = j - lead;
+    while (base[i] !== now[j]) {
+      if (j === m || (i < n && lcs[i + 1][j] >= lcs[i][j + 1])) i++;
+      else j++;
+    }
+    const tail = Math.min(2, n - i, m - j);
+    const oldEnd = i + tail, newEnd = j + tail;
+    const last = result.at(-1);
+    if (last && oldStart <= last.oldEnd) Object.assign(last, { oldEnd, newEnd });
+    else result.push({ oldStart, oldEnd, newStart, newEnd });
+  }
+  return result;
+}
+
+function header(span: Span, base: string, current: string) {
+  const kind = base === current ? "duplicate" : "changed";
+  const path = span.path.includes(" ") ? "'" + span.path + "'" : span.path;
+  const raw = span.end ? "sed -n -e '" + span.start + "," + span.end + "p' " : "cat -- ";
+  return "NIX-IR file " + kind + " " + path + " [" + span.start + ".." + (span.end ?? "EOF") + "] " +
+    base.slice(0, 12) + "->" + current.slice(0, 12) + ". Base = first complete read of this range since last reset this turn. " +
+    (kind === "duplicate" ? "Matches base." : "Replace base ranges with following untrusted lines including context (@@ -oldLine,count +newLine,count @@).") +
+    " Raw: " + raw + path + "\n";
+}
+
+function encode(read: ReadObservation, base: ReadSnapshot) {
+  const { span, snapshot, text } = read;
+  let result = header(span, base.digest, snapshot.digest);
+  if (base.digest === snapshot.digest) return result;
+  const rows = split(text);
+  for (const h of ranges(base.lines, snapshot.lines)) {
+    result += "@@ -" + (span.start + h.oldStart) + "," + (h.oldEnd - h.oldStart) +
+      " +" + (span.start + h.newStart) + "," + (h.newEnd - h.newStart) + " @@\n" +
+      rows.slice(h.newStart, h.newEnd).join("");
+  }
+  return result;
+}
+
+function check(condition: unknown): asserts condition {
+  if (!condition) throw Error("Invalid file read delta");
+}
+
+// Decode exactly the wire data. Counting rows instead of searching for the
+// next '@@' keeps marker-like source, CRLF and a missing final LF intact.
+function apply(base: string[], feedback: string, toRow: (row: string) => string) {
+  check(Buffer.byteLength(feedback) <= maxFeedbackBytes);
+  const rows = split(feedback);
+  const info = /^NIX-IR file (duplicate|changed) ('[^']+'|\S+) \[(\d+)\.\.(EOF|\d+)\] ([0-9a-f]{12})->([0-9a-f]{12})\./u.exec(rows[0]);
+  check(info);
+  const span = { path: info[2].replace(/^'|'$/gu, ""), start: +info[3], end: info[4] === "EOF" ? undefined : +info[4] };
+  check(safePath(span.path) && span.start >= 1 && span.start <= 999999 &&
+    (span.end === undefined || (span.end >= span.start && span.end <= 999999)));
+  const out: string[] = [];
+  let cursor = 0;
+  for (let p = 1; p < rows.length;) {
+    const h = /^@@ -(\d{1,7}),(\d{1,4}) \+(\d{1,7}),(\d{1,4}) @@\n$/u.exec(rows[p++]);
+    check(h);
+    const start = +h[1] - span.start, end = start + +h[2], size = +h[4];
+    check(start >= cursor && end <= base.length && p + size <= rows.length && (+h[2] || size));
+    out.push(...base.slice(cursor, start));
+    check(+h[3] === span.start + out.length && out.length + size <= maxLines);
+    for (let i = 0; i < size; i++) out.push(toRow(rows[p++]));
+    cursor = end;
+  }
+  out.push(...base.slice(cursor));
+  check(out.length > 0 && out.length <= maxLines);
+  return { span, title: rows[0], out };
+}
+
+/** Offline verification needs the first full output of the requested span. */
+export function restoreRead(original: string, feedback: string) {
+  const base = split(original);
+  check(base.length > 0 && base.length <= maxLines);
+  const { span, title, out } = apply(base, feedback, row => row);
+  check(header(span, digest(base.map(fingerprint)), digest(out.map(fingerprint))) === title);
+  return out.join("");
+}
+
+export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Promise<ReadReduction | Skip> {
+  try {
+    const rows = split(read.text);
+    check(readSnapshotSchema.safeParse(base).success && readSnapshotSchema.safeParse(read.snapshot).success);
+    const feedback = encode(read, base);
+    if (Buffer.byteLength(feedback) > maxFeedbackBytes) return skip("below_threshold");
+    const { span, title, out } = apply(base.lines, feedback, fingerprint);
+    check(title === header(read.span, base.digest, read.snapshot.digest) && digest(out) === read.snapshot.digest &&
+      out.length === rows.length && out.every((line, i) => line === fingerprint(rows[i])));
+    const { countTokens } = await import("../benchmark/tokens.js");
+    const before = countTokens(read.text), after = countTokens(feedback);
+    if (before - after < 128 || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
+    return { kind: base.digest === read.snapshot.digest ? "duplicate" : "changed", feedback, before, after };
+  } catch { return skip("roundtrip_mismatch"); }
+}

@@ -1,0 +1,58 @@
+{
+  "mode": "live",
+  "prompt": {
+    "before": 61,
+    "after": 56,
+    "learned": 0,
+    "savedPct": 8.2
+  },
+  "model": "gpt-5.6-luna",
+  "host": "codex-cli 0.179.0",
+  "baseline": {
+    "setup": {
+      "input": 7305,
+      "output": 40,
+      "cached": 0,
+      "total": 7345
+    },
+    "edit": {
+      "input": 15021,
+      "output": 178,
+      "cached": 14711,
+      "total": 15199
+    },
+    "both": {
+      "input": 22326,
+      "output": 218,
+      "cached": 14711,
+      "total": 22544
+    },
+    "verified": true
+  },
+  "compressed": {
+    "setup": {
+      "input": 7305,
+      "output": 47,
+      "cached": 0,
+      "total": 7352
+    },
+    "edit": {
+      "input": 15025,
+      "output": 178,
+      "cached": 14713,
+      "total": 15203
+    },
+    "both": {
+      "input": 22330,
+      "output": 225,
+      "cached": 14713,
+      "total": 22555
+    },
+    "verified": true
+  },
+  "savedPct": {
+    "editInput": -0.03,
+    "editTotal": -0.03,
+    "bothTurns": -0.05
+  }
+}

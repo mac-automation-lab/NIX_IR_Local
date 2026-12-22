@@ -1,0 +1,112 @@
+{
+  "mode": "live",
+  "model": "gpt-5.6-luna",
+  "rows": [
+    {
+      "kind": "chat",
+      "estimated": {
+        "raw": 79,
+        "first": 55,
+        "third": 45
+      },
+      "raw": {
+        "input": 7604,
+        "output": 19,
+        "cached": 0,
+        "success": true,
+        "answer": "삼각형의 세 내각의 합은 180도입니다."
+      },
+      "first": {
+        "input": 7580,
+        "output": 20,
+        "cached": 0,
+        "success": true,
+        "answer": "삼각형의 세 내각의 합은 항상 180도입니다."
+      },
+      "third": {
+        "input": 7570,
+        "output": 21,
+        "cached": 0,
+        "success": true,
+        "answer": "삼각형의 세 내각의 합은 언제나 180도입니다."
+      }
+    },
+    {
+      "kind": "code",
+      "estimated": {
+        "raw": 53,
+        "first": 52,
+        "third": 41
+      },
+      "raw": {
+        "input": 7578,
+        "output": 20,
+        "cached": 0,
+        "success": true,
+        "answer": "The function returns `42`, because it multiplies 6 by 7."
+      },
+      "first": {
+        "input": 7579,
+        "output": 20,
+        "cached": 0,
+        "success": true,
+        "answer": "The function returns `42`, because it multiplies 6 by 7."
+      },
+      "third": {
+        "input": 7568,
+        "output": 19,
+        "cached": 0,
+        "success": true,
+        "answer": "It returns `42`, because it multiplies 6 by 7."
+      }
+    }
+  ],
+  "estimated": {
+    "raw": 132,
+    "first": 107,
+    "third": 86
+  },
+  "usage": {
+    "raw": {
+      "input": 15182,
+      "output": 39,
+      "total": 15221,
+      "cached": 0,
+      "calls": 2,
+      "completed": 2,
+      "tasks": 2,
+      "successPct": 100,
+      "localPct": 0,
+      "perSuccess": 7610.5
+    },
+    "first": {
+      "input": 15159,
+      "output": 40,
+      "total": 15199,
+      "cached": 0,
+      "calls": 2,
+      "completed": 2,
+      "tasks": 2,
+      "successPct": 100,
+      "localPct": 0,
+      "perSuccess": 7599.5
+    },
+    "third": {
+      "input": 15138,
+      "output": 40,
+      "total": 15178,
+      "cached": 0,
+      "calls": 2,
+      "completed": 2,
+      "tasks": 2,
+      "successPct": 100,
+      "localPct": 0,
+      "perSuccess": 7589
+    }
+  },
+  "savedPct": {
+    "promptEstimate": 34.85,
+    "input": 0.29,
+    "total": 0.28
+  }
+}

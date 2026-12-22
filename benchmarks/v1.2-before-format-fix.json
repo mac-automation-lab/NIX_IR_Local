@@ -1,0 +1,128 @@
+{
+  "mode": "live",
+  "model": "gpt-5.6-luna",
+  "cases": [
+    {
+      "name": "limit",
+      "baseline": {
+        "attempts": [
+          {
+            "input": 7627,
+            "output": 45,
+            "cached": 0
+          }
+        ],
+        "success": true
+      },
+      "auto": {
+        "attempts": [],
+        "success": true
+      }
+    },
+    {
+      "name": "label",
+      "baseline": {
+        "attempts": [
+          {
+            "input": 7614,
+            "output": 48,
+            "cached": 0
+          }
+        ],
+        "success": true
+      },
+      "auto": {
+        "attempts": [],
+        "success": true
+      }
+    },
+    {
+      "name": "sort",
+      "baseline": {
+        "attempts": [
+          {
+            "input": 7655,
+            "output": 144,
+            "cached": 0
+          }
+        ],
+        "success": true
+      },
+      "auto": {
+        "attempts": [],
+        "success": true
+      }
+    },
+    {
+      "name": "relative",
+      "baseline": {
+        "attempts": [
+          {
+            "input": 7618,
+            "output": 66,
+            "cached": 0
+          }
+        ],
+        "success": true
+      },
+      "auto": {
+        "attempts": [
+          {
+            "input": 7618,
+            "output": 57,
+            "cached": 0
+          }
+        ],
+        "success": true
+      }
+    },
+    {
+      "name": "filter",
+      "baseline": {
+        "attempts": [
+          {
+            "input": 7661,
+            "output": 60,
+            "cached": 0
+          }
+        ],
+        "success": false
+      },
+      "auto": {
+        "attempts": [
+          {
+            "input": 7661,
+            "output": 60,
+            "cached": 0
+          }
+        ],
+        "success": false
+      }
+    }
+  ],
+  "baseline": {
+    "input": 38175,
+    "output": 363,
+    "total": 38538,
+    "cached": 0,
+    "calls": 5,
+    "completed": 4,
+    "tasks": 5,
+    "successPct": 80,
+    "localPct": 0,
+    "perSuccess": 9634.5
+  },
+  "auto": {
+    "input": 15279,
+    "output": 117,
+    "total": 15396,
+    "cached": 0,
+    "calls": 2,
+    "completed": 4,
+    "tasks": 5,
+    "successPct": 80,
+    "localPct": 60,
+    "perSuccess": 3849
+  },
+  "savedPct": null
+}

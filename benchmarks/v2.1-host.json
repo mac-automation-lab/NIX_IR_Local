@@ -1,0 +1,59 @@
+{
+  "version": "2.1.0",
+  "mode": "loopback",
+  "modelCalls": 0,
+  "encoding": "o200k_base",
+  "scope": "tool output on following request",
+  "cases": [
+    {
+      "command": "cat ./diagnostics.log",
+      "exitCode": 0,
+      "before": 606,
+      "after": 191,
+      "roundTrip": true,
+      "exitReported": false
+    },
+    {
+      "command": "node crash.cjs",
+      "exitCode": 1,
+      "before": 2400,
+      "after": 299,
+      "roundTrip": true,
+      "exitReported": false
+    },
+    {
+      "command": "node --test --test-reporter=tap fail.test.cjs",
+      "exitCode": 1,
+      "before": 1052,
+      "after": 432,
+      "roundTrip": true,
+      "exitReported": false
+    },
+    {
+      "command": "./node_modules/.bin/tsc --noEmit --pretty false --skipLibCheck main.ts",
+      "exitCode": 2,
+      "before": 1145,
+      "after": 286,
+      "roundTrip": true,
+      "exitReported": false
+    }
+  ],
+  "auto": {
+    "folds": 4,
+    "before": 5203,
+    "after": 1208,
+    "repeats": 217,
+    "commands": 4,
+    "reasons": {},
+    "saved": 3995
+  },
+  "manual": {
+    "folds": 0,
+    "before": 0,
+    "after": 0,
+    "repeats": 0,
+    "commands": 0,
+    "reasons": {},
+    "saved": 0
+  }
+}

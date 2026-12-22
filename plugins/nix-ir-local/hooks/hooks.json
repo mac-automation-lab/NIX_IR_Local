@@ -1,0 +1,32 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|compact)$",
+        "hooks": [
+          { "type": "command", "command": "node \"$PLUGIN_ROOT/auto.cjs\" session", "timeout": 5, "statusMessage": "NIX-IR Local · project" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          { "type": "command", "command": "node \"$PLUGIN_ROOT/auto.cjs\" result", "timeout": 6, "statusMessage": "NIX-IR Local · logs" }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$PLUGIN_ROOT/auto.cjs\" hook",
+            "timeout": 115,
+            "statusMessage": "NIX-IR Local"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "version": "2.2.0",
+  "date": "2026-12-22",
+  "scope": "Controlled file rereads in one existing ChatGPT desktop Codex turn. Tool bodies only, includes replacement headers.",
+  "encoding": "o200k_base",
+  "appRestarted": false,
+  "settingsReload": "UserPromptSubmit toggled in app after update",
+  "workerPathVerified": true,
+  "baseline": "Pre-upgrade hook-status.mjs fixture",
+  "command": "cat ./scripts/hook-status.mjs",
+  "firstReadUnchanged": true,
+  "duplicate": {
+    "folds": 1,
+    "before": 648,
+    "after": 62,
+    "saved": 586,
+    "rawBytes": 2632,
+    "restoredBytesMatch": true
+  },
+  "changed": {
+    "folds": 1,
+    "before": 657,
+    "after": 292,
+    "saved": 365,
+    "rawBytes": 2684,
+    "restoredBytesMatch": true
+  },
+  "automaticFolds": 2,
+  "manualCommands": 0,
+  "installedComposerCountersMatch": true,
+  "before": 1305,
+  "after": 354,
+  "saved": 951,
+  "savedPct": 72.87
+}

@@ -1,0 +1,40 @@
+{
+  "version": "2.1.1",
+  "date": "2026-12-22",
+  "host": "codex-cli 0.179.0",
+  "workerSha256": "3b01a10e36e368609bda3ef2c9165af0f155a937f49359321a4651a74eacad13",
+  "scope": "One existing local desktop Codex conversation. Same turn before and after a manual settings refresh. Synthetic diagnostic only. No full-conversation counterfactual.",
+  "fixture": "scripts/diagnostic-sample.mjs",
+  "command": "cat ./<temporary-name>.log",
+  "beforeRefresh": {
+    "replacement": false,
+    "automaticFolds": 0,
+    "bodyTokens": 606
+  },
+  "afterRefresh": {
+    "sameTurn": true,
+    "restarted": false,
+    "resultWorkerAndDirectoryMatched": true,
+    "eligible": true,
+    "state": "fold-observed",
+    "automaticFoldsBefore": 0,
+    "automaticFoldsAfter": 1,
+    "manualFoldsDelta": 0,
+    "recordedSavingsDelta": 415
+  },
+  "toolBody": {
+    "encoding": "o200k_base",
+    "includesNotice": true,
+    "before": 606,
+    "after": 191,
+    "saved": 415,
+    "savedPct": 68.48,
+    "originalBytes": 1977,
+    "returnedBytes": 475,
+    "restoredBytes": 1977,
+    "originalSha256": "0581e2d63d30621b0de916cc093fd27e311648ac0354da97edc10e0af0963975",
+    "restoredSha256": "0581e2d63d30621b0de916cc093fd27e311648ac0354da97edc10e0af0963975",
+    "roundTrip": true
+  },
+  "conversationSavingsPct": null
+}

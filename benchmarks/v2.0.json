@@ -1,0 +1,602 @@
+{
+  "date": "2026-12-22",
+  "version": "2.0.0",
+  "measurement": "thread/tokenUsage/updated total input + output (cached input included)",
+  "fixture": "synthetic-two-turn-diagnostics-and-file-edit",
+  "finalWorkerSha256": "6256587d0e1f8eb45fc755ec773085c7dc2cb010e8e427befbbc5341c766349f",
+  "postToolUseDecision": "block",
+  "submissionCheck": {
+    "host": "codex-cli 0.179.0",
+    "model": "gpt-6.3-astra",
+    "simulatedComposerTicket": true,
+    "liveHook": true,
+    "before": 22,
+    "after": 19,
+    "compressedMatch": true,
+    "originalMatch": false,
+    "receiptMs": 2340,
+    "answerVerified": true,
+    "usage": { "input": 15941, "output": 375 }
+  },
+  "repeated": [
+    {
+      "version": "2.0.0",
+      "repetitions": 346,
+      "mode": "live",
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "command": "cat ./diagnostics.log",
+      "path": "post-tool-hook",
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "baseline": {
+        "setup": {
+          "input": 11743,
+          "output": 5,
+          "cached": 9856,
+          "uncached": 1887,
+          "total": 11748
+        },
+        "edit": {
+          "input": 55206,
+          "output": 151,
+          "cached": 46366,
+          "uncached": 8840,
+          "total": 55357
+        },
+        "both": {
+          "input": 66949,
+          "output": 156,
+          "cached": 56222,
+          "uncached": 10727,
+          "total": 67105
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 0,
+        "folds": 0,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 11743,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1887,
+            "total": 11748
+          },
+          {
+            "input": 25889,
+            "output": 70,
+            "cached": 21596,
+            "uncached": 4293,
+            "total": 25959
+          },
+          {
+            "input": 46375,
+            "output": 134,
+            "cached": 35739,
+            "uncached": 10636,
+            "total": 46509
+          },
+          {
+            "input": 66949,
+            "output": 156,
+            "cached": 56222,
+            "uncached": 10727,
+            "total": 67105
+          }
+        ]
+      },
+      "optimized": {
+        "setup": {
+          "input": 11816,
+          "output": 5,
+          "cached": 9856,
+          "uncached": 1960,
+          "total": 11821
+        },
+        "edit": {
+          "input": 43069,
+          "output": 146,
+          "cached": 40407,
+          "uncached": 2662,
+          "total": 43215
+        },
+        "both": {
+          "input": 54885,
+          "output": 151,
+          "cached": 50263,
+          "uncached": 4622,
+          "total": 55036
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 1,
+        "folds": 1,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 11816,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1960,
+            "total": 11821
+          },
+          {
+            "input": 26035,
+            "output": 65,
+            "cached": 21669,
+            "uncached": 4366,
+            "total": 26100
+          },
+          {
+            "input": 40416,
+            "output": 129,
+            "cached": 35885,
+            "uncached": 4531,
+            "total": 40545
+          },
+          {
+            "input": 54885,
+            "output": 151,
+            "cached": 50263,
+            "uncached": 4622,
+            "total": 55036
+          }
+        ]
+      },
+      "savedPct": {
+        "editInput": 21.98,
+        "editTotal": 21.93,
+        "bothTurns": 17.99
+      }
+    },
+    {
+      "version": "2.0.0",
+      "repetitions": 346,
+      "mode": "live",
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-5.6-luna",
+      "command": "cat ./diagnostics.log",
+      "path": "post-tool-hook",
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "optimized": {
+        "setup": {
+          "input": 10249,
+          "output": 38,
+          "cached": 0,
+          "uncached": 10249,
+          "total": 10287
+        },
+        "edit": {
+          "input": 38703,
+          "output": 343,
+          "cached": 35850,
+          "uncached": 2853,
+          "total": 39046
+        },
+        "both": {
+          "input": 48952,
+          "output": 381,
+          "cached": 35850,
+          "uncached": 13102,
+          "total": 49333
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 1,
+        "folds": 1,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 10249,
+            "output": 38,
+            "cached": 0,
+            "uncached": 10249,
+            "total": 10287
+          },
+          {
+            "input": 22934,
+            "output": 176,
+            "cached": 10246,
+            "uncached": 12688,
+            "total": 23110
+          },
+          {
+            "input": 35859,
+            "output": 320,
+            "cached": 22928,
+            "uncached": 12931,
+            "total": 36179
+          },
+          {
+            "input": 48952,
+            "output": 381,
+            "cached": 35850,
+            "uncached": 13102,
+            "total": 49333
+          }
+        ]
+      },
+      "baseline": {
+        "setup": {
+          "input": 10176,
+          "output": 35,
+          "cached": 0,
+          "uncached": 10176,
+          "total": 10211
+        },
+        "edit": {
+          "input": 50818,
+          "output": 358,
+          "cached": 41799,
+          "uncached": 9019,
+          "total": 51176
+        },
+        "both": {
+          "input": 60994,
+          "output": 393,
+          "cached": 41799,
+          "uncached": 19195,
+          "total": 61387
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 0,
+        "folds": 0,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 10176,
+            "output": 35,
+            "cached": 0,
+            "uncached": 10176,
+            "total": 10211
+          },
+          {
+            "input": 22785,
+            "output": 174,
+            "cached": 10173,
+            "uncached": 12612,
+            "total": 22959
+          },
+          {
+            "input": 41808,
+            "output": 313,
+            "cached": 22779,
+            "uncached": 19029,
+            "total": 42121
+          },
+          {
+            "input": 60994,
+            "output": 393,
+            "cached": 41799,
+            "uncached": 19195,
+            "total": 61387
+          }
+        ]
+      },
+      "savedPct": {
+        "editInput": 23.84,
+        "editTotal": 23.7,
+        "bothTurns": 19.64
+      }
+    }
+  ],
+  "control": [
+    {
+      "version": "2.0.0",
+      "repetitions": 1,
+      "mode": "live",
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "command": "cat ./diagnostics.log",
+      "path": "post-tool-hook",
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "optimized": {
+        "setup": {
+          "input": 11815,
+          "output": 22,
+          "cached": 9856,
+          "uncached": 1959,
+          "total": 11837
+        },
+        "edit": {
+          "input": 43038,
+          "output": 143,
+          "cached": 40399,
+          "uncached": 2639,
+          "total": 43181
+        },
+        "both": {
+          "input": 54853,
+          "output": 165,
+          "cached": 50255,
+          "uncached": 4598,
+          "total": 55018
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 0,
+        "folds": 0,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 11815,
+            "output": 22,
+            "cached": 9856,
+            "uncached": 1959,
+            "total": 11837
+          },
+          {
+            "input": 26050,
+            "output": 81,
+            "cached": 21668,
+            "uncached": 4382,
+            "total": 26131
+          },
+          {
+            "input": 40408,
+            "output": 144,
+            "cached": 35900,
+            "uncached": 4508,
+            "total": 40552
+          },
+          {
+            "input": 54853,
+            "output": 165,
+            "cached": 50255,
+            "uncached": 4598,
+            "total": 55018
+          }
+        ]
+      },
+      "baseline": {
+        "setup": {
+          "input": 11742,
+          "output": 5,
+          "cached": 9856,
+          "uncached": 1886,
+          "total": 11747
+        },
+        "edit": {
+          "input": 42778,
+          "output": 148,
+          "cached": 40151,
+          "uncached": 2627,
+          "total": 42926
+        },
+        "both": {
+          "input": 54520,
+          "output": 153,
+          "cached": 50007,
+          "uncached": 4513,
+          "total": 54673
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 0,
+        "folds": 0,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 11742,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1886,
+            "total": 11747
+          },
+          {
+            "input": 25887,
+            "output": 69,
+            "cached": 21595,
+            "uncached": 4292,
+            "total": 25956
+          },
+          {
+            "input": 40160,
+            "output": 132,
+            "cached": 35737,
+            "uncached": 4423,
+            "total": 40292
+          },
+          {
+            "input": 54520,
+            "output": 153,
+            "cached": 50007,
+            "uncached": 4513,
+            "total": 54673
+          }
+        ]
+      },
+      "savedPct": {
+        "editInput": -0.61,
+        "editTotal": -0.59,
+        "bothTurns": -0.63
+      }
+    }
+  ],
+  "localOnly": {
+    "hostVersions": [
+      "0.179.0",
+      "0.144.6"
+    ],
+    "verifiedInputAndOutputZero": [
+      "specImport",
+      "specLimitEdit",
+      "usageQuery"
+    ]
+  },
+  "offline": {
+    "version": "2.0.0",
+    "repetitions": 346,
+    "mode": "offline",
+    "toolBodyOnly": {
+      "before": 6249,
+      "after": 58,
+      "savedPct": 99.07
+    }
+  },
+  "prototype": {
+    "postToolUseDecision": "continue:false",
+    "includedInFinal": false,
+    "run": {
+      "version": "2.0.0",
+      "repetitions": 346,
+      "mode": "live",
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-5.6-luna",
+      "command": "cat ./diagnostics.log",
+      "path": "post-tool-hook",
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "optimized": {
+        "setup": {
+          "input": 10233,
+          "output": 31,
+          "cached": 0,
+          "uncached": 10233,
+          "total": 10264
+        },
+        "edit": {
+          "input": 50977,
+          "output": 327,
+          "cached": 41959,
+          "uncached": 9018,
+          "total": 51304
+        },
+        "both": {
+          "input": 61210,
+          "output": 358,
+          "cached": 41959,
+          "uncached": 19251,
+          "total": 61568
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 1,
+        "folds": 1,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 10233,
+            "output": 31,
+            "cached": 0,
+            "uncached": 10233,
+            "total": 10264
+          },
+          {
+            "input": 22895,
+            "output": 167,
+            "cached": 10230,
+            "uncached": 12665,
+            "total": 23062
+          },
+          {
+            "input": 41968,
+            "output": 312,
+            "cached": 22889,
+            "uncached": 19079,
+            "total": 42280
+          },
+          {
+            "input": 61210,
+            "output": 358,
+            "cached": 41959,
+            "uncached": 19251,
+            "total": 61568
+          }
+        ]
+      },
+      "baseline": {
+        "setup": {
+          "input": 10176,
+          "output": 37,
+          "cached": 0,
+          "uncached": 10176,
+          "total": 10213
+        },
+        "edit": {
+          "input": 50823,
+          "output": 333,
+          "cached": 41800,
+          "uncached": 9023,
+          "total": 51156
+        },
+        "both": {
+          "input": 60999,
+          "output": 370,
+          "cached": 41800,
+          "uncached": 19199,
+          "total": 61369
+        },
+        "reads": 1,
+        "edits": 1,
+        "postHooks": 1,
+        "replacements": 0,
+        "folds": 0,
+        "evidenceVerified": true,
+        "verified": true,
+        "snapshots": [
+          {
+            "input": 10176,
+            "output": 37,
+            "cached": 0,
+            "uncached": 10176,
+            "total": 10213
+          },
+          {
+            "input": 22787,
+            "output": 173,
+            "cached": 10173,
+            "uncached": 12614,
+            "total": 22960
+          },
+          {
+            "input": 41809,
+            "output": 317,
+            "cached": 22781,
+            "uncached": 19028,
+            "total": 42126
+          },
+          {
+            "input": 60999,
+            "output": 370,
+            "cached": 41800,
+            "uncached": 19199,
+            "total": 61369
+          }
+        ]
+      },
+      "savedPct": {
+        "editInput": -0.3,
+        "editTotal": -0.29,
+        "bothTurns": -0.32
+      }
+    }
+  }
+}

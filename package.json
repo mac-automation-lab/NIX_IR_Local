@@ -1,0 +1,71 @@
+{
+  "name": "nix-ir",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.32.1",
+  "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "setup:local": "node scripts/install-local.mjs",
+    "setup:test": "node --test scripts/install-*.test.mjs scripts/public-audit.test.mjs",
+    "public:audit": "node scripts/public-audit.mjs",
+    "public:export": "node scripts/public-export.mjs",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir src/tests",
+    "bench": "tsx src/benchmark/compare.ts",
+    "bench:auto": "tsx src/benchmark/auto.ts",
+    "bench:compress": "tsx src/benchmark/compress.ts",
+    "bench:continuity": "node scripts/verify-continuity.mjs",
+    "bench:v2": "node scripts/verify-v2.mjs",
+    "bench:v21": "node scripts/verify-v21.mjs",
+    "bench:v3": "node scripts/verify-v3.mjs",
+    "bench:v22": "node scripts/verify-v22.mjs",
+    "bench:korean": "node scripts/verify-korean.mjs",
+    "bench:korean:host": "node scripts/verify-korean-host.mjs",
+    "composer:build": "node scripts/composer.mjs build",
+    "composer:preview": "node scripts/composer.mjs preview",
+    "composer:install": "node scripts/composer.mjs install",
+    "composer:verify": "node scripts/composer.mjs verify",
+    "verify:submission": "node scripts/verify-submission.mjs",
+    "auto": "tsx src/auto/cli.ts",
+    "abbreviations": "tsx src/benchmark/abbreviations.ts",
+    "cli": "tsx src/host/cli.ts",
+    "mcp": "node dist/host/stdio.js",
+    "plugin:build": "node scripts/build-plugin.mjs",
+    "plugin:install": "pnpm -s plugin:build && node scripts/install-plugin.mjs && node scripts/activate-v2.mjs --after-install",
+    "plugin:verify": "node scripts/verify-plugin.mjs",
+    "plugin:activate": "node scripts/activate-v2.mjs",
+    "hook:status": "node scripts/activate-v2.mjs --check",
+    "hook:upgrade": "node scripts/verify-upgrade.mjs",
+    "hook:refresh": "node scripts/refresh-hooks.mjs",
+    "hook:refresh:test": "node scripts/verify-refresh.mjs",
+    "hook:resume": "node scripts/verify-resume.mjs",
+    "hook:logs": "node scripts/verify-resume.mjs --logs",
+    "hook:verify": "node scripts/verify-hook.mjs"
+  },
+  "dependencies": {
+    "js-tiktoken": "1.0.21",
+    "proper-lockfile": "^4.1.2",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/proper-lockfile": "^4.1.4",
+    "esbuild": "^0.27.0",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "vite": "^6.4.0",
+    "vitest": "^3.2.6",
+    "ws": "^8.23.4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

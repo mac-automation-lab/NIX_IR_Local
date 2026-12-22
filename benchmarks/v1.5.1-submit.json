@@ -1,0 +1,12 @@
+{
+  "mode": "live",
+  "version": "1.5.1",
+  "before": 22,
+  "after": 20,
+  "compressedMatch": true,
+  "originalMatch": false,
+  "receiptMs": 2040,
+  "trusted": true,
+  "answerVerified": true,
+  "usage": { "input": 14441, "output": 115 }
+}

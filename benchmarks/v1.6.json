@@ -1,0 +1,241 @@
+{
+  "version": "1.6.0",
+  "date": "2026-12-22",
+  "encoding": "o200k_base",
+  "baselineVersion": "1.5.1",
+  "replay": {
+    "local": {
+      "count": 18,
+      "eligible": 14,
+      "excluded": 4,
+      "before": 572,
+      "baseline": {
+        "after": 572,
+        "saved": 0,
+        "pct": 0,
+        "changed": 0,
+        "passed": 14
+      },
+      "current": {
+        "after": 530,
+        "saved": 42,
+        "pct": 7.34,
+        "changed": 12,
+        "passed": 2
+      }
+    },
+    "synthetic": {
+      "count": 11,
+      "eligible": 9,
+      "excluded": 2,
+      "before": 186,
+      "baseline": {
+        "after": 184,
+        "saved": 2,
+        "pct": 1.08,
+        "changed": 1,
+        "passed": 8
+      },
+      "current": {
+        "after": 170,
+        "saved": 16,
+        "pct": 8.6,
+        "changed": 7,
+        "passed": 2
+      },
+      "rows": [
+        {
+          "index": 1,
+          "eligible": 1,
+          "before": 18,
+          "baseline": 16,
+          "after": 15,
+          "saved": 3
+        },
+        {
+          "index": 2,
+          "eligible": 1,
+          "before": 18,
+          "baseline": 18,
+          "after": 15,
+          "saved": 3
+        },
+        {
+          "index": 3,
+          "eligible": 1,
+          "before": 16,
+          "baseline": 16,
+          "after": 14,
+          "saved": 2
+        },
+        {
+          "index": 4,
+          "eligible": 1,
+          "before": 26,
+          "baseline": 26,
+          "after": 24,
+          "saved": 2
+        },
+        {
+          "index": 5,
+          "eligible": 1,
+          "before": 23,
+          "baseline": 23,
+          "after": 22,
+          "saved": 1
+        },
+        {
+          "index": 6,
+          "eligible": 1,
+          "before": 17,
+          "baseline": 17,
+          "after": 13,
+          "saved": 4
+        },
+        {
+          "index": 7,
+          "eligible": 1,
+          "before": 13,
+          "baseline": 13,
+          "after": 13,
+          "saved": 0
+        },
+        {
+          "index": 8,
+          "eligible": 1,
+          "before": 20,
+          "baseline": 20,
+          "after": 19,
+          "saved": 1
+        },
+        {
+          "index": 9,
+          "eligible": 0,
+          "before": 5,
+          "baseline": 5,
+          "after": 5,
+          "saved": 0
+        },
+        {
+          "index": 10,
+          "eligible": 1,
+          "before": 15,
+          "baseline": 15,
+          "after": 15,
+          "saved": 0
+        },
+        {
+          "index": 11,
+          "eligible": 0,
+          "before": 15,
+          "baseline": 15,
+          "after": 15,
+          "saved": 0
+        }
+      ]
+    }
+  },
+  "question": {
+    "mode": "live",
+    "version": "1.6.0",
+    "prompt": {
+      "before": 44,
+      "after": 39,
+      "savedPct": 11.36
+    },
+    "host": "codex-cli 0.179.0",
+    "model": "gpt-5.6-luna",
+    "baseline": {
+      "input": 8920,
+      "output": 5,
+      "cached": 5632,
+      "total": 8925,
+      "answerVerified": true
+    },
+    "compressed": {
+      "input": 8915,
+      "output": 5,
+      "cached": 5632,
+      "total": 8920,
+      "answerVerified": true
+    },
+    "savedPct": {
+      "input": 0.06,
+      "total": 0.06
+    }
+  },
+  "continuity": {
+    "mode": "live",
+    "prompt": {
+      "before": 45,
+      "after": 39,
+      "learned": 0,
+      "savedPct": 13.33
+    },
+    "korean": true,
+    "model": "gpt-5.6-luna",
+    "host": "codex-cli 0.179.0",
+    "baseline": {
+      "setup": {
+        "input": 7322,
+        "output": 31,
+        "cached": 0,
+        "total": 7353
+      },
+      "edit": {
+        "input": 14993,
+        "output": 166,
+        "cached": 14720,
+        "total": 15159
+      },
+      "both": {
+        "input": 22315,
+        "output": 197,
+        "cached": 14720,
+        "total": 22512
+      },
+      "verified": true
+    },
+    "compressed": {
+      "setup": {
+        "input": 7322,
+        "output": 40,
+        "cached": 6144,
+        "total": 7362
+      },
+      "edit": {
+        "input": 15000,
+        "output": 167,
+        "cached": 14723,
+        "total": 15167
+      },
+      "both": {
+        "input": 22322,
+        "output": 207,
+        "cached": 20867,
+        "total": 22529
+      },
+      "verified": true
+    },
+    "savedPct": {
+      "editInput": -0.05,
+      "editTotal": -0.05,
+      "bothTurns": -0.08
+    }
+  },
+  "submission": {
+    "mode": "live",
+    "version": "1.6.0",
+    "before": 22,
+    "after": 19,
+    "compressedMatch": true,
+    "originalMatch": false,
+    "receiptMs": 3341,
+    "trusted": true,
+    "answerVerified": true,
+    "usage": {
+      "input": 14440,
+      "output": 99
+    }
+  }
+}

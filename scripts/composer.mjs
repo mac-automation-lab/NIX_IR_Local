@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { nodeResolution } from "./node-resolution.mjs";
+import { build as bundleWorker } from "esbuild";
+
+const mode = process.argv[2];
+if (process.platform !== "darwin") throw Error("NIX-IR Composer requires macOS.");
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+const name = "NIX-IR Composer.app";
+const bundle = "lab.mac-automation.nix-ir-composer";
+const installed = join(homedir(), "Applications", name);
+const app = join(root, "dist", name);
+const auto = join(root, "dist", "plugins", "nix-ir-local", "auto.cjs");
+const binary = "Contents/MacOS/NixComposer";
+const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
+// Composer is independently versioned. A menu update must not invalidate
+// the Codex plugin cache or the trust decisions for its three hooks.
+const version = "3.1.0";
+const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+async function build() {
+  run(process.execPath, ["scripts/build-plugin.mjs"]);
+  const out = join(app, "Contents");
+  await rm(app, { recursive: true, force: true });
+  await mkdir(join(out, "MacOS"), { recursive: true });
+  await mkdir(join(out, "Resources"), { recursive: true });
+  // Separate from auto.cjs, which is also the reviewed plugin executable.
+  await bundleWorker({
+    entryPoints: [join(root, "src/compress/guardedWorker.ts")],
+    outfile: join(out, "Resources/composer.cjs"),
+    platform: "node", target: "node20", format: "cjs", bundle: true, plugins: [nodeResolution],
+  });
+  await copyFile(auto, join(out, "Resources", "auto.cjs"));
+  await copyFile(join(dirname(auto), "NOTICE"), join(out, "Resources", "NOTICE"));
+  const metadata = {
+    CFBundleIdentifier: bundle, CFBundleName: "NIX-IR Composer", CFBundlePackageType: "APPL",
+    CFBundleExecutable: "NixComposer", CFBundleShortVersionString: version, CFBundleVersion: version,
+    LSMinimumSystemVersion: "13.0", NixNode: resolve(process.execPath),
+    NSAccessibilityUsageDescription: "Codex 작성란에서 Enter를 누를 때 문장을 로컬에서 줄입니다.",
+  };
+  await writeFile(join(out, "Info.plist"), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>' +
+    Object.entries(metadata).map(([k, v]) => "<key>" + k + "</key><string>" + escapeXML(v) + "</string>").join("") +
+    "<key>LSUIElement</key><true/></dict></plist>\n");
+  run("/usr/bin/swiftc", ["-O", "-parse-as-library", "macos/Composer.swift", "macos/Feedback.swift",
+    "macos/ComposerGuard.swift", "macos/PauseShortcut.swift", "macos/DraftGuard.swift",
+    "macos/Dashboard.swift", "macos/ToolSavings.swift", "macos/Runner.swift", "macos/Preview.swift", "-o", join(app, binary)]);
+  run("/usr/bin/codesign", ["--force", "--sign", "-", app]);
+  run("/usr/bin/codesign", ["--verify", "--strict", app]);
+}
+
+// Exercise the same signed app / bundled processor boundary as the menu.
+// Use private test profiles, not a user's project history or a live hook.
+async function verifyDashboard(path, temp, env) {
+  const read = () => JSON.parse(execFileSync(join(path, binary), ["--dashboard"], {
+    env, encoding: "utf8", timeout: 10000,
+  }));
+  const empty = read();
+  assert.equal(empty.projects, 0);
+  assert.equal("lastModel" in empty, false);
+  const dir = join(temp, ".v2");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const profile = async (name, stats, lastModel) => writeFile(join(dir, name.repeat(64) + ".json"),
+    JSON.stringify({ v: 2, notes: {}, permits: [], stats, lastModel }), { mode: 0o600, flag: "wx" });
+  const turn = { input: 400, cached: 380, uncached: 20, output: 65, total: 465, at: Date.now() - 1000 };
+  await profile("a", {
+    auto: { commands: 3, folds: 3, before: 2400, after: 440, repeats: 4, reasons: {} },
+    duplicate: { folds: 1, before: 1000, after: 40 },
+    changed: { folds: 1, before: 900, after: 300 },
+    manual: { commands: 1, folds: 1, before: 500, after: 100, repeats: 7, reasons: {} },
+    daily: {}, queries: 0, last: 0,
+  }, turn);
+  assert.deepEqual(read().lastModel, turn);
+  await profile("b", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 });
+  await profile("c", {});
+  const report = read();
+  assert.deepEqual([report.projects, report.skipped, report.before, report.after, report.saved, report.folds],
+    [2, 1, 3200, 590, 2610, 5]);
+  assert.deepEqual([report.logs.saved, report.duplicate.saved, report.changed.saved], [1050, 960, 600]);
+  assert.deepEqual([report.auto.folds, report.manual.folds], [3, 1]);
+  assert.deepEqual(report.lastModel, turn);
+  const newer = { input: 300, cached: 250, uncached: 50, output: 90, total: 390, at: Date.now(), responses: 3 };
+  await profile("d", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 }, newer);
+  assert.deepEqual(read().lastModel, newer);
+  console.log("Dashboard OK: legacy, excluded file, separate log/read savings and latest measured turn");
+}
+
+function verifyProtected(path, env) {
+  const original = "그러면 아까 이야기했던 두 가지 방법 중에서 어떤 게 더 좋을까?";
+  const shorter = "그럼 아까 말한 두 방법 중 뭐가 나을까?";
+  const examples = [
+    "https://example.org/a?%20#k", "[링크](https://example.org/a_(b))", "@파일명", "@src/a.ts",
+    "#123", "JIRA-456", "[1]", "owner/repo#42", "e1642c0", "[span_0](start_span)",
+    "vscode://file/abc.ts", "src/optimize/logs.ts:42:10", "./한글/".normalize("NFD") + "파일.ts",
+    "`코드 내용`", "--dry-run", "--abc", "$HOME", "NIX_IR_HOME", "v2.2.0", "54,794", "*.png",
+    "12:00:00", "localhost:3000", '"' + original + '"',
+  ];
+  // Include duplicates and both pair orders. A silent pass on every draft
+  // would be safe but not useful, so require actual reductions here.
+  const tails = examples.flatMap(a => examples.map(b => "\r\n" + [a, b, a].join(" ")));
+  const input = tails.map(tail => JSON.stringify({ text: original + tail, label: "", preview: true })).join("\n");
+  const lines = execFileSync(process.execPath, [join(path, "Contents/Resources/composer.cjs")], {
+    env, input, encoding: "utf8", timeout: 30000,
+  }).trimEnd().split("\n");
+  assert.deepEqual(JSON.parse(lines.shift()), { ready: true });
+  assert.equal(lines.length, tails.length);
+  for (const [index, line] of lines.entries()) {
+    const result = JSON.parse(line);
+    const expected = shorter + tails[index];
+    assert.equal(result.kind, "inline");
+    assert.equal(result.text, expected);
+    assert.ok(result.before > result.after);
+    assert.equal(result.verified, createHash("sha256").update(original + tails[index] + "\0" + expected).digest("hex"));
+  }
+  console.log("Protected pairs OK:", tails.length, "shorter drafts with identical UTF-8 reference spans");
+}
+
+async function verify(path, draft) {
+  const temp = await mkdtemp(join(tmpdir(), "nix-composer-"));
+  const env = { ...process.env, NIX_IR_HOME: temp, NIX_IR_LOCAL_ONLY: "1" };
+  try {
+    for (const mode of ["all", "compression", "composer"]) {
+      run(process.execPath, [join(path, "Contents/Resources/auto.cjs"), mode, "on"], env);
+    }
+    run(join(path, binary), ["--verify", ...(draft ? ["--draft"] : [])], env);
+    verifyProtected(path, env);
+    await verifyDashboard(path, temp, env);
+    run(join(path, binary), ["--render-menu", temp], env);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
+async function install() {
+  await mkdir(dirname(installed), { recursive: true });
+  const prior = await lstat(installed).catch(e => { if (e.code !== "ENOENT") throw e; });
+  if (prior) {
+    const id = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleIdentifier",
+      join(installed, "Contents/Info.plist")], { encoding: "utf8" }).trim();
+    if (!prior.isDirectory() || id !== bundle) throw Error("Refusing to replace another app.");
+    const running = execFileSync("/bin/ps", ["-A", "-o", "comm="], { encoding: "utf8" });
+    if (running.split("\n").includes(join(installed, binary))) throw Error("Quit NIX-IR Composer before updating.");
+  }
+  const stage = await mkdtemp(join(dirname(installed), ".nix-composer-"));
+  const backup = join(stage, "old.app");
+  const next = join(stage, name);
+  run("/usr/bin/ditto", [app, next]);
+  run("/usr/bin/codesign", ["--verify", "--strict", next]);
+  if (prior) await rename(installed, backup);
+  try {
+    await rename(next, installed);
+  } catch (e) {
+    if (prior) await rename(backup, installed);
+    throw e;
+  }
+  await rm(stage, { recursive: true, force: true });
+  console.log("Installed " + installed);
+}
+
+if (mode === "build" || mode === "install") {
+  if (mode === "install" && process.argv[3] === "--built") {
+    // Install the exact signed build shown in the preview.
+    run("/usr/bin/codesign", ["--verify", "--strict", app]);
+    for (const [key, expected] of [["CFBundleIdentifier", bundle], ["CFBundleShortVersionString", version]]) {
+      const value = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :" + key,
+        join(app, "Contents/Info.plist")], { encoding: "utf8" }).trim();
+      if (value !== expected) throw Error("Unexpected Composer build.");
+    }
+  } else await build();
+  await verify(app, false);
+  if (mode === "install") await install();
+} else if (mode === "preview") {
+  run(join(app, binary), ["--render-menu", join(root, "dist", "menu")]);
+} else if (mode === "verify") {
+  await verify(process.argv.includes("--installed") ? installed : app, process.argv.includes("--draft"));
+} else {
+  throw Error("Use build, preview, install, or verify [--installed] [--draft].");
+}

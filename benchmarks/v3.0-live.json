@@ -1,0 +1,1154 @@
+{
+  "version": "3.0.0",
+  "host": "codex-cli 0.179.0",
+  "model": "gpt-6.3-astra",
+  "measurement": "Final cumulative thread input (includes cache hits) plus output per arm. Both arms keep V2.2 optimization on. Only V3 is toggled.",
+  "threshold": {
+    "targetPct": 20,
+    "group": "all",
+    "reached": true
+  },
+  "summary": {
+    "single": {
+      "pairs": 2,
+      "baseline": {
+        "input": 109334,
+        "cached": 104096,
+        "uncached": 5238,
+        "output": 437,
+        "total": 109771,
+        "responses": 9,
+        "shellCalls": 5,
+        "failedInspections": 0,
+        "patches": 2,
+        "cacheHitPct": 95.21,
+        "turns": 2,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 47865,
+        "cached": 43208,
+        "uncached": 4657,
+        "output": 335,
+        "total": 48200,
+        "responses": 4,
+        "shellCalls": 0,
+        "failedInspections": 0,
+        "patches": 2,
+        "cacheHitPct": 90.27,
+        "turns": 2,
+        "sourceEvidenceTurns": 2
+      },
+      "saved": 61571,
+      "savedPct": 56.09,
+      "responsesSaved": 5,
+      "responsesSavedPct": 55.56
+    },
+    "multi": {
+      "pairs": 2,
+      "baseline": {
+        "input": 153741,
+        "cached": 143737,
+        "uncached": 10004,
+        "output": 532,
+        "total": 154273,
+        "responses": 11,
+        "shellCalls": 6,
+        "failedInspections": 0,
+        "patches": 2,
+        "cacheHitPct": 93.49,
+        "turns": 4,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 110512,
+        "cached": 100210,
+        "uncached": 10302,
+        "output": 417,
+        "total": 110929,
+        "responses": 8,
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "patches": 2,
+        "cacheHitPct": 90.68,
+        "turns": 4,
+        "sourceEvidenceTurns": 2
+      },
+      "saved": 43344,
+      "savedPct": 28.1,
+      "responsesSaved": 3,
+      "responsesSavedPct": 27.27
+    },
+    "control": {
+      "pairs": 2,
+      "baseline": {
+        "input": 70981,
+        "cached": 66862,
+        "uncached": 4119,
+        "output": 201,
+        "total": 71182,
+        "responses": 6,
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "patches": 2,
+        "cacheHitPct": 94.2,
+        "turns": 2,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 70985,
+        "cached": 66864,
+        "uncached": 4121,
+        "output": 203,
+        "total": 71188,
+        "responses": 6,
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "patches": 2,
+        "cacheHitPct": 94.19,
+        "turns": 2,
+        "sourceEvidenceTurns": 0
+      },
+      "saved": -6,
+      "savedPct": -0.01,
+      "responsesSaved": 0,
+      "responsesSavedPct": 0
+    },
+    "targeted": {
+      "pairs": 4,
+      "baseline": {
+        "input": 263075,
+        "cached": 247833,
+        "uncached": 15242,
+        "output": 969,
+        "total": 264044,
+        "responses": 20,
+        "shellCalls": 11,
+        "failedInspections": 0,
+        "patches": 4,
+        "cacheHitPct": 94.21,
+        "turns": 6,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 158377,
+        "cached": 143418,
+        "uncached": 14959,
+        "output": 752,
+        "total": 159129,
+        "responses": 12,
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "patches": 4,
+        "cacheHitPct": 90.55,
+        "turns": 6,
+        "sourceEvidenceTurns": 4
+      },
+      "saved": 104915,
+      "savedPct": 39.73,
+      "responsesSaved": 8,
+      "responsesSavedPct": 40
+    },
+    "baselineFirst": {
+      "pairs": 3,
+      "baseline": {
+        "input": 168363,
+        "cached": 158725,
+        "uncached": 9638,
+        "output": 568,
+        "total": 168931,
+        "responses": 13,
+        "shellCalls": 6,
+        "failedInspections": 0,
+        "patches": 3,
+        "cacheHitPct": 94.28,
+        "turns": 4,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 114739,
+        "cached": 105158,
+        "uncached": 9581,
+        "output": 504,
+        "total": 115243,
+        "responses": 9,
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "patches": 3,
+        "cacheHitPct": 91.65,
+        "turns": 4,
+        "sourceEvidenceTurns": 2
+      },
+      "saved": 53688,
+      "savedPct": 31.78,
+      "responsesSaved": 4,
+      "responsesSavedPct": 30.77
+    },
+    "optimizedFirst": {
+      "pairs": 3,
+      "baseline": {
+        "input": 165693,
+        "cached": 155970,
+        "uncached": 9723,
+        "output": 602,
+        "total": 166295,
+        "responses": 13,
+        "shellCalls": 7,
+        "failedInspections": 0,
+        "patches": 3,
+        "cacheHitPct": 94.13,
+        "turns": 4,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 114623,
+        "cached": 105124,
+        "uncached": 9499,
+        "output": 451,
+        "total": 115074,
+        "responses": 9,
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "patches": 3,
+        "cacheHitPct": 91.71,
+        "turns": 4,
+        "sourceEvidenceTurns": 2
+      },
+      "saved": 51221,
+      "savedPct": 30.8,
+      "responsesSaved": 4,
+      "responsesSavedPct": 30.77
+    },
+    "all": {
+      "pairs": 6,
+      "baseline": {
+        "input": 334056,
+        "cached": 314695,
+        "uncached": 19361,
+        "output": 1170,
+        "total": 335226,
+        "responses": 26,
+        "shellCalls": 13,
+        "failedInspections": 0,
+        "patches": 6,
+        "cacheHitPct": 94.2,
+        "turns": 8,
+        "sourceEvidenceTurns": 0
+      },
+      "optimized": {
+        "input": 229362,
+        "cached": 210282,
+        "uncached": 19080,
+        "output": 955,
+        "total": 230317,
+        "responses": 18,
+        "shellCalls": 4,
+        "failedInspections": 0,
+        "patches": 6,
+        "cacheHitPct": 91.68,
+        "turns": 8,
+        "sourceEvidenceTurns": 4
+      },
+      "saved": 104909,
+      "savedPct": 31.3,
+      "responsesSaved": 8,
+      "responsesSavedPct": 30.77
+    }
+  },
+  "runs": [
+    {
+      "version": "3.0.0",
+      "scenario": "single",
+      "mode": "live",
+      "workerSha256": "b9597a00cea316f4d874f4e890e4fabddc9deaf76987691ca2e7ead8b09f2eb5",
+      "fixtureSha256": "ee4dd6f3f8169774ecc952e0b1db02655efe84e361f96dcc878ce6f89e4cf680",
+      "fileTokens": [
+        255
+      ],
+      "promptTokens": [
+        70
+      ],
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "baseline": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 4,
+            "usage": {
+              "input": 48662,
+              "output": 212,
+              "cached": 46058,
+              "uncached": 2604,
+              "total": 48874
+            }
+          }
+        ],
+        "responses": 4,
+        "usage": {
+          "input": 48662,
+          "output": 212,
+          "cached": 46058,
+          "uncached": 2604,
+          "total": 48874
+        },
+        "snapshots": [
+          {
+            "input": 11743,
+            "output": 111,
+            "cached": 9856,
+            "uncached": 1887,
+            "total": 11854
+          },
+          {
+            "input": 23936,
+            "output": 169,
+            "cached": 21596,
+            "uncached": 2340,
+            "total": 24105
+          },
+          {
+            "input": 36211,
+            "output": 195,
+            "cached": 33786,
+            "uncached": 2425,
+            "total": 36406
+          },
+          {
+            "input": 48662,
+            "output": 212,
+            "cached": 46058,
+            "uncached": 2604,
+            "total": 48874
+          }
+        ],
+        "shellCalls": 2,
+        "failedInspections": 0,
+        "postHooks": 2,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "optimized": {
+        "turns": [
+          {
+            "contextTokens": 122,
+            "sourceEvidence": true,
+            "responses": 2,
+            "usage": {
+              "input": 23926,
+              "output": 173,
+              "cached": 21596,
+              "uncached": 2330,
+              "total": 24099
+            }
+          }
+        ],
+        "responses": 2,
+        "usage": {
+          "input": 23926,
+          "output": 173,
+          "cached": 21596,
+          "uncached": 2330,
+          "total": 24099
+        },
+        "snapshots": [
+          {
+            "input": 11869,
+            "output": 164,
+            "cached": 9856,
+            "uncached": 2013,
+            "total": 12033
+          },
+          {
+            "input": 23926,
+            "output": 173,
+            "cached": 21596,
+            "uncached": 2330,
+            "total": 24099
+          }
+        ],
+        "shellCalls": 0,
+        "failedInspections": 0,
+        "postHooks": 0,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "saved": 24775,
+      "savedPct": 50.69
+    },
+    {
+      "version": "3.0.0",
+      "scenario": "single",
+      "mode": "live",
+      "workerSha256": "b9597a00cea316f4d874f4e890e4fabddc9deaf76987691ca2e7ead8b09f2eb5",
+      "fixtureSha256": "bcfa2887355fce285e10f85a684a9628288c5c1ed67f812a2f05983e71f83124",
+      "fileTokens": [
+        255
+      ],
+      "promptTokens": [
+        70
+      ],
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "optimized": {
+        "turns": [
+          {
+            "contextTokens": 122,
+            "sourceEvidence": true,
+            "responses": 2,
+            "usage": {
+              "input": 23939,
+              "output": 162,
+              "cached": 21612,
+              "uncached": 2327,
+              "total": 24101
+            }
+          }
+        ],
+        "responses": 2,
+        "usage": {
+          "input": 23939,
+          "output": 162,
+          "cached": 21612,
+          "uncached": 2327,
+          "total": 24101
+        },
+        "snapshots": [
+          {
+            "input": 11885,
+            "output": 145,
+            "cached": 9856,
+            "uncached": 2029,
+            "total": 12030
+          },
+          {
+            "input": 23939,
+            "output": 162,
+            "cached": 21612,
+            "uncached": 2327,
+            "total": 24101
+          }
+        ],
+        "shellCalls": 0,
+        "failedInspections": 0,
+        "postHooks": 0,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "baseline": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 5,
+            "usage": {
+              "input": 60672,
+              "output": 225,
+              "cached": 58038,
+              "uncached": 2634,
+              "total": 60897
+            }
+          }
+        ],
+        "responses": 5,
+        "usage": {
+          "input": 60672,
+          "output": 225,
+          "cached": 58038,
+          "uncached": 2634,
+          "total": 60897
+        },
+        "snapshots": [
+          {
+            "input": 11759,
+            "output": 97,
+            "cached": 9856,
+            "uncached": 1903,
+            "total": 11856
+          },
+          {
+            "input": 23674,
+            "output": 123,
+            "cached": 21612,
+            "uncached": 2062,
+            "total": 23797
+          },
+          {
+            "input": 35893,
+            "output": 181,
+            "cached": 33524,
+            "uncached": 2369,
+            "total": 36074
+          },
+          {
+            "input": 48194,
+            "output": 207,
+            "cached": 45740,
+            "uncached": 2454,
+            "total": 48401
+          },
+          {
+            "input": 60672,
+            "output": 225,
+            "cached": 58038,
+            "uncached": 2634,
+            "total": 60897
+          }
+        ],
+        "shellCalls": 3,
+        "failedInspections": 0,
+        "postHooks": 3,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "saved": 36796,
+      "savedPct": 60.42
+    },
+    {
+      "version": "3.0.0",
+      "scenario": "multi",
+      "mode": "live",
+      "workerSha256": "b9597a00cea316f4d874f4e890e4fabddc9deaf76987691ca2e7ead8b09f2eb5",
+      "fixtureSha256": "59237ba9e2e38f5fa26bb694afbeae0c297d890623d601916a4dbe8e77cb3cca",
+      "fileTokens": [
+        162,
+        177
+      ],
+      "promptTokens": [
+        24,
+        84
+      ],
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "baseline": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 1,
+            "usage": {
+              "input": 11697,
+              "output": 5,
+              "cached": 9856,
+              "uncached": 1841,
+              "total": 11702
+            }
+          },
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 5,
+            "usage": {
+              "input": 72535,
+              "output": 252,
+              "cached": 69383,
+              "uncached": 3152,
+              "total": 72787
+            }
+          }
+        ],
+        "responses": 6,
+        "usage": {
+          "input": 84232,
+          "output": 257,
+          "cached": 79239,
+          "uncached": 4993,
+          "total": 84489
+        },
+        "snapshots": [
+          {
+            "input": 11697,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1841,
+            "total": 11702
+          },
+          {
+            "input": 25786,
+            "output": 94,
+            "cached": 21550,
+            "uncached": 4236,
+            "total": 25880
+          },
+          {
+            "input": 40025,
+            "output": 122,
+            "cached": 35636,
+            "uncached": 4389,
+            "total": 40147
+          },
+          {
+            "input": 54654,
+            "output": 213,
+            "cached": 49872,
+            "uncached": 4782,
+            "total": 54867
+          },
+          {
+            "input": 69398,
+            "output": 248,
+            "cached": 64498,
+            "uncached": 4900,
+            "total": 69646
+          },
+          {
+            "input": 84232,
+            "output": 257,
+            "cached": 79239,
+            "uncached": 4993,
+            "total": 84489
+          }
+        ],
+        "shellCalls": 3,
+        "failedInspections": 0,
+        "postHooks": 3,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": true
+      },
+      "optimized": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 1,
+            "usage": {
+              "input": 11697,
+              "output": 5,
+              "cached": 9856,
+              "uncached": 1841,
+              "total": 11702
+            }
+          },
+          {
+            "contextTokens": 193,
+            "sourceEvidence": true,
+            "responses": 3,
+            "usage": {
+              "input": 43612,
+              "output": 228,
+              "cached": 40276,
+              "uncached": 3336,
+              "total": 43840
+            }
+          }
+        ],
+        "responses": 4,
+        "usage": {
+          "input": 55309,
+          "output": 233,
+          "cached": 50132,
+          "uncached": 5177,
+          "total": 55542
+        },
+        "snapshots": [
+          {
+            "input": 11697,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1841,
+            "total": 11702
+          },
+          {
+            "input": 25983,
+            "output": 194,
+            "cached": 21550,
+            "uncached": 4433,
+            "total": 26177
+          },
+          {
+            "input": 40482,
+            "output": 224,
+            "cached": 35636,
+            "uncached": 4846,
+            "total": 40706
+          },
+          {
+            "input": 55309,
+            "output": 233,
+            "cached": 50132,
+            "uncached": 5177,
+            "total": 55542
+          }
+        ],
+        "shellCalls": 1,
+        "failedInspections": 0,
+        "postHooks": 1,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": true
+      },
+      "saved": 28947,
+      "savedPct": 34.26
+    },
+    {
+      "version": "3.0.0",
+      "scenario": "multi",
+      "mode": "live",
+      "workerSha256": "b9597a00cea316f4d874f4e890e4fabddc9deaf76987691ca2e7ead8b09f2eb5",
+      "fixtureSha256": "06c4f7284559764fdc020b06b1a0a14c8524364e0df4e65283bd6462ff474915",
+      "fileTokens": [
+        162,
+        177
+      ],
+      "promptTokens": [
+        24,
+        84
+      ],
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "optimized": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 1,
+            "usage": {
+              "input": 11697,
+              "output": 5,
+              "cached": 9856,
+              "uncached": 1841,
+              "total": 11702
+            }
+          },
+          {
+            "contextTokens": 193,
+            "sourceEvidence": true,
+            "responses": 3,
+            "usage": {
+              "input": 43506,
+              "output": 179,
+              "cached": 40222,
+              "uncached": 3284,
+              "total": 43685
+            }
+          }
+        ],
+        "responses": 4,
+        "usage": {
+          "input": 55203,
+          "output": 184,
+          "cached": 50078,
+          "uncached": 5125,
+          "total": 55387
+        },
+        "snapshots": [
+          {
+            "input": 11697,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1841,
+            "total": 11702
+          },
+          {
+            "input": 25983,
+            "output": 140,
+            "cached": 21550,
+            "uncached": 4433,
+            "total": 26123
+          },
+          {
+            "input": 40428,
+            "output": 175,
+            "cached": 35636,
+            "uncached": 4792,
+            "total": 40603
+          },
+          {
+            "input": 55203,
+            "output": 184,
+            "cached": 50078,
+            "uncached": 5125,
+            "total": 55387
+          }
+        ],
+        "shellCalls": 1,
+        "failedInspections": 0,
+        "postHooks": 1,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": true
+      },
+      "baseline": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 1,
+            "usage": {
+              "input": 11697,
+              "output": 5,
+              "cached": 9856,
+              "uncached": 1841,
+              "total": 11702
+            }
+          },
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 4,
+            "usage": {
+              "input": 57812,
+              "output": 270,
+              "cached": 54642,
+              "uncached": 3170,
+              "total": 58082
+            }
+          }
+        ],
+        "responses": 5,
+        "usage": {
+          "input": 69509,
+          "output": 275,
+          "cached": 64498,
+          "uncached": 5011,
+          "total": 69784
+        },
+        "snapshots": [
+          {
+            "input": 11697,
+            "output": 5,
+            "cached": 9856,
+            "uncached": 1841,
+            "total": 11702
+          },
+          {
+            "input": 25786,
+            "output": 93,
+            "cached": 21550,
+            "uncached": 4236,
+            "total": 25879
+          },
+          {
+            "input": 40025,
+            "output": 121,
+            "cached": 35636,
+            "uncached": 4389,
+            "total": 40146
+          },
+          {
+            "input": 54654,
+            "output": 266,
+            "cached": 49872,
+            "uncached": 4782,
+            "total": 54920
+          },
+          {
+            "input": 69509,
+            "output": 275,
+            "cached": 64498,
+            "uncached": 5011,
+            "total": 69784
+          }
+        ],
+        "shellCalls": 3,
+        "failedInspections": 0,
+        "postHooks": 3,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": true
+      },
+      "saved": 14397,
+      "savedPct": 20.63
+    },
+    {
+      "version": "3.0.0",
+      "scenario": "control",
+      "mode": "live",
+      "workerSha256": "b9597a00cea316f4d874f4e890e4fabddc9deaf76987691ca2e7ead8b09f2eb5",
+      "fixtureSha256": "c13643399762600e31a1de2f852db2666392e5c5780107cff28c8036608067f1",
+      "fileTokens": [
+        7
+      ],
+      "promptTokens": [
+        62
+      ],
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "baseline": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 3,
+            "usage": {
+              "input": 35469,
+              "output": 99,
+              "cached": 33428,
+              "uncached": 2041,
+              "total": 35568
+            }
+          }
+        ],
+        "responses": 3,
+        "usage": {
+          "input": 35469,
+          "output": 99,
+          "cached": 33428,
+          "uncached": 2041,
+          "total": 35568
+        },
+        "snapshots": [
+          {
+            "input": 11743,
+            "output": 68,
+            "cached": 9856,
+            "uncached": 1887,
+            "total": 11811
+          },
+          {
+            "input": 23578,
+            "output": 94,
+            "cached": 21596,
+            "uncached": 1982,
+            "total": 23672
+          },
+          {
+            "input": 35469,
+            "output": 99,
+            "cached": 33428,
+            "uncached": 2041,
+            "total": 35568
+          }
+        ],
+        "shellCalls": 1,
+        "failedInspections": 0,
+        "postHooks": 1,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "optimized": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 3,
+            "usage": {
+              "input": 35504,
+              "output": 98,
+              "cached": 33430,
+              "uncached": 2074,
+              "total": 35602
+            }
+          }
+        ],
+        "responses": 3,
+        "usage": {
+          "input": 35504,
+          "output": 98,
+          "cached": 33430,
+          "uncached": 2074,
+          "total": 35602
+        },
+        "snapshots": [
+          {
+            "input": 11743,
+            "output": 70,
+            "cached": 9856,
+            "uncached": 1887,
+            "total": 11813
+          },
+          {
+            "input": 23580,
+            "output": 93,
+            "cached": 21596,
+            "uncached": 1984,
+            "total": 23673
+          },
+          {
+            "input": 35504,
+            "output": 98,
+            "cached": 33430,
+            "uncached": 2074,
+            "total": 35602
+          }
+        ],
+        "shellCalls": 1,
+        "failedInspections": 0,
+        "postHooks": 1,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "saved": -34,
+      "savedPct": -0.1
+    },
+    {
+      "version": "3.0.0",
+      "scenario": "control",
+      "mode": "live",
+      "workerSha256": "b9597a00cea316f4d874f4e890e4fabddc9deaf76987691ca2e7ead8b09f2eb5",
+      "fixtureSha256": "ffcfb8f89797e1d4b6bc1e7a106d419b842d1682e24358900e1d8cfce774db46",
+      "fileTokens": [
+        7
+      ],
+      "promptTokens": [
+        62
+      ],
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "host": "codex-cli 0.179.0",
+      "model": "gpt-6.3-astra",
+      "optimized": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 3,
+            "usage": {
+              "input": 35481,
+              "output": 105,
+              "cached": 33434,
+              "uncached": 2047,
+              "total": 35586
+            }
+          }
+        ],
+        "responses": 3,
+        "usage": {
+          "input": 35481,
+          "output": 105,
+          "cached": 33434,
+          "uncached": 2047,
+          "total": 35586
+        },
+        "snapshots": [
+          {
+            "input": 11743,
+            "output": 74,
+            "cached": 9856,
+            "uncached": 1887,
+            "total": 11817
+          },
+          {
+            "input": 23584,
+            "output": 100,
+            "cached": 21596,
+            "uncached": 1988,
+            "total": 23684
+          },
+          {
+            "input": 35481,
+            "output": 105,
+            "cached": 33434,
+            "uncached": 2047,
+            "total": 35586
+          }
+        ],
+        "shellCalls": 1,
+        "failedInspections": 0,
+        "postHooks": 1,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "baseline": {
+        "turns": [
+          {
+            "contextTokens": 0,
+            "sourceEvidence": false,
+            "responses": 3,
+            "usage": {
+              "input": 35512,
+              "output": 102,
+              "cached": 33434,
+              "uncached": 2078,
+              "total": 35614
+            }
+          }
+        ],
+        "responses": 3,
+        "usage": {
+          "input": 35512,
+          "output": 102,
+          "cached": 33434,
+          "uncached": 2078,
+          "total": 35614
+        },
+        "snapshots": [
+          {
+            "input": 11743,
+            "output": 74,
+            "cached": 9856,
+            "uncached": 1887,
+            "total": 11817
+          },
+          {
+            "input": 23584,
+            "output": 97,
+            "cached": 21596,
+            "uncached": 1988,
+            "total": 23681
+          },
+          {
+            "input": 35512,
+            "output": 102,
+            "cached": 33434,
+            "uncached": 2078,
+            "total": 35614
+          }
+        ],
+        "shellCalls": 1,
+        "failedInspections": 0,
+        "postHooks": 1,
+        "patches": 1,
+        "filesVerified": true,
+        "evidenceVerified": true,
+        "sameThread": true,
+        "previousConstraintVerified": null
+      },
+      "saved": 28,
+      "savedPct": 0.08
+    }
+  ]
+}
