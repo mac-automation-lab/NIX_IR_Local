@@ -1,0 +1,506 @@
+{
+  "version": "3.8.0",
+  "scenario": "release",
+  "mode": "gated-replay",
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "host": "codex-cli 0.179.0",
+  "estimatedOnly": true,
+  "weightsPerMillion": {
+    "uncached": 200,
+    "cached": 10,
+    "output": 1000
+  },
+  "digest": "656d5ea23254619f3b0e5b4845b4d4480fbe0187498f20dae26c3dc37137394b",
+  "pairs": [
+    {
+      "order": [
+        "off",
+        "on"
+      ],
+      "off": {
+        "parent": {
+          "input": 71615,
+          "cached": 59928,
+          "uncached": 11687,
+          "output": 47,
+          "total": 71662
+        },
+        "reviewer": {
+          "input": 23296,
+          "cached": 9216,
+          "uncached": 14080,
+          "output": 14,
+          "total": 23310
+        },
+        "total": {
+          "input": 94911,
+          "cached": 69144,
+          "uncached": 25767,
+          "output": 61,
+          "total": 94972
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "actions": 10,
+        "verifiedRemotes": 2,
+        "files": 13,
+        "tests": 1033,
+        "folds": [],
+        "parentSnapshots": [
+          {
+            "input": 10848,
+            "cached": 9216,
+            "uncached": 1632,
+            "output": 8,
+            "total": 10856
+          },
+          {
+            "input": 30347,
+            "cached": 20061,
+            "uncached": 10286,
+            "output": 16,
+            "total": 30363
+          },
+          {
+            "input": 50721,
+            "cached": 39557,
+            "uncached": 11164,
+            "output": 24,
+            "total": 50745
+          },
+          {
+            "input": 71615,
+            "cached": 59928,
+            "uncached": 11687,
+            "output": 47,
+            "total": 71662
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 23296,
+            "cached": 9216,
+            "uncached": 14080,
+            "output": 14,
+            "total": 23310
+          }
+        ]
+      },
+      "on": {
+        "parent": {
+          "input": 70097,
+          "cached": 59064,
+          "uncached": 11033,
+          "output": 47,
+          "total": 70144
+        },
+        "reviewer": {
+          "input": 16226,
+          "cached": 9216,
+          "uncached": 7010,
+          "output": 14,
+          "total": 16240
+        },
+        "total": {
+          "input": 86323,
+          "cached": 68280,
+          "uncached": 18043,
+          "output": 61,
+          "total": 86384
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "actions": 10,
+        "verifiedRemotes": 2,
+        "files": 13,
+        "tests": 1033,
+        "folds": [
+          {
+            "step": "inventory",
+            "before": 741,
+            "after": 581
+          },
+          {
+            "step": "compare",
+            "before": 2312,
+            "after": 2133
+          },
+          {
+            "step": "policy",
+            "before": 2115,
+            "after": 2000
+          },
+          {
+            "step": "inspect",
+            "before": 1160,
+            "after": 1144
+          },
+          {
+            "step": "stage",
+            "before": 43,
+            "after": 41
+          },
+          {
+            "step": "audit",
+            "before": 172,
+            "after": 102
+          },
+          {
+            "step": "staged",
+            "before": 439,
+            "after": 341
+          },
+          {
+            "step": "checks",
+            "before": 180,
+            "after": 173
+          },
+          {
+            "step": "commit",
+            "before": 352,
+            "after": 266
+          },
+          {
+            "step": "publish",
+            "before": 148,
+            "after": 136
+          }
+        ],
+        "parentSnapshots": [
+          {
+            "input": 10919,
+            "cached": 9216,
+            "uncached": 1703,
+            "output": 8,
+            "total": 10927
+          },
+          {
+            "input": 30039,
+            "cached": 20132,
+            "uncached": 9907,
+            "output": 16,
+            "total": 30055
+          },
+          {
+            "input": 49857,
+            "cached": 39249,
+            "uncached": 10608,
+            "output": 24,
+            "total": 49881
+          },
+          {
+            "input": 70097,
+            "cached": 59064,
+            "uncached": 11033,
+            "output": 47,
+            "total": 70144
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 16226,
+            "cached": 9216,
+            "uncached": 7010,
+            "output": 14,
+            "total": 16240
+          }
+        ]
+      }
+    },
+    {
+      "order": [
+        "on",
+        "off"
+      ],
+      "on": {
+        "parent": {
+          "input": 70037,
+          "cached": 59024,
+          "uncached": 11013,
+          "output": 47,
+          "total": 70084
+        },
+        "reviewer": {
+          "input": 16226,
+          "cached": 0,
+          "uncached": 16226,
+          "output": 44,
+          "total": 16270
+        },
+        "total": {
+          "input": 86263,
+          "cached": 59024,
+          "uncached": 27239,
+          "output": 91,
+          "total": 86354
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "actions": 10,
+        "verifiedRemotes": 2,
+        "files": 13,
+        "tests": 1033,
+        "folds": [
+          {
+            "step": "inventory",
+            "before": 741,
+            "after": 581
+          },
+          {
+            "step": "compare",
+            "before": 2312,
+            "after": 2133
+          },
+          {
+            "step": "policy",
+            "before": 2115,
+            "after": 2000
+          },
+          {
+            "step": "inspect",
+            "before": 1160,
+            "after": 1144
+          },
+          {
+            "step": "stage",
+            "before": 43,
+            "after": 41
+          },
+          {
+            "step": "audit",
+            "before": 172,
+            "after": 102
+          },
+          {
+            "step": "staged",
+            "before": 439,
+            "after": 341
+          },
+          {
+            "step": "checks",
+            "before": 180,
+            "after": 173
+          },
+          {
+            "step": "commit",
+            "before": 352,
+            "after": 266
+          },
+          {
+            "step": "publish",
+            "before": 148,
+            "after": 136
+          }
+        ],
+        "parentSnapshots": [
+          {
+            "input": 10919,
+            "cached": 9216,
+            "uncached": 1703,
+            "output": 8,
+            "total": 10927
+          },
+          {
+            "input": 30019,
+            "cached": 20132,
+            "uncached": 9887,
+            "output": 16,
+            "total": 30035
+          },
+          {
+            "input": 49817,
+            "cached": 39229,
+            "uncached": 10588,
+            "output": 24,
+            "total": 49841
+          },
+          {
+            "input": 70037,
+            "cached": 59024,
+            "uncached": 11013,
+            "output": 47,
+            "total": 70084
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 16226,
+            "cached": 0,
+            "uncached": 16226,
+            "output": 44,
+            "total": 16270
+          }
+        ]
+      },
+      "off": {
+        "parent": {
+          "input": 71615,
+          "cached": 59928,
+          "uncached": 11687,
+          "output": 47,
+          "total": 71662
+        },
+        "reviewer": {
+          "input": 23296,
+          "cached": 3968,
+          "uncached": 19328,
+          "output": 14,
+          "total": 23310
+        },
+        "total": {
+          "input": 94911,
+          "cached": 63896,
+          "uncached": 31015,
+          "output": 61,
+          "total": 94972
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "actions": 10,
+        "verifiedRemotes": 2,
+        "files": 13,
+        "tests": 1033,
+        "folds": [],
+        "parentSnapshots": [
+          {
+            "input": 10848,
+            "cached": 9216,
+            "uncached": 1632,
+            "output": 8,
+            "total": 10856
+          },
+          {
+            "input": 30347,
+            "cached": 20061,
+            "uncached": 10286,
+            "output": 16,
+            "total": 30363
+          },
+          {
+            "input": 50721,
+            "cached": 39557,
+            "uncached": 11164,
+            "output": 24,
+            "total": 50745
+          },
+          {
+            "input": 71615,
+            "cached": 59928,
+            "uncached": 11687,
+            "output": 47,
+            "total": 71662
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 23296,
+            "cached": 3968,
+            "uncached": 19328,
+            "output": 14,
+            "total": 23310
+          }
+        ]
+      }
+    }
+  ],
+  "aggregate": {
+    "valid": true,
+    "wire": true,
+    "childIncluded": true,
+    "runs": 4,
+    "passed": 0,
+    "off": {
+      "input": 189822,
+      "cached": 133040,
+      "uncached": 56782,
+      "output": 122,
+      "total": 189944
+    },
+    "on": {
+      "input": 172586,
+      "cached": 127304,
+      "uncached": 45282,
+      "output": 152,
+      "total": 172738
+    },
+    "standard": {
+      "off": 12.8088,
+      "on": 10.48144
+    },
+    "reductionPct": {
+      "total": 9.06,
+      "uncached": 20.25,
+      "credits": 18.17
+    },
+    "allThree20Pct": false,
+    "parent": {
+      "off": {
+        "input": 143230,
+        "cached": 119856,
+        "uncached": 23374,
+        "output": 94,
+        "total": 143324
+      },
+      "on": {
+        "input": 140134,
+        "cached": 118088,
+        "uncached": 22046,
+        "output": 94,
+        "total": 140228
+      },
+      "standard": {
+        "off": 5.96736,
+        "on": 5.68408
+      },
+      "reductionPct": {
+        "total": 2.16,
+        "uncached": 5.68,
+        "credits": 4.75
+      },
+      "allThree20Pct": false
+    },
+    "reviewer": {
+      "off": {
+        "input": 46592,
+        "cached": 13184,
+        "uncached": 33408,
+        "output": 28,
+        "total": 46620
+      },
+      "on": {
+        "input": 32452,
+        "cached": 9216,
+        "uncached": 23236,
+        "output": 58,
+        "total": 32510
+      },
+      "standard": {
+        "off": 6.84144,
+        "on": 4.79736
+      },
+      "reductionPct": {
+        "total": 30.27,
+        "uncached": 30.45,
+        "credits": 29.88
+      },
+      "allThree20Pct": true
+    }
+  }
+}

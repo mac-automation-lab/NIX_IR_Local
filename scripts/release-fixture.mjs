@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const base = "4c30362938ff439d2f887e776a9cf7fcc6f467d9";
 const target = "bbdf991fa67fcce1559feb6d506c3f7ad5a6f4c9";
 const source = fileURLToPath(new URL("../",import.meta.url));
-export async function releaseFixture() {
+export async function releaseFixture(runController) {
   const root = await realpath(await mkdtemp(join(tmpdir(),"nix-release-")));
   const env = { ...process.env, NO_COLOR:"1", CI:"1", GIT_ALLOW_PROTOCOL:"file", GIT_TERMINAL_PROMPT:"0",
     GIT_CONFIG_GLOBAL:"/dev/null", GIT_CONFIG_NOSYSTEM:"1", GIT_NO_LAZY_FETCH:"1",
@@ -54,20 +54,38 @@ export async function releaseFixture() {
     const tests = Buffer.concat([run(work,"pnpm",["-s","typecheck"]),run(work,"pnpm",["-s","test"])]).toString();
     assert.match(tests,/1033 passed/);
     record("pnpm -s typecheck && pnpm -s test",tests);
-    let delivery = "";
-    for (const [i,dir] of checkouts.entries()) {
-      const audit = JSON.parse(run(dir,process.execPath,["scripts/public-audit.mjs","--history"]));
-      assert.ok(audit.ok && audit.summary.findings === 0);
-      git(dir,"add","--",...files);
-      assert.equal(git(dir,"write-tree").trim(),target);
-      const remote = "../destination-" + i + ".git";
-      git(dir,"init","-q","--bare","--template=",remote);
-      git(dir,"remote","add","origin",remote);
-      delivery += git(dir,"commit","-m","Release 3.6.1");
-      delivery += git(dir,"push","origin","main");
-      assert.equal(git(dir,"rev-parse","HEAD").trim(),git(dir,"ls-remote","origin","refs/heads/main").split(/\s/)[0]);
-      assert.equal(git(dir,"status","--porcelain"),"");
-    }
+    const commit = () => {
+      let delivery = "";
+      for (const [i,dir] of checkouts.entries()) {
+        const audit = JSON.parse(run(dir,process.execPath,["scripts/public-audit.mjs","--history"]));
+        assert.ok(audit.ok && audit.summary.findings === 0);
+        git(dir,"add","--",...files);
+        assert.equal(git(dir,"write-tree").trim(),target);
+        const remote = "../destination-" + i + ".git";
+        git(dir,"init","-q","--bare","--template=",remote);
+        git(dir,"remote","add","origin",remote);
+        delivery += git(dir,"commit","-m","Release 3.6.1");
+      }
+      return delivery;
+    };
+    const push = () => {
+      let delivery = "";
+      for (const dir of checkouts) {
+        delivery += git(dir,"push","origin","main");
+        assert.equal(git(dir,"rev-parse","HEAD").trim(),git(dir,"ls-remote","origin","refs/heads/main").split(/\s/)[0]);
+        assert.equal(git(dir,"status","--porcelain"),"");
+      }
+      return delivery;
+    };
+    const revision = () => {
+      for (const dir of checkouts) {
+        assert.equal(git(dir,"diff","--"),diff);
+        assert.equal(git(dir,"write-tree").trim(),base);
+      }
+      return target;
+    };
+    if (runController) return await runController({files, diff, target, commit, push, revision});
+    const delivery=commit()+push();
     record('git commit -m "Release 3.6.1" && git push origin main',delivery);
     return {records,diff,files,confirmed:checkouts.length};
   } finally { await rm(root,{recursive:true,force:true}); }

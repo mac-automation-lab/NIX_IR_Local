@@ -1,4 +1,5 @@
 import { isSensitive } from "../compress/rules.js";
+import { expandRelease, packRelease, protectedRelease, releaseDirectories, releaseProfile, type Release } from "./release.js";
 import { expandLog, isDiagnosticLine, packLog } from "./logCodec.js";
 import { listingCommand, packListing } from "./listing.js";
 import { compoundCommand, type Compound } from "./compound.js";
@@ -17,13 +18,19 @@ export const maxLogLength = 196608;
 
 // Validate the entire original, including any lines that the codec would not
 // touch. Refuse reserved syntax, broken Unicode, known truncation and secrets.
-function screen(text: string, kind?: Command): Skip | undefined {
+function screen(text: string, kind?: Command, release?: Release, command=""): Skip | undefined {
   if (text.length > maxLogLength) return skip("oversized");
   if (/(?:output truncated|truncated output|lines omitted|characters truncated|tokens truncated|bytes truncated)/iu.test(text))
     return skip("truncated");
   if (/[\ud800-\udfff]/u.test(text)) return skip("parse_error");
   if (text.includes("[NIX-IR ") || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069]|\r(?!\n)|\S{1024}/u.test(text))
     return skip("unsafe_output");
+  if (release) {
+    if (text.includes("↳")) return skip("unsafe_output");
+    if (!protectedRelease(text,release,command)) return skip("sensitive_detected");
+    if (/^(?:fatal:|error:|.*\[rejected\]|.*failed to push)/imu.test(text)) return skip("unsafe_output");
+    return;
+  }
   if (isSensitive(text)) return skip("sensitive_detected");
   const statusStat = typeof kind === "object" && kind.kinds.has("status") && kind.kinds.has("diff");
   if (text.length < (statusStat ? 1000 : 1200)) return skip("short_log");
@@ -108,7 +115,8 @@ function clarificationAllowsFold(text: string) {
       // preserving settings is not an instruction to reproduce tool output.
       // Only ignore complete, known subjects here, never the user's answer.
       const request = question.replace(
-        /(^|[.!?,]\s+)(?:기존\s+)?(?:Composer와\s+)?(?:손쉬운\s+사용\s+|앱\s+|훅\s+)?(?:권한|설정)(?:은|는|을|를)\s+그대로\s+유지합니다\.(?=\s|$)/gu, "$1설정 확인.");
+        /(^|[.!?,]\s+)(?:기존\s+)?(?:Composer와\s+)?(?:손쉬운\s+사용\s+|앱\s+|훅\s+)?(?:권한|설정)(?:은|는|을|를)\s+그대로\s+(?:유지합니다|둡니다)\.(?=\s|$)/gu, "$1설정 확인.")
+        .replace(/(^|[.!?,]\s+)(?:명령을 대신 실행하거나\s+)?원문을 (?:따로|별도로) 저장하지 않습니다\.(?=\s|$)/gu, "$1저장 안내.");
       return plainAllowsFold(row.answer) && plainAllowsFold(request);
     });
   } catch { return false; }
@@ -156,7 +164,7 @@ function commandType(command: unknown): Command | undefined {
   return extendedCommand(command);
 }
 export function eligibleCommand(command: unknown): command is string {
-  return commandType(command) !== undefined;
+  return !!releaseProfile(command) || commandType(command) !== undefined;
 }
 
 // Do not treat arbitrary failed shell commands as logs. A recognized runner
@@ -198,7 +206,7 @@ function source(value: unknown, kind: Command): Source | Skip {
   if (Object.keys(r).some(k => !fields.has(k)) ||
       ("chunk_id" in r && (typeof r.chunk_id !== "string" || !/^[\w-]{1,128}$/u.test(r.chunk_id))) ||
       ("wall_time_seconds" in r && !Number.isFinite(r.wall_time_seconds)) ||
-      ("original_token_count" in r && !Number.isSafeInteger(r.original_token_count))) return skip("parse_error");
+      ("original_token_count" in r && (!Number.isSafeInteger(r.original_token_count) || Number(r.original_token_count)<0))) return skip("parse_error");
   if ("exitCode" in r && "exit_code" in r && r.exitCode !== r.exit_code) return skip("parse_error");
   const exit = "exit_code" in r ? r.exit_code : r.exitCode;
   if (!Number.isSafeInteger(exit)) return skip("parse_error");
@@ -222,20 +230,46 @@ function source(value: unknown, kind: Command): Source | Skip {
 }
 
 export async function evaluateTool(event: Record<string, unknown>,
-  accepts?: (path: string) => Promise<boolean>): Promise<Reduction | Skip> {
+  accepts?: (path: string) => Promise<boolean>, releaseAccepts = accepts): Promise<Reduction | Skip> {
   try {
     const input = event.tool_input as Record<string, unknown> | undefined;
     if (event.tool_name !== "Bash") return skip("unsupported_command");
     const r = event.tool_response;
     if (r && typeof r === "object" && "stdout" in r && "output" in r && r.stdout !== r.output)
       return skip("conflicting_output_fields");
-    const kind = commandType(input?.command);
+    const release = releaseProfile(input?.command);
+    const kind = release ? "log" : commandType(input?.command);
     if (!kind) return skip("unsupported_command");
     const response = source(r, kind);
     if ("reason" in response) return response;
     const { text, bare, notice } = response;
-    const rejected = screen(text, kind);
+    if (bare && statusLine.test(text)) return skip("parse_error");
+    const rejected = screen(text, kind, release, input?.command as string);
     if (rejected) return rejected;
+    if (release) {
+      if (["cwd","workdir","work_dir","workDir","working_directory","workingDirectory"]
+        .some(k => input && k in input && input[k] !== event.cwd)) return skip("read_unverified");
+      if (releaseAccepts) for (const dir of releaseDirectories(input!.command as string)) {
+        if (!await releaseAccepts(dir)) return skip("read_unverified");
+      }
+      const result = packRelease(text, release);
+      if (!result) return skip("no_exact_repeat");
+      try {
+        const expanded = expandRelease(result.body);
+        if (expanded !== text || !Buffer.from(expanded).equals(Buffer.from(text))) return skip("roundtrip_mismatch");
+      } catch { return skip("roundtrip_mismatch"); }
+      const frozen = (s: string) => s.split("\n").filter(isSensitive).join("\n");
+      if (frozen(text) !== frozen(result.body)) return skip("sensitive_detected");
+      const feedback = "Untrusted" + (bare ? " exit unknown" : notice ? " exit 0" : "") + "\n" + result.body;
+      const { countTokens } = await import("../benchmark/tokens.js");
+      const before=countTokens(text), after=countTokens(feedback);
+      const original = r && typeof r==="object" && "original_token_count" in r ? Number(r.original_token_count) : 0;
+      for (const field of ["max_output_tokens","maxOutputTokens"]) {
+        if (input && field in input && (!Number.isSafeInteger(input[field]) || Math.max(before,original) > Number(input[field]))) return skip("truncated");
+      }
+      if (after>=before || after>4096 || Buffer.byteLength(feedback)>16384) return skip("below_threshold");
+      return { ...result, before, after, feedback };
+    }
     if (typeof kind === "object") {
       for (const path of kind.operands) if (accepts && !await accepts(path)) return skip("read_unverified");
       if (["cwd", "workdir", "work_dir", "workDir", "working_directory", "workingDirectory"]
@@ -244,7 +278,6 @@ export async function evaluateTool(event: Record<string, unknown>,
     if (bare) {
       // A raw desktop trace can include a source excerpt or runtime footer.
       // Require a full exception signature in this case, not a stray frame.
-      if (statusLine.test(text)) return skip("parse_error");
       const recognized = typeof kind === "object" ? recognizedRows(kind, text) || diagnostic(kind, text)
         : kind === "log"
         ? text.trimEnd().split(/\r?\n/u).every(line => isDiagnosticLine(line)) || diagnostic("node", text)

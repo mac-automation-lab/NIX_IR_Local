@@ -128,7 +128,7 @@ export async function recordDevelopment(root: string, report: unknown) {
 // Release replays have their own fixture and must never overwrite a development A/B.
 const releaseName = ".release-comparison.json";
 const release = verified.extend({
-  version: z.literal("3.7.0"),
+  version: z.enum(["3.7.0", "3.8.0"]),
   model: z.enum(["gpt-6.2-astra", "gpt-6.3-astra"]),
   scenario: z.literal("release"),
   aggregate: verified.shape.aggregate.extend({ childIncluded: z.literal(true) }),

@@ -1,3 +1,4 @@
+import { releaseHint } from "./releasePlan.js";
 import { z } from "zod";
 import { isSensitive } from "../compress/rules.js";
 import { IRFailure } from "../schema/safety.js";
@@ -30,6 +31,6 @@ const keep = /(?:대화|문맥|이력|기록|채팅|맥락).{0,24}(?:전달|상�
 // The host decides if and how to delegate. Never initiate another model request.
 export function reviewHint(text: string) {
   if (text.length > 4000 || keep.test(text) || !(release.test(text) || independent.test(text))) return;
-  return 'For independent reviews only, if delegating and supported use fork_turns="none". Pass scope, constraints and checks; inspect targeted diffs locally. Keep writes and publication in the parent.' +
-    (release.test(text) ? ' When relevant, batch "git status --short; git diff --stat" and run test checks separately from publishing.' : "");
+  if (release.test(text)) return releaseHint;
+  return 'For independent reviews only, if delegating and supported use fork_turns="none". Pass scope, constraints and checks; inspect targeted diffs locally. Keep writes and publication in the parent.';
 }

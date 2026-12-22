@@ -41,6 +41,10 @@ describe("V2.1 log decision", () => {
     }]) + "\n</send_user_message_question_reply>";
     const notice = "기존 훅만 등록할까요? 설치 범위를 제한하며, 기존 Composer와 손쉬운 사용 권한은 그대로 유지합니다.";
     expect(canFold(reply(notice))).toBe(true);
+    const storage = "명령을 대신 실행하거나 원문을 따로 저장하지 않습니다. 등록할까요? Composer와 손쉬운 사용 권한은 그대로 둡니다.";
+    expect(canFold(reply(storage))).toBe(true);
+    expect(canFold(reply(storage, "원문으로 보여줘"))).toBe(false);
+    expect(canFold(reply(storage+" 원문으로 보낼까요?"))).toBe(false);
     expect(canFold(reply("기존 설정을 그대로 유지합니다. 계속할까요?"))).toBe(true);
     expect(canFold(reply(notice, "전체 출력도 그대로 보여줘"))).toBe(false);
     expect(canFold(reply(notice, "기존 설정을 그대로 유지합니다."))).toBe(false);

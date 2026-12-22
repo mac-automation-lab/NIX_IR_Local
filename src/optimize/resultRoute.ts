@@ -50,12 +50,26 @@ export function resultScope(root: string, owner: Binding, cwd: string) {
       return true;
     } catch { return false; }
   };
+  // Paired releases compare already-emitted output from two independent
+  // checkouts. Check each directory's own exclusion; do not grant read
+  // access, a binding, or a context cache entry in the other project.
+  const releaseRoots = new Set<string>();
+  const releaseAccepts = async (path: string) => {
+    try {
+      if (!/^(?:\.|(?:\.\.\/)?[\w-][\w.-]*(?:\/[\w-][\w.-]*)*)$/u.test(path)) return false;
+      const dir = join(cwd, path);
+      if (await realpath(dir)!==dir || !await active(root,dir)) return false;
+      releaseRoots.add(path);
+      return true;
+    } catch { return false; }
+  };
   const valid = async () => {
+    for (const dir of releaseRoots) if (!await releaseAccepts(dir)) return false;
     if (!await inScope(root, owner, cwd)) return false;
     for (const [path, file] of operands) if (!await accepts(path, file)) return false;
     return true;
   };
-  return { accepts, valid };
+  return { accepts, releaseAccepts, valid };
 }
 
 // Missing UserPromptSubmit is never enough to authorize a result. A

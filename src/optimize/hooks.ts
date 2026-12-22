@@ -144,7 +144,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   // exact repeats of narrowly recognized read-only inspections may fold.
   if (!read) {
     const parsed = parseReadOnly((e.tool_input as { command?: unknown } | undefined)?.command);
-    const compact = await evaluateTool(e, scope.accepts);
+    const compact = await evaluateTool(e, scope.accepts, scope.releaseAccepts);
     if (!("reason" in compact)) {
       if (parsed?.kind === "inspection") {
         for (const path of parsed.paths) if (!await scope.accepts(path)) {
