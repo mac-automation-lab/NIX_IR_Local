@@ -17,6 +17,7 @@ import { isPrimarySubmission, recordSubmission } from "../compress/receipt.js";
 import { active, dashboard, dashboardDetails, Project, projectId } from "../optimize/project.js";
 import { readComparison, readDevelopment, readRelease } from "../optimize/comparison.js";
 import { doctor, lifecycle, submitted, syncModel } from "../optimize/hooks.js";
+import { releaseDiff, releaseTests } from "../optimize/releaseEvidence.js";
 import { releasePlan } from "../optimize/releasePlan.js";
 import { handoff } from "../optimize/handoff.js";
 import { batch, workingSet } from "../optimize/workingSet.js";
@@ -147,6 +148,12 @@ async function main() {
     if (args[0] !== "status") await setV3(root,args[0] === "on");
     return { v3: await v3Enabled(root) };
   }
+  if ((mode==="release-diff" || mode==="release-tests") && !process.stdin.isTTY) {
+    if (args.length>(mode==="release-diff"?1:0) || !await v3Enabled(root) || !await active(root,cwd))
+      throw new IRFailure("RELEASE_EVIDENCE_UNAVAILABLE","v3");
+    const text=await stdin(2*1024*1024);
+    return mode==="release-diff" ? releaseDiff(text,args[0]) : releaseTests(text);
+  }
   if (mode === "release-plan" && !args.length && !process.stdin.isTTY) {
     if (!await v3Enabled(root) || !await active(root,cwd)) throw new IRFailure("PLAN_UNAVAILABLE","v3");
     return releasePlan(JSON.parse(await stdin(8192)));
@@ -254,7 +261,7 @@ async function main() {
       : await runAuto(root, cwd, text.trim()) ?? await runGeneral(root, cwd, text);
     return result ?? { kind: "pass", forwarded: false };
   }
-  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
+  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
 }
 
 main().then(result => {

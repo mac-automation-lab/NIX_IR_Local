@@ -1,0 +1,620 @@
+{
+  "version": "3.9.0",
+  "scenario": "release",
+  "mode": "release-evidence",
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "github": true,
+  "host": "codex-cli 0.179.0",
+  "estimatedOnly": true,
+  "weightsPerMillion": {
+    "uncached": 200,
+    "cached": 10,
+    "output": 1000
+  },
+  "pairs": [
+    {
+      "order": [
+        "off",
+        "on"
+      ],
+      "off": {
+        "parent": {
+          "input": 76876,
+          "cached": 62858,
+          "uncached": 14018,
+          "output": 50,
+          "total": 76926
+        },
+        "reviewer": {
+          "input": 16554,
+          "cached": 5632,
+          "uncached": 10922,
+          "output": 14,
+          "total": 16568
+        },
+        "total": {
+          "input": 93430,
+          "cached": 68490,
+          "uncached": 24940,
+          "output": 64,
+          "total": 93494
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "evidence": [
+          {
+            "step": "inventory",
+            "raw": 586,
+            "sent": 586
+          },
+          {
+            "step": "compare",
+            "raw": 5828,
+            "sent": 5828
+          },
+          {
+            "step": "policy",
+            "raw": 13,
+            "sent": 13
+          },
+          {
+            "step": "inspect",
+            "raw": 143,
+            "sent": 143
+          },
+          {
+            "step": "stage",
+            "raw": 28,
+            "sent": 28
+          },
+          {
+            "step": "audit",
+            "raw": 122,
+            "sent": 122
+          },
+          {
+            "step": "staged",
+            "raw": 190,
+            "sent": 190
+          },
+          {
+            "step": "checks",
+            "raw": 2966,
+            "sent": 2966
+          },
+          {
+            "step": "commit",
+            "raw": 66,
+            "sent": 66
+          },
+          {
+            "step": "publish",
+            "raw": 65,
+            "sent": 65
+          }
+        ],
+        "patchDigest": "cb86c31272049462dc53a7de5960750864b72a66857bb788dc80b7d96d06a5f5",
+        "patchTokens": 5817,
+        "promptTokens": 150,
+        "files": 13,
+        "tests": 1033,
+        "localRefs": 2,
+        "githubDryRuns": 2,
+        "parentSnapshots": [
+          {
+            "input": 10835,
+            "cached": 9216,
+            "uncached": 1619,
+            "output": 18,
+            "total": 10853
+          },
+          {
+            "input": 30574,
+            "cached": 20048,
+            "uncached": 10526,
+            "output": 23,
+            "total": 30597
+          },
+          {
+            "input": 53651,
+            "cached": 39784,
+            "uncached": 13867,
+            "output": 28,
+            "total": 53679
+          },
+          {
+            "input": 76876,
+            "cached": 62858,
+            "uncached": 14018,
+            "output": 50,
+            "total": 76926
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 16554,
+            "cached": 5632,
+            "uncached": 10922,
+            "output": 14,
+            "total": 16568
+          }
+        ]
+      },
+      "on": {
+        "parent": {
+          "input": 54545,
+          "cached": 48964,
+          "uncached": 5581,
+          "output": 37,
+          "total": 54582
+        },
+        "reviewer": {
+          "input": 16554,
+          "cached": 9216,
+          "uncached": 7338,
+          "output": 14,
+          "total": 16568
+        },
+        "total": {
+          "input": 71099,
+          "cached": 58180,
+          "uncached": 12919,
+          "output": 51,
+          "total": 71150
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "evidence": [
+          {
+            "step": "inventory",
+            "raw": 586,
+            "sent": 586
+          },
+          {
+            "step": "compare",
+            "raw": 5828,
+            "sent": 222
+          },
+          {
+            "step": "policy",
+            "raw": 13,
+            "sent": 13
+          },
+          {
+            "step": "inspect",
+            "raw": 143,
+            "sent": 143
+          },
+          {
+            "step": "stage",
+            "raw": 28,
+            "sent": 28
+          },
+          {
+            "step": "audit",
+            "raw": 122,
+            "sent": 122
+          },
+          {
+            "step": "staged",
+            "raw": 190,
+            "sent": 190
+          },
+          {
+            "step": "checks",
+            "raw": 2855,
+            "sent": 67
+          },
+          {
+            "step": "commit",
+            "raw": 66,
+            "sent": 66
+          },
+          {
+            "step": "publish",
+            "raw": 65,
+            "sent": 65
+          }
+        ],
+        "patchDigest": "cb86c31272049462dc53a7de5960750864b72a66857bb788dc80b7d96d06a5f5",
+        "patchTokens": 5817,
+        "promptTokens": 231,
+        "files": 13,
+        "tests": 1033,
+        "localRefs": 2,
+        "githubDryRuns": 2,
+        "parentSnapshots": [
+          {
+            "input": 10916,
+            "cached": 9216,
+            "uncached": 1700,
+            "output": 5,
+            "total": 10921
+          },
+          {
+            "input": 25117,
+            "cached": 20129,
+            "uncached": 4988,
+            "output": 10,
+            "total": 25127
+          },
+          {
+            "input": 39757,
+            "cached": 34327,
+            "uncached": 5430,
+            "output": 15,
+            "total": 39772
+          },
+          {
+            "input": 54545,
+            "cached": 48964,
+            "uncached": 5581,
+            "output": 37,
+            "total": 54582
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 16554,
+            "cached": 9216,
+            "uncached": 7338,
+            "output": 14,
+            "total": 16568
+          }
+        ]
+      }
+    },
+    {
+      "order": [
+        "on",
+        "off"
+      ],
+      "on": {
+        "parent": {
+          "input": 54573,
+          "cached": 48984,
+          "uncached": 5589,
+          "output": 49,
+          "total": 54622
+        },
+        "reviewer": {
+          "input": 16554,
+          "cached": 9216,
+          "uncached": 7338,
+          "output": 14,
+          "total": 16568
+        },
+        "total": {
+          "input": 71127,
+          "cached": 58200,
+          "uncached": 12927,
+          "output": 63,
+          "total": 71190
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "evidence": [
+          {
+            "step": "inventory",
+            "raw": 586,
+            "sent": 586
+          },
+          {
+            "step": "compare",
+            "raw": 5828,
+            "sent": 222
+          },
+          {
+            "step": "policy",
+            "raw": 13,
+            "sent": 13
+          },
+          {
+            "step": "inspect",
+            "raw": 143,
+            "sent": 143
+          },
+          {
+            "step": "stage",
+            "raw": 28,
+            "sent": 28
+          },
+          {
+            "step": "audit",
+            "raw": 122,
+            "sent": 122
+          },
+          {
+            "step": "staged",
+            "raw": 190,
+            "sent": 190
+          },
+          {
+            "step": "checks",
+            "raw": 2742,
+            "sent": 63
+          },
+          {
+            "step": "commit",
+            "raw": 66,
+            "sent": 66
+          },
+          {
+            "step": "publish",
+            "raw": 65,
+            "sent": 65
+          }
+        ],
+        "patchDigest": "cb86c31272049462dc53a7de5960750864b72a66857bb788dc80b7d96d06a5f5",
+        "patchTokens": 5817,
+        "promptTokens": 231,
+        "files": 13,
+        "tests": 1033,
+        "localRefs": 2,
+        "githubDryRuns": 2,
+        "parentSnapshots": [
+          {
+            "input": 10916,
+            "cached": 9216,
+            "uncached": 1700,
+            "output": 17,
+            "total": 10933
+          },
+          {
+            "input": 25129,
+            "cached": 20129,
+            "uncached": 5000,
+            "output": 22,
+            "total": 25151
+          },
+          {
+            "input": 39777,
+            "cached": 34339,
+            "uncached": 5438,
+            "output": 27,
+            "total": 39804
+          },
+          {
+            "input": 54573,
+            "cached": 48984,
+            "uncached": 5589,
+            "output": 49,
+            "total": 54622
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 16554,
+            "cached": 9216,
+            "uncached": 7338,
+            "output": 14,
+            "total": 16568
+          }
+        ]
+      },
+      "off": {
+        "parent": {
+          "input": 76555,
+          "cached": 62697,
+          "uncached": 13858,
+          "output": 49,
+          "total": 76604
+        },
+        "reviewer": {
+          "input": 16554,
+          "cached": 9216,
+          "uncached": 7338,
+          "output": 14,
+          "total": 16568
+        },
+        "total": {
+          "input": 93109,
+          "cached": 71913,
+          "uncached": 21196,
+          "output": 63,
+          "total": 93172
+        },
+        "verified": true,
+        "batches": [
+          4,
+          8,
+          10
+        ],
+        "evidence": [
+          {
+            "step": "inventory",
+            "raw": 586,
+            "sent": 586
+          },
+          {
+            "step": "compare",
+            "raw": 5828,
+            "sent": 5828
+          },
+          {
+            "step": "policy",
+            "raw": 13,
+            "sent": 13
+          },
+          {
+            "step": "inspect",
+            "raw": 143,
+            "sent": 143
+          },
+          {
+            "step": "stage",
+            "raw": 28,
+            "sent": 28
+          },
+          {
+            "step": "audit",
+            "raw": 122,
+            "sent": 122
+          },
+          {
+            "step": "staged",
+            "raw": 190,
+            "sent": 190
+          },
+          {
+            "step": "checks",
+            "raw": 2807,
+            "sent": 2807
+          },
+          {
+            "step": "commit",
+            "raw": 66,
+            "sent": 66
+          },
+          {
+            "step": "publish",
+            "raw": 65,
+            "sent": 65
+          }
+        ],
+        "patchDigest": "cb86c31272049462dc53a7de5960750864b72a66857bb788dc80b7d96d06a5f5",
+        "patchTokens": 5817,
+        "promptTokens": 150,
+        "files": 13,
+        "tests": 1033,
+        "localRefs": 2,
+        "githubDryRuns": 2,
+        "parentSnapshots": [
+          {
+            "input": 10835,
+            "cached": 9216,
+            "uncached": 1619,
+            "output": 17,
+            "total": 10852
+          },
+          {
+            "input": 30573,
+            "cached": 20048,
+            "uncached": 10525,
+            "output": 22,
+            "total": 30595
+          },
+          {
+            "input": 53490,
+            "cached": 39783,
+            "uncached": 13707,
+            "output": 27,
+            "total": 53517
+          },
+          {
+            "input": 76555,
+            "cached": 62697,
+            "uncached": 13858,
+            "output": 49,
+            "total": 76604
+          }
+        ],
+        "reviewerSnapshots": [
+          {
+            "input": 16554,
+            "cached": 9216,
+            "uncached": 7338,
+            "output": 14,
+            "total": 16568
+          }
+        ]
+      }
+    }
+  ],
+  "aggregate": {
+    "valid": true,
+    "wire": true,
+    "childIncluded": true,
+    "runs": 4,
+    "passed": 2,
+    "off": {
+      "input": 186539,
+      "cached": 140403,
+      "uncached": 46136,
+      "output": 127,
+      "total": 186666
+    },
+    "on": {
+      "input": 142226,
+      "cached": 116380,
+      "uncached": 25846,
+      "output": 114,
+      "total": 142340
+    },
+    "standard": {
+      "off": 10.75823,
+      "on": 6.447
+    },
+    "reductionPct": {
+      "total": 23.75,
+      "uncached": 43.98,
+      "credits": 40.07
+    },
+    "allThree20Pct": true,
+    "parent": {
+      "off": {
+        "input": 153431,
+        "cached": 125555,
+        "uncached": 27876,
+        "output": 99,
+        "total": 153530
+      },
+      "on": {
+        "input": 109118,
+        "cached": 97948,
+        "uncached": 11170,
+        "output": 86,
+        "total": 109204
+      },
+      "standard": {
+        "off": 6.92975,
+        "on": 3.29948
+      },
+      "reductionPct": {
+        "total": 28.87,
+        "uncached": 59.93,
+        "credits": 52.39
+      },
+      "allThree20Pct": true
+    },
+    "reviewer": {
+      "off": {
+        "input": 33108,
+        "cached": 14848,
+        "uncached": 18260,
+        "output": 28,
+        "total": 33136
+      },
+      "on": {
+        "input": 33108,
+        "cached": 18432,
+        "uncached": 14676,
+        "output": 28,
+        "total": 33136
+      },
+      "standard": {
+        "off": 3.82848,
+        "on": 3.14752
+      },
+      "reductionPct": {
+        "total": 0,
+        "uncached": 19.63,
+        "credits": 17.79
+      },
+      "allThree20Pct": false
+    }
+  }
+}

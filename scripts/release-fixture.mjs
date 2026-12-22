@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const base = "4c30362938ff439d2f887e776a9cf7fcc6f467d9";
 const target = "bbdf991fa67fcce1559feb6d506c3f7ad5a6f4c9";
 const source = fileURLToPath(new URL("../",import.meta.url));
-export async function releaseFixture(runController) {
+export async function releaseFixture(runController, stagedWorkflow) {
   const root = await realpath(await mkdtemp(join(tmpdir(),"nix-release-")));
   const env = { ...process.env, NO_COLOR:"1", CI:"1", GIT_ALLOW_PROTOCOL:"file", GIT_TERMINAL_PROMPT:"0",
     GIT_CONFIG_GLOBAL:"/dev/null", GIT_CONFIG_NOSYSTEM:"1", GIT_NO_LAZY_FETCH:"1",
@@ -41,6 +41,7 @@ export async function releaseFixture(runController) {
     const files = git(work,"diff","--name-only").trim().split("\n");
     assert.equal(files.length,13);
     const diff = git(work,"diff","--");
+    if (stagedWorkflow) return await stagedWorkflow({work,checkouts,git,run,root,files,target});
     const records = [];
     function record(command,output) {
       const clean = output.toString().replaceAll(root,"<fixture>");

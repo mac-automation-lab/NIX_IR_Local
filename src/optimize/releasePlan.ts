@@ -35,7 +35,6 @@ export function releasePlan(value: unknown) {
 
 // UserPromptSubmit only supplies the plan. The original thread remains in
 // control, including the decision to stop, inspect more, or ask for approval.
-export const releaseHint = "Batch eligible release checks by gate, stopping on failure: " +
-  groups.map(g=>g.join("+")).join("; ") +
-  ". Reuse unchanged evidence. Keep edits and authorized publication in parent; verify remote refs. " +
-  'For independent review only, if delegating and supported use fork_turns="none" with scope and checks.';
+export const releaseHint = 'Batch inventory+compare, checks, then authorized publish. Keep parent and verify refs. ' +
+  'If delegating independent review use fork_turns="none" with scope and full patch. ' +
+  'For large duplicate results use node ~/plugins/nix-ir-local/auto.cjs release-diff (Git --full-index --no-renames) or release-tests (Vitest) on stdin. Check exit codes; inspect failures.';
