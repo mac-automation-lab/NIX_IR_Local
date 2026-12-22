@@ -86,7 +86,7 @@ async function run(args, second) {
   let threadId, turnId, first, latest, edited = false;
   const start = (text, id) => send("turn/start", { threadId, input: [{ type: "text", text, text_elements: [] }] }, id);
   try {
-    send("initialize", { clientInfo: { name: "nix_ir_continuity", version: "3.0.0" } }, 1);
+    send("initialize", { clientInfo: { name: "nix_ir_continuity", version: "3.2.0" } }, 1);
     for await (const line of createInterface({ input: child.stdout })) {
       const { method, params, result, error, id } = JSON.parse(line);
       if (error) throw Error("Codex RPC failure " + error.code + " for request " + id);

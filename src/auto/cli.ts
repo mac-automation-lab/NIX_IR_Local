@@ -8,13 +8,14 @@ import { publicError } from "../host/tools.js";
 import {
   allEnabled, composerEnabled, compressionEnabled, disable, enable, lookup, optimizationEnabled,
   registerLabel, registerRoot, reset, setAll, setComposer, setCompression, setOptimization,
-  setV3, v3Enabled,
+  setV3, v3Enabled, getMenuName, setMenuName,
 } from "./bindings.js";
 import { memoryKey, permitsGeneral, prepare, runGeneral, type GeneralResult } from "../compress/general.js";
 import { forget, learningStats } from "../compress/memory.js";
 import { inline, serveComposer } from "../compress/composer.js";
 import { isPrimarySubmission, recordSubmission } from "../compress/receipt.js";
-import { active, dashboard, Project } from "../optimize/project.js";
+import { active, dashboard, dashboardDetails, Project, projectId } from "../optimize/project.js";
+import { readComparison } from "../optimize/comparison.js";
 import { doctor, lifecycle, submitted, syncModel } from "../optimize/hooks.js";
 import { batch, workingSet } from "../optimize/workingSet.js";
 import { evaluateManual, maxLogLength } from "../optimize/logs.js";
@@ -156,7 +157,24 @@ async function main() {
   }
   if (mode === "logs" && !args.length && !process.stdin.isTTY) return filterLogs();
   if (mode === "doctor" && !args.length) return doctor(root, cwd, process.env.CODEX_THREAD_ID ?? "");
-  if (mode === "dashboard" && !args.length) return dashboard(root);
+  if (mode === "dashboard" && (!args.length || args.length === 1 && args[0] === "--projects")) {
+    const comparison = await readComparison(root);
+    if (!args.length) return { ...await dashboard(root), comparison };
+    const data = await dashboardDetails(root);
+    for (const row of data.rows) {
+      const label = await getMenuName(root, row.id).catch(() => undefined);
+      if (label) row.label = label;
+    }
+    return { ...data, comparison };
+  }
+  if (mode === "menu-name" && (!args.length || args.length === 2 && args[0] === "set" ||
+      args.length === 1 && args[0] === "clear")) {
+    const binding = await lookup(root, cwd);
+    if (!binding) throw new IRFailure("NO_BINDING", "composer");
+    const id = projectId(binding);
+    if (args.length) await setMenuName(root, id, args[1]);
+    return { id, label: await getMenuName(root, id) ?? null };
+  }
   if (["focus","memo","stats","usage"].includes(mode)) {
     const target = mode === "stats" && args.length === 2 && args[0] === "--project" && args[1]
       ? resolve(cwd, args[1]) : undefined;
@@ -219,7 +237,7 @@ async function main() {
       : await runAuto(root, cwd, text.trim()) ?? await runGeneral(root, cwd, text);
     return result ?? { kind: "pass", forwarded: false };
   }
-  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard | stats [--project <path>] | memo [set|clear] | focus | batch | logs | composer register [name] | inline [--preview] | learning status|forget | root | enable <project> | status | disable | reset | ask|preview <text>", "auto");
+  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | logs | composer register [name] | inline [--preview] | learning status|forget | root | enable <project> | status | disable | reset | ask|preview <text>", "auto");
 }
 
 main().then(result => {

@@ -22,7 +22,7 @@ async function verifyAnswer(prompt, expected, sourcePath, compressed = true) {
   const send = (method, params, id) => child.stdin.write(JSON.stringify({ method, params, id }) + "\n");
   try {
     send("initialize", {
-      clientInfo: { name: "nix_ir_verify", version: "3.0.0" }, capabilities: { experimentalApi: true },
+      clientInfo: { name: "nix_ir_verify", version: "3.2.0" }, capabilities: { experimentalApi: true },
     }, 1);
     let feedback, usage, answer;
     const model = compare ? env.NIX_IR_MODEL : undefined;

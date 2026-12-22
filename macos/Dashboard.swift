@@ -1,7 +1,6 @@
 import SwiftUI
 
-// The status menu receives only numeric feedback and fixed diagnostic labels.
-// Nothing in the view needs access to the focused application or its text.
+// No workflow in this view needs the focused application, chat text or paths.
 struct DashboardSnapshot: Equatable {
     let status: String
     let tools: ToolReport
@@ -16,16 +15,54 @@ private func countText(_ value: Int) -> String {
     return value.formatted(.number.locale(Locale(identifier: "ko_KR")))
 }
 
+private func percentage(_ ratio: Double) -> String {
+    if ratio == 0 { return "0%" }
+    if ratio < 0.0001 { return "<0.01%" }
+    return String(format: "%.2f%%", ratio * 100)
+}
+
+private let measurementClock: DateFormatter = {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "ko_KR")
+    format.dateFormat = "yyyy.MM.dd HH:mm"
+    return format
+}()
+
+private func measurementTime(_ milliseconds: Int) -> String {
+    measurementClock.string(from: Date(timeIntervalSince1970: Double(milliseconds) / 1000))
+}
+
+// Keep the same project across refreshes, even if another project was added
+// ahead of it. A missing project must never substitute global counters.
+@MainActor final class ProjectSelection: ObservableObject {
+    @Published private(set) var byProject = false
+    @Published private(set) var id: String?
+
+    func index(_ rows: [ProjectRow]) -> Int? {
+        rows.firstIndex { $0.id == id } ?? rows.indices.first
+    }
+
+    func select(_ project: Bool, in rows: [ProjectRow]) {
+        if project, let i = index(rows) { id = rows[i].id }
+        byProject = project
+    }
+
+    func advance(_ offset: Int, in rows: [ProjectRow]) {
+        guard let i = index(rows) else { return }
+        id = rows[(i + offset + rows.count) % rows.count].id
+    }
+
+    func report(_ all: ToolReport) -> ToolReport {
+        guard byProject, case .ready(let data) = all else { return all }
+        guard let rows = data.rows, let i = index(rows) else { return .unavailable }
+        return .ready(rows[i].metrics)
+    }
+}
+
 private struct ModelUsagePanel: View {
     let report: ToolReport
     let tint: Color
 
-    private static let timestamp: DateFormatter = {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "ko_KR")
-        format.dateFormat = "yyyy.MM.dd HH:mm"
-        return format
-    }()
     private func tokens(_ amount: Int) -> String {
         amount.formatted(.number.locale(Locale(identifier: "ko_KR")))
     }
@@ -38,13 +75,12 @@ private struct ModelUsagePanel: View {
     }
     var body: some View {
         let turn = report.counters?.lastModel
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
             HStack(spacing: 4) {
                 Text("모델 실측 · 최근 완료 턴").fontWeight(.semibold)
                 Spacer(minLength: 3)
                 if let turn {
-                    let date = Date(timeIntervalSince1970: Double(turn.at) / 1000)
-                    Text(Self.timestamp.string(from: date)).foregroundStyle(.secondary)
+                    Text(measurementTime(turn.at)).foregroundStyle(.secondary)
                 }
             }.font(.system(size: 11))
             if let turn {
@@ -73,10 +109,10 @@ private struct ModelUsagePanel: View {
         }
         .font(.system(size: 11)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         // Asynchronous snapshots should not move menu actions under the cursor.
-        .frame(height: 74).padding(.horizontal, 11).padding(.vertical, 7)
+        .frame(height: 68).padding(.horizontal, 11).padding(.vertical, 6)
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .accessibilityElement(children: .combine)
-        .help("모든 프로젝트 중 가장 최근에 확인한 완료 턴의 입력과 출력 합계입니다. 입력에는 캐시 적중분이 포함됩니다.")
+        .help("선택한 범위에서 가장 최근에 완료된 턴의 입력과 출력 합계입니다. 캐시 적중분은 입력에 포함됩니다.")
     }
 }
 
@@ -95,6 +131,7 @@ private struct Meter: View {
 
 struct Dashboard: View {
     let data: DashboardSnapshot
+    @ObservedObject var selection: ProjectSelection
     static let width: CGFloat = 356
     @Environment(\.colorScheme) private var scheme
     private var teal: Color {
@@ -106,7 +143,9 @@ struct Dashboard: View {
     private var plum: Color {
         scheme == .dark ? Color(red: 0.75, green: 0.64, blue: 0.98) : Color(red: 0.52, green: 0.35, blue: 0.77)
     }
-    private var tools: ToolSavings? { data.tools.counters }
+    private var rows: [ProjectRow] { data.tools.counters?.rows ?? [] }
+    private var report: ToolReport { selection.report(data.tools) }
+    private var tools: ToolSavings? { report.counters }
     private var total: ToolVolume { tools?.total ?? .zero }
     private var statusColor: Color {
         switch data.status {
@@ -115,38 +154,173 @@ struct Dashboard: View {
         default: return .orange
         }
     }
+    private var statusText: String {
+        switch data.status {
+        case "Codex 작성란에서 작동 중": return "작동 중"
+        case "ChatGPT 대기 중": return "연결 대기"
+        case "손쉬운 사용 권한 필요": return "권한 필요"
+        case "로컬 처리기 확인 필요": return "처리기 확인"
+        case "시간 초과 · 일시 정지 후 재개하세요": return "시간 초과"
+        case "Enter 연결 실패": return "연결 실패"
+        default: return data.status
+        }
+    }
     private var title: some View {
         HStack(spacing: 7) {
             Image(nsImage: Runner.frames[0]).renderingMode(.template).foregroundStyle(teal)
                 .accessibilityHidden(true)
             Text("NIX").font(.system(size: 15, weight: .bold, design: .rounded)).fixedSize()
             Spacer(minLength: 4)
+            HStack(spacing: 1) {
+                tab("전체", project: false)
+                tab("프로젝트별", project: true)
+            }
+            .padding(2)
+            .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+            .fixedSize()
+            Spacer(minLength: 4)
             Circle().fill(statusColor).frame(width: 6, height: 6)
-            Text(data.status == "Codex 작성란에서 작동 중" ? "작동 중" : data.status)
+            Text(statusText)
                 .font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.84)
+                .help(data.status).accessibilityLabel(data.status)
         }
+    }
+    private func tab(_ title: String, project: Bool) -> some View {
+        let selected = selection.byProject == project
+        return Button {
+            selection.select(project, in: rows)
+        } label: {
+            Text(title).font(.system(size: 12, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .frame(width: 70, height: 23)
+                .background(selected ? Color(nsColor: .controlBackgroundColor) : .clear,
+                            in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    private func arrow(_ step: Int) -> some View {
+        Button {
+            selection.advance(step, in: rows)
+        } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .frame(width: 29, height: 28)
+                .background(.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(rows.count < 2)
+        .accessibilityLabel(step < 0 ? "이전 프로젝트" : "다음 프로젝트")
+    }
+    private var projectPicker: some View {
+        HStack(spacing: 10) {
+            if let index = selection.index(rows) {
+                let row = rows[index]
+                arrow(-1)
+                VStack(spacing: 2) {
+                    Text(row.label ?? "프로젝트 " + row.id).font(.system(size: 13, weight: .semibold))
+                        .truncationMode(.middle).help(row.label ?? row.id)
+                    Text((row.label == nil ? "" : row.id + "  ·  ") + "\(index + 1) / \(rows.count)")
+                        .foregroundStyle(.secondary).font(.system(size: 10, design: .monospaced))
+                }.frame(maxWidth: .infinity)
+                arrow(1)
+            } else {
+                Text("표시할 프로젝트가 없습니다.").foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+    // Use the OFF run as the baseline only for a real paired measurement.
+    // Reductions in tool text have a different denominator and a separate row.
+    private var comparison: some View {
+        VStack(spacing: 3) {
+            if let pair = tools?.comparison, let rate = pair.ratio {
+                let color = pair.saved < 0 ? Color.orange : teal
+                HStack(spacing: 4) {
+                    Text("모델 A/B · 중복 조회 시험").fontWeight(.semibold)
+                    Spacer(minLength: 3)
+                    Text(countText(abs(pair.saved)) + "토큰 " + (pair.saved < 0 ? "증가" : "절감"))
+                    Text(percentage(abs(rate))).font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(color)
+                }
+                HStack(spacing: 4) {
+                    Text("OFF " + countText(pair.before) + " → ON " + countText(pair.after))
+                    Spacer(minLength: 3)
+                    Text(measurementTime(pair.at))
+                }.foregroundStyle(.secondary)
+            } else {
+                HStack {
+                    Text("모델 A/B · 중복 조회 시험").fontWeight(.semibold)
+                    Spacer()
+                    Text("—").foregroundStyle(.secondary)
+                }
+                Text("같은 작업의 OFF·ON 비교 결과가 있으면 표시됩니다.")
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .help("합성 파일을 두 번 조회한 별도 모델 실측입니다. 절감률은 OFF와 ON의 총 토큰 차이를 OFF 총 토큰으로 나눕니다.")
+    }
+    private var matched: some View {
+        VStack(spacing: 3) {
+            if let usage = tools?.matched, let ratio = usage.ratio {
+                HStack {
+                    Text("모델 사용량 · 완료 \(countText(usage.turns))턴").fontWeight(.semibold)
+                    Spacer(minLength: 3)
+                    Text(usage.total.formatted(.number) + " 토큰")
+                        .font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                }
+                HStack(spacing: 4) {
+                    Text("자동 축약 추정")
+                    Text(countText(usage.saved) + "토큰").fontWeight(.semibold)
+                    Spacer(minLength: 3)
+                    Text("모델 사용량 대비").foregroundStyle(.secondary)
+                    Text(percentage(ratio)).fontWeight(.bold).foregroundStyle(plum)
+                }
+            } else {
+                Text("모델 사용량 대비 자동 축약").fontWeight(.semibold)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("같은 턴의 모델 사용량과 자동 축약 기록이 필요합니다.")
+                    .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .help("같은 완료 턴에서 자동으로 줄인 도구 본문 추정치를 실제 모델 사용량으로 나눈 비중입니다. 모델의 순절감률은 별도 A/B 시험에서 확인하세요.")
+    }
+    private var measurements: some View {
+        VStack(spacing: 5) {
+            Group {
+                if selection.byProject { projectPicker } else { comparison }
+            }.frame(height: 36)
+            Divider()
+            matched.frame(height: 34)
+        }
+        .font(.system(size: 11)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+        .padding(.horizontal, 11).padding(.vertical, 6)
+        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 11))
     }
     private var dial: some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.085), lineWidth: 8)
+            Circle().stroke(Color.primary.opacity(0.085), lineWidth: 7)
             if let ratio = total.ratio {
                 Circle().trim(from: 0, to: ratio)
                     .stroke(LinearGradient(colors: [teal, Color.mint], startPoint: .leading, endPoint: .trailing),
-                            style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                            style: StrokeStyle(lineWidth: 7, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             VStack(spacing: 1) {
                 if let ratio = total.ratio {
                     HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text(String(format: "%.1f", ratio * 100)).font(.system(size: 21, weight: .bold, design: .rounded))
+                        Text(String(format: "%.1f", ratio * 100)).font(.system(size: 18, weight: .bold, design: .rounded))
                         Text("%").font(.system(size: 12, weight: .semibold))
                     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                 } else {
                     Text("—").font(.system(size: 21, weight: .semibold)).foregroundStyle(.secondary)
                 }
-                Text("본문 절감률").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-            }.frame(width: 70)
-        }.frame(width: 86, height: 86).padding(5)
+                Text("본문 절감률").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+            }.frame(width: 60)
+        }.frame(width: 74, height: 74).padding(4)
     }
     private func tokenBar(_ label: String, _ amount: Int, _ color: Color) -> some View {
         HStack(spacing: 8) {
@@ -160,7 +334,7 @@ struct Dashboard: View {
     private var summary: some View {
         HStack(spacing: 20) {
             dial
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Text("도구 본문 누적").fontWeight(.semibold)
                     Spacer(minLength: 2)
@@ -168,13 +342,13 @@ struct Dashboard: View {
                         if tools.skipped > 0 {
                             Text("\(tools.skipped)건 제외").foregroundStyle(.orange)
                                 .help("읽을 수 없는 집계를 제외한 결과입니다.")
-                        } else {
+                        } else if !selection.byProject {
                             Text("프로젝트 \(countText(tools.projects))개").foregroundStyle(.secondary)
                         }
                     }
                 }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(tools == nil ? "—" : countText(total.saved)).font(.system(size: 26, weight: .bold, design: .rounded))
+                    Text(tools == nil ? "—" : countText(total.saved)).font(.system(size: 23, weight: .bold, design: .rounded))
                         .monospacedDigit().foregroundStyle(teal).minimumScaleFactor(0.55)
                     Text("토큰 절감 추정").font(.system(size: 12, weight: .semibold)).fixedSize()
                 }.lineLimit(1)
@@ -195,13 +369,13 @@ struct Dashboard: View {
             Text(tools == nil ? "—" : countText(volume.saved))
                 .fontWeight(.semibold).frame(width: 71, alignment: .trailing)
         }.font(.system(size: 12)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.76)
-            .frame(height: 22).accessibilityElement(children: .combine)
+            .frame(height: 18).accessibilityElement(children: .combine)
             .help("\(title) · \(volume.folds)회 · \(volume.before) → \(volume.after)토큰 · \(volume.saved)토큰 절감")
     }
     private var breakdown: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 1) {
             HStack(spacing: 4) {
-                switch data.tools {
+                switch report {
                 case .loading:
                     Text("도구 집계 불러오는 중")
                 case .unavailable:
@@ -224,7 +398,7 @@ struct Dashboard: View {
         let confirmed = data.totals
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Text("작성란 · 이번 실행").fontWeight(.semibold)
+                Text("작성란 · 전체 프로젝트").fontWeight(.semibold)
                 Spacer(minLength: 3)
                 if let rate = confirmed.ratio {
                     Text("−\(countText(confirmed.saved))토큰 · \(String(format: "%.1f", rate * 100))%")
@@ -232,7 +406,7 @@ struct Dashboard: View {
                 }
             }.font(.system(size: 13))
             HStack(spacing: 4) {
-                Text("접수 확인 \(countText(confirmed.count))건")
+                Text("이번 실행 · 접수 확인 \(countText(confirmed.count))건")
                 if confirmed.count > 0 {
                     Text("· \(countText(confirmed.before)) → \(countText(confirmed.after))토큰").monospacedDigit()
                 }
@@ -260,6 +434,9 @@ struct Dashboard: View {
         case "로컬 처리기 응답 지연 또는 오류": return "처리 지연·오류"
         case "작성란 변경 또는 시간 초과": return "작성란 변경·지연"
         case "교체 실패": return "교체 실패"
+        case "ime_composition": return "입력 조합 보호"
+        case "unknown_attachment_risk": return "첨부 보호"
+        case "selected_text": return "선택 영역 보호"
         default: return ""
         }
     }
@@ -284,12 +461,12 @@ struct Dashboard: View {
                 Spacer(minLength: 0)
                 Text(state).foregroundStyle(tint).fontWeight(.medium).fixedSize()
             }
-        }.font(.system(size: 12)).minimumScaleFactor(0.80).lineLimit(1).frame(height: 28)
+        }.font(.system(size: 12)).minimumScaleFactor(0.80).lineLimit(1).frame(height: 22)
             .help(entry.summary).accessibilityElement(children: .ignore).accessibilityLabel(entry.summary)
     }
     private var history: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            composer.padding(.bottom, 5)
+        VStack(alignment: .leading, spacing: 1) {
+            composer.padding(.bottom, 3)
             if data.recent.isEmpty {
                 HStack(spacing: 9) {
                     Image(systemName: "return").font(.system(size: 13, weight: .medium))
@@ -303,9 +480,10 @@ struct Dashboard: View {
         }
     }
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 6) {
             title
-            ModelUsagePanel(report: data.tools, tint: ink)
+            measurements
+            ModelUsagePanel(report: report, tint: ink)
             summary
             breakdown
             Divider()
@@ -325,17 +503,18 @@ struct Dashboard: View {
 final class MenuReport {
     private let hosting: NSHostingView<Dashboard>
     private var current: DashboardSnapshot
+    let selection = ProjectSelection()
     let item = NSMenuItem()
     init(_ data: DashboardSnapshot) {
         current = data
-        hosting = NSHostingView(rootView: Dashboard(data: data))
+        hosting = NSHostingView(rootView: Dashboard(data: data, selection: selection))
         hosting.setFrameSize(hosting.fittingSize)
         item.view = hosting
     }
     func update(_ data: DashboardSnapshot) {
         guard data != current else { return }
         current = data
-        hosting.rootView = Dashboard(data: data)
+        hosting.rootView = Dashboard(data: data, selection: selection)
         hosting.setFrameSize(hosting.fittingSize)
     }
 }

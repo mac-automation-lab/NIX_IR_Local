@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
@@ -12,13 +12,15 @@ import { parseArgs } from "node:util";
 import { cacheDir, desktopCLI, version } from "./installed-hooks.mjs";
 import { countTokens } from "../dist/benchmark/tokens.js";
 
-const { values: { live, loopback, reverse, duplicate, changed, control } } = parseArgs({ options: {
+const { values: { live, loopback, reverse, duplicate, changed, control, record } } = parseArgs({ options: {
   live: { type: "boolean" }, reverse: { type: "boolean" }, duplicate: { type: "boolean" },
   changed: { type: "boolean" }, control: { type: "boolean" }, loopback: { type: "boolean" },
+  record: { type: "boolean" },
 } });
 assert.ok(!(live && loopback), "Choose one provider.");
 assert.ok([duplicate, changed, control].filter(Boolean).length <= 1, "Choose one read scenario.");
 const scenario = control ? "control" : changed ? "changed" : "duplicate";
+assert.ok(!record || (live && scenario === "duplicate"), "--record requires --live with the duplicate-read scenario.");
 const model = process.env.NIX_IR_MODEL;
 if (live) {
   assert.notEqual(process.env.NIX_IR_LOCAL_ONLY, "1", "Local-only mode prevents live verification.");
@@ -28,6 +30,11 @@ const entry = fileURLToPath(new URL("../dist/plugins/nix-ir-local/auto.cjs", imp
 const worker = await readFile(entry);
 assert.equal(JSON.parse(await readFile(join(dirname(entry), "plugin.json"), "utf8")).version, version,
   "Run pnpm -s plugin:build first.");
+// Only this explicit option can update the menu. Check the destination before
+// spending tokens. Both host runs below use their own disposable settings.
+const comparison = record ? await import("../dist/optimize/comparison.js") : undefined;
+const destination = process.env.NIX_IR_HOME || join(homedir(), ".nix-ir");
+if (comparison) await comparison.checkDestination(destination);
 
 // Neither random boundary marker nor the old numeric value appears in the prompt.
 // Interleaving an actual edit prevents simultaneous reads. Only the changed
@@ -148,7 +155,7 @@ async function offline(enabled) {
 
 function usage(total) {
   const { inputTokens: input, outputTokens: output, cachedInputTokens: cached, totalTokens } = total;
-  assert.ok([input, output, cached].every(Number.isSafeInteger) && input > 0 && output > 0 && cached >= 0 && cached <= input);
+  assert.ok([input, output, cached, totalTokens].every(Number.isSafeInteger) && input > 0 && output > 0 && cached >= 0 && cached <= input);
   assert.equal(totalTokens, input + output);
   return { input, output, cached, uncached: input - cached, total: totalTokens };
 }
@@ -165,6 +172,7 @@ async function checkHooks(result, dir) {
   return source;
 }
 
+let provider;
 async function runHost(enabled, mock) {
   const child = spawn(desktopCLI, ["app-server", "--disable", "apps", "--disable", "multi_agent",
     "--disable", "multi_agent_v2", "--disable", "memories", "-c", 'web_search="disabled"',
@@ -195,6 +203,11 @@ async function runHost(enabled, mock) {
         assert.ok(result.cwd === cwd && result.model === (mock?.options.model ?? model) && result.thread.ephemeral,
           "Unexpected host, model or checkout.");
         if (mock) assert.equal(result.modelProvider, mock.options.modelProvider);
+        if (record) {
+          assert.ok(typeof result.modelProvider === "string" && result.modelProvider.length > 0);
+          provider ??= result.modelProvider;
+          assert.equal(result.modelProvider, provider, "Model provider changed between runs.");
+        }
         assert.ok(policy.type === "workspaceWrite" && !policy.networkAccess && policy.excludeTmpdirEnvVar &&
           policy.excludeSlashTmp && policy.writableRoots.every(path => path === cwd), "Unexpected sandbox scope.");
         threadId = result.thread.id;
@@ -205,6 +218,9 @@ async function runHost(enabled, mock) {
         continue;
       } else if (live && method === "thread/tokenUsage/updated") {
         const total = usage(params.tokenUsage.total);
+        const previous = snapshots.at(-1);
+        if (previous) assert.ok(total.input >= previous.input && total.output >= previous.output &&
+          total.cached >= previous.cached, "Host counters decreased.");
         if (snapshots.at(-1)?.total !== total.total) snapshots.push(total);
       } else if (method === "hook/completed" && params.run.sourcePath === source && params.run.eventName === "postToolUse") {
         postHooks++;
@@ -267,6 +283,7 @@ try {
   if (live) {
     report.saved = report.baseline.usage.total - report.optimized.usage.total;
     report.savedPct = Number((100 * report.saved / report.baseline.usage.total).toFixed(2));
+    if (comparison) report.comparison = await comparison.recordComparison(destination, report);
   }
   console.log(JSON.stringify(report, null, 2));
 } finally {

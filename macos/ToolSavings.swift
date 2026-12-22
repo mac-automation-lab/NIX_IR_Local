@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 // The dashboard gets counters from the same bundled processor as the composer.
 // No project path, file content or chat text is needed by the view.
@@ -27,22 +28,68 @@ struct ModelTurn: Codable, Equatable, Sendable {
     var cacheRate: Double? { input > 0 ? Double(cached) / Double(input) : nil }
 }
 
+// The denominator is the native input + output of completed Codex turns.
+// The numerator is the text removed in just those turns, not an OFF/ON delta.
+struct MatchedUsage: Codable, Equatable, Sendable {
+    let turns, total, saved: Int
+    var ratio: Double? { total > 0 ? Double(saved) / Double(total) : nil }
+    var valid: Bool {
+        turns > 0 && total >= turns && saved >= 0 && max(saved, total) <= 9_007_199_254_740_991
+    }
+}
+
+struct ModelComparison: Codable, Equatable, Sendable {
+    let before, after, at, pairs: Int
+    var saved: Int { before - after }
+    var ratio: Double? { before > 0 ? Double(saved) / Double(before) : nil }
+    var valid: Bool {
+        pairs == 1 && (1...253_402_300_799_999).contains(at) &&
+        min(before, after) > 0 && max(before, after) <= 9_007_199_254_740_991
+    }
+}
+
+struct ProjectRow: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    var label: String?
+    let metrics: ToolSavings
+}
+
 struct ToolSavings: Codable, Equatable, Sendable {
     let projects, skipped, before, after, saved, folds: Int
     let logs, duplicate, changed, auto, manual: ToolVolume
     var lastModel: ModelTurn?
+    var rows: [ProjectRow]?
+    var matched: MatchedUsage?
+    var comparison: ModelComparison?
     var total: ToolVolume { ToolVolume(before: before, after: after, saved: saved, folds: folds) }
 
-    static func decode(_ data: Data) -> ToolSavings? {
-        guard data.count <= 4096, let s = try? JSONDecoder().decode(Self.self, from: data),
+    private static let byteLimit = 1024 * 1024
+    private static func valid(_ s: ToolSavings) -> Bool {
+        guard s.matched?.valid != false, s.comparison?.valid != false,
+              (s.matched?.saved ?? 0) <= s.auto.saved,
               s.projects >= 0, s.skipped >= 0, s.projects > 0 || s.folds == 0, s.lastModel?.valid != false,
-              [s.total, s.logs, s.duplicate, s.changed, s.auto, s.manual].allSatisfy(\.valid) else { return nil }
+              [s.total, s.logs, s.duplicate, s.changed, s.auto, s.manual].allSatisfy(\.valid) else { return false }
         // The same reductions are grouped by type and by channel. Never sum
         // both views, or count unclassified pre-2.1 savings as automatic.
         for key in [\ToolVolume.before, \.after, \.saved, \.folds] {
             let amount = s.total[keyPath: key]
             guard s.logs[keyPath: key] + s.duplicate[keyPath: key] + s.changed[keyPath: key] == amount,
-                  s.auto[keyPath: key] + s.manual[keyPath: key] <= amount else { return nil }
+                  s.auto[keyPath: key] + s.manual[keyPath: key] <= amount else { return false }
+        }
+        return true
+    }
+
+    static func decode(_ data: Data) -> ToolSavings? {
+        guard data.count <= byteLimit, let s = try? JSONDecoder().decode(Self.self, from: data),
+              valid(s) else { return nil }
+        guard let rows = s.rows else { return s }
+        guard rows.count <= min(s.projects, 512), Set(rows.map(\.id)).count == rows.count else { return nil }
+        for row in rows {
+            guard row.id.range(of: "^[a-f0-9]{12}$", options: .regularExpression) != nil,
+                  row.id.utf8.count == 12, row.metrics.projects == 1,
+                  row.metrics.rows == nil, row.metrics.comparison == nil, valid(row.metrics) else { return nil }
+            if let label = row.label, label.count > 48 || label.contains("/") ||
+                label.rangeOfCharacter(from: .controlCharacters) != nil { return nil }
         }
         return s
     }
@@ -56,7 +103,7 @@ struct ToolSavings: Codable, Equatable, Sendable {
         let task = Process(), output = Pipe(), finished = DispatchSemaphore(value: 0)
         task.executableURL = URL(fileURLWithPath: node)
         task.currentDirectoryURL = Bundle.main.resourceURL
-        task.arguments = [script.path, "dashboard"]
+        task.arguments = [script.path, "dashboard", "--projects"]
         task.environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path,
                             "PATH": "/usr/bin:/bin", "NIX_IR_HOME": root.path, "NIX_IR_LOCAL_ONLY": "1"]
         task.standardInput = FileHandle.nullDevice
@@ -65,14 +112,25 @@ struct ToolSavings: Codable, Equatable, Sendable {
         task.terminationHandler = { _ in finished.signal() }
         do {
             try task.run()
-            // A counter report fits comfortably in a pipe buffer. A stalled
-            // worker or excessive output must never block another refresh.
-            guard finished.wait(timeout: .now() + 5) == .success else {
-                if task.isRunning { task.terminate() }
-                return nil
+            // Drain while the worker runs. Project rows can exceed the pipe
+            // capacity; waiting for process exit before reading would deadlock.
+            let deadline = DispatchTime.now() + 5
+            let fd = output.fileHandleForReading.fileDescriptor
+            var bytes = Data(), buf = [UInt8](repeating: 0, count: 16384)
+            defer { if task.isRunning { task.terminate() } }
+            while true {
+                var item = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+                guard DispatchTime.now() < deadline else { return nil }
+                let n = Darwin.poll(&item, 1, 100)
+                if n == 0 || (n < 0 && errno == EINTR) { continue }
+                guard n > 0 else { return nil }
+                let count = Darwin.read(fd, &buf, buf.count)
+                if count == 0 { break }
+                if count < 0 && errno == EINTR { continue }
+                guard count > 0 && bytes.count + count <= byteLimit else { return nil }
+                bytes.append(contentsOf: buf.prefix(count))
             }
-            guard task.terminationStatus == 0,
-                  let bytes = try output.fileHandleForReading.read(upToCount: 4097) else { return nil }
+            guard finished.wait(timeout: deadline) == .success, task.terminationStatus == 0 else { return nil }
             return decode(bytes)
         } catch { return nil }
     }

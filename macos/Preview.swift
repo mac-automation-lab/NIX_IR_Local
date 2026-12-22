@@ -1,5 +1,40 @@
 import SwiftUI
 
+// Optional interactive verification on a Mac with a window server. Only the
+// synthetic menu receives local events. Nothing is posted to other apps.
+@MainActor private func checkTabControls(_ report: MenuReport, _ rows: [ProjectRow]) throws {
+    guard let view = report.item.view else { throw CocoaError(.coderInvalidValue) }
+    let window = NSWindow(contentRect: view.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    window.contentView = view
+    window.alphaValue = 0
+    window.ignoresMouseEvents = true
+    window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+    window.orderFront(nil)
+    defer { window.orderOut(nil) }
+    window.display()
+    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+    func click(_ x: CGFloat, _ y: CGFloat) throws {
+        let point = NSPoint(x: x, y: view.bounds.height - y)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+            else { throw CocoaError(.coderInvalidValue) }
+            window.sendEvent(event)
+        }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+    }
+    try click(214, 23)
+    guard report.selection.byProject, report.selection.id == rows[0].id else { throw CocoaError(.coderInvalidValue) }
+    try click(316, 66)
+    guard report.selection.id == rows[1].id else { throw CocoaError(.coderInvalidValue) }
+    try click(40, 66)
+    guard report.selection.id == rows[0].id else { throw CocoaError(.coderInvalidValue) }
+    try click(134, 23)
+    guard !report.selection.byProject else { throw CocoaError(.coderInvalidValue) }
+    print("Offscreen menu clicks OK · all → project → next → previous → all")
+}
+
 // Render the production view with deterministic, synthetic values only.
 // This mode never starts a worker, an event tap, or an accessibility prompt.
 @MainActor func renderDashboardExamples(_ directory: URL) throws {
@@ -27,7 +62,7 @@ import SwiftUI
     var mixed = ConfirmedTotals()
     pending.forEach { mixed.add($0) }
     precondition(mixed.count == 1 && mixed.saved == 18826)
-    var counters = ToolSavings(projects: 7, skipped: 0, before: 17_280, after: 4_140, saved: 13_140, folds: 28,
+    var counters = ToolSavings(projects: 2, skipped: 0, before: 17_280, after: 4_140, saved: 13_140, folds: 28,
         logs: ToolVolume(before: 8_050, after: 2_006, saved: 6_044, folds: 14),
         duplicate: ToolVolume(before: 5_640, after: 410, saved: 5_230, folds: 8),
         changed: ToolVolume(before: 3_590, after: 1_724, saved: 1_866, folds: 6),
@@ -51,6 +86,31 @@ import SwiftUI
                             total: 2, at: at, responses: -1).valid)
     let invalid = String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: "13140", with: "9999")
     precondition(ToolSavings.decode(Data(invalid.utf8)) == nil && ToolSavings.decode(Data("{}".utf8)) == nil)
+    let first = ToolSavings(projects: 1, skipped: 0, before: 7500, after: 1540, saved: 5960, folds: 13,
+        logs: ToolVolume(before: 3100, after: 670, saved: 2430, folds: 6),
+        duplicate: ToolVolume(before: 3000, after: 210, saved: 2790, folds: 5),
+        changed: ToolVolume(before: 1400, after: 660, saved: 740, folds: 2),
+        auto: ToolVolume(before: 7500, after: 1540, saved: 5960, folds: 13), manual: .zero,
+        lastModel: counters.lastModel, matched: MatchedUsage(turns: 9, total: 4_000_000, saved: 5489))
+    let second = ToolSavings(projects: 1, skipped: 0, before: 9780, after: 2600, saved: 7180, folds: 15,
+        logs: ToolVolume(before: 4950, after: 1336, saved: 3614, folds: 8),
+        duplicate: ToolVolume(before: 2640, after: 200, saved: 2440, folds: 3),
+        changed: ToolVolume(before: 2190, after: 1064, saved: 1126, folds: 4),
+        auto: ToolVolume(before: 8700, after: 2348, saved: 6352, folds: 13), manual: counters.manual,
+        matched: MatchedUsage(turns: 5, total: 1_032_105, saved: 3569))
+    let rows = [
+        ProjectRow(id: "fc2803b164ef", label: "project-a", metrics: first),
+        ProjectRow(id: "26ed569c4441", label: nil, metrics: second)
+    ]
+    counters.rows = rows
+    counters.matched = MatchedUsage(turns: 14, total: 5_032_105, saved: 9058)
+    counters.comparison = ModelComparison(before: 138_250, after: 121_660, at: at, pairs: 1)
+    let encoded = try JSONEncoder().encode(counters)
+    precondition(ToolSavings.decode(encoded) == counters)
+    precondition(counters.matched?.ratio == 9058.0 / 5_032_105.0)
+    precondition(counters.comparison?.saved == 16_590 && counters.comparison?.ratio == 0.12)
+    let increase = ModelComparison(before: 100, after: 109, at: at, pairs: 1)
+    precondition(increase.valid && increase.saved == -9 && increase.ratio == -0.09)
     let noSavings = ToolSavings(projects: 0, skipped: 0, before: 0, after: 0, saved: 0, folds: 0,
         logs: .zero, duplicate: .zero, changed: .zero, auto: .zero, manual: .zero)
     let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals, recent: confirmed)
@@ -64,13 +124,38 @@ import SwiftUI
     report.update(sample)
     precondition(report.item.view!.frame.height > emptyHeight && report.item.view!.frame.width == Dashboard.width)
     let fullHeight = report.item.view!.frame.height
+    let choice = report.selection
+    precondition(choice.report(sample.tools) == .ready(counters))
+    choice.select(true, in: rows)
+    precondition(choice.report(sample.tools) == .ready(first))
+    choice.advance(1, in: rows)
+    precondition(choice.report(sample.tools) == .ready(second))
+    var reordered = counters
+    reordered.rows = Array(rows.reversed())
+    report.update(DashboardSnapshot(status: sample.status, tools: .ready(reordered), totals: totals, recent: confirmed))
+    precondition(choice.report(.ready(reordered)) == .ready(second))
+    precondition(choice.report(empty.tools) == .unavailable)
+    choice.advance(1, in: rows)
+    precondition(choice.report(sample.tools) == .ready(first))
+    choice.select(false, in: rows)
+    precondition(choice.report(sample.tools) == .ready(counters))
     report.update(loading)
-    precondition(report.item.view!.frame.height == fullHeight && fullHeight < 540)
+    precondition(report.item.view!.frame.height == fullHeight && fullHeight < 580)
     report.update(other)
     precondition(report.item.view!.frame.height == fullHeight)
+    if ProcessInfo.processInfo.environment["NIX_IR_VERIFY_MENU_CLICKS"] == "1" {
+        report.update(sample)
+        try checkTabControls(report, rows)
+    }
     precondition(Runner.frames.count == 5 && Runner.frames.allSatisfy { $0.isTemplate && $0.size.width == 22 })
-    for (name, data, dark) in [("light",sample,false), ("dark",sample,true), ("empty",empty,false), ("mixed",other,true)] {
-        let panel = Dashboard(data: data)
+    for (name, data, dark, project) in [
+        ("light", sample, false, false), ("dark", sample, true, false),
+        ("project", sample, false, true), ("project-dark", sample, true, true),
+        ("empty", empty, false, false), ("mixed", other, true, false)
+    ] {
+        let selection = ProjectSelection()
+        selection.select(project, in: rows)
+        let panel = Dashboard(data: data, selection: selection)
             .padding(.vertical, 9)
             .background(dark ? Color(white: 0.16) : Color(white: 0.985))
             .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
@@ -83,5 +168,5 @@ import SwiftUI
         }
         try png.write(to: directory.appendingPathComponent("nix-\(name).png"), options: .atomic)
     }
-    print("Dashboard validation, loading, empty and live layouts, four previews and runner frames OK · \(fullHeight) pt")
+    print("Dashboard OFF/ON, matched turns, project switching, live refresh and six previews OK · \(fullHeight) pt")
 }

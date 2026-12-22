@@ -9,6 +9,11 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 const reviewedImages = new Set([
+  // Reviewed 3.2 overall and project examples; retain prior images for history.
+  "84b332f25e9cdacd1d9121f081cd8122009f81573984dae3ae10ab201320ca1f",
+  "219dddad33ef5b9ea74a7c447695ace67f396202f5b34bfa81222ff21143411c",
+  "b9b0639cd85545570e9d32bb4e36d6dc0b256bfe7914fc3a54ff459496416391",
+  "3a1dbb2439ba2ce428906d602b06be77e39b9414733ea5a2ada84ea6aed5be2c",
   // macos/Preview.swift renders synthetic dashboard samples. Re-review on change.
   "3d038debb24bc84f9162ba8b54154ea9eb1732741c04d2cb4d9cb8bd883f7963",
   "0f12679abc0cc360966ff58cc565d2c6dc8837ea167f8ffa708008773aa8ea6f",
@@ -16,7 +21,7 @@ const reviewedImages = new Set([
 const digest = data => createHash("sha256").update(data).digest("hex");
 const id = path => "file-" + digest(path).slice(0, 12);
 const limit = 8 * 1024 * 1024;
-const privateFile = /(?:^|\/)(?:\.(?:nix-ir|bindings|phrases|v2|v3|composer|deploy|codex|agents|cache|nix-ir-install-backups|ssh|aws|gnupg|pnpm-store|build|swiftpm)|node_modules|dist|coverage|logs|[^/]+\.app)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|\.public-audit\.local|\.npmrc|\.netrc|\.DS_Store|id_(?:rsa|ed25519|ecdsa|dsa)|(?:credentials|service[-_]account)[^/]*\.json)$|\.(?:bak|backup|log(?:\..*)?|jsonl|ndjson|sqlite\w*|db(?:-.*)?|pem|key|p12|pfx|tgz|tar\.gz|bundle|zip|tsbuildinfo)$/i;
+const privateFile = /(?:^|\/)(?:\.(?:nix-ir|bindings|phrases|v2|v3|composer|deploy|codex|agents|cache|nix-ir-install-backups|ssh|aws|gnupg|pnpm-store|build|swiftpm)|node_modules|dist|coverage|logs|[^/]+\.app)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|\.model-comparison\.json|\.public-audit\.local|\.npmrc|\.netrc|\.DS_Store|id_(?:rsa|ed25519|ecdsa|dsa)|(?:credentials|service[-_]account)[^/]*\.json)$|\.(?:bak|backup|log(?:\..*)?|jsonl|ndjson|sqlite\w*|db(?:-.*)?|pem|key|p12|pfx|tgz|tar\.gz|bundle|zip|tsbuildinfo)$/i;
 const detectors = [
   ["homePath", /(?:\/(?:Users|home)\/|[a-z]:\\+Users\\+)[^<\s$"'\\/\x60{}]+|\/(?:private\/)?var\/folders\/[\w-]{2}\/[\w-]{16,}/i],
   ["serviceCredential", /\b(?:(?:sk[-_]|glpat-|github_pat_|gh[pousr]_|xox[baprs]-|ya29\.|rk_live_|pk_live_)[a-z0-9_.-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/i],

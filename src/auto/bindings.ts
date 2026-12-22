@@ -83,7 +83,7 @@ async function target(cwd: string) {
   return directory;
 }
 
-async function write(root: string, name: string, value: boolean | { p: string }) {
+async function write(root: string, name: string, value: boolean | { p: string } | string) {
   const dir = await registry(root, true);
   if (!dir) throw new IRFailure("INVALID_BINDING", "auto");
   const path = join(dir, name);
@@ -94,6 +94,30 @@ async function write(root: string, name: string, value: boolean | { p: string })
   } finally {
     await rm(temp, { force: true });
   }
+}
+
+// A menu alias is opt-in. Never copy directory names from a checkout.
+const menuName = z.string().trim().min(1).max(32).regex(/^[\p{L}\p{N} _.-]+$/u);
+function aliasFile(id: string) {
+  if (!/^[a-f0-9]{12}$/u.test(id)) throw new IRFailure("INVALID_LABEL", "composer");
+  return id + ".menu";
+}
+
+export async function setMenuName(root: string, id: string, name?: string) {
+  const file = aliasFile(id);
+  if (name === undefined) {
+    const dir = await registry(root);
+    if (dir) await remove(join(dir, file));
+    return;
+  }
+  const checked = menuName.safeParse(name.normalize("NFC"));
+  if (!checked.success) throw new IRFailure("INVALID_LABEL", "composer");
+  await write(root, file, checked.data);
+}
+
+export async function getMenuName(root: string, id: string) {
+  const dir = await registry(root);
+  if (dir) return read(join(dir, aliasFile(id)), menuName);
 }
 
 async function remove(path: string) {

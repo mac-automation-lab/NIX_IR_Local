@@ -37,20 +37,29 @@ const model = z.object({
   responses: z.number().int().positive().optional(),
 }).strict().refine(u => u.total > 0 && u.input + u.output === u.total && u.input - u.cached === u.uncached);
 type LastModel = z.infer<typeof model>;
+// Only sums of pairs observed in the same completed turn. A turn without
+// compression contributes its entire model usage and zero removed tokens.
+const matched = z.object({
+  turns: count.positive(), total: count.positive(), saved: count,
+}).strict().refine(m => m.turns <= m.total);
+export type MatchedUsage = z.infer<typeof matched>;
 const assistance = z.object({
   requests: count, files: count, hits: count, addedTokens: count,
 }).strict().refine(a => a.hits <= a.files);
 const state = z.object({
   v: z.literal(2), notes, stats: statsSchema,
-  lastModel: model.optional(), assistance: assistance.optional(),
+  lastModel: model.optional(), assistance: assistance.optional(), matched: matched.optional(),
   reads: z.array(baseline).max(maxReads).optional(),
   permits: z.array(z.object({
     key: digest, expires: count, denied: z.literal(true).optional(),
     reason: denial.optional(),
     submittedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
     supplied: count.optional(),
-  }).strict().refine(p => !p.reason || p.denied)).max(48),
-}).strict();
+    // Undefined denotes a pre-upgrade receipt. A zero is a measured zero.
+    autoSaved: count.optional(), settled: z.literal(true).optional(),
+  }).strict().refine(p => (!p.reason || p.denied) &&
+    (p.autoSaved === undefined ? !p.settled : p.submittedAt !== undefined))).max(48),
+}).strict().refine(s => !s.matched || s.matched.saved <= s.stats.auto.before - s.stats.auto.after);
 type State = z.infer<typeof state>;
 // 48 receipts, 31 active dates and at most 4096 line digests per project.
 const maxStateBytes = 256 * 1024;
@@ -66,6 +75,8 @@ export async function active(root: string, cwd: string) {
 }
 
 function invalid(): never { throw new IRFailure("INVALID_OPTIMIZER_STATE", "v2"); }
+const projectDigest = (binding: Binding) => hash(JSON.stringify([binding.directory, binding.project]));
+export const projectId = (binding: Binding) => projectDigest(binding).slice(0, 12);
 async function location(root: string, project: Binding, create: boolean) {
   if (!process.getuid) return invalid();
   const dir = join(root, ".v2");
@@ -74,7 +85,7 @@ async function location(root: string, project: Binding, create: boolean) {
     const s = await lstat(base);
     if (!s.isDirectory() || s.uid !== process.getuid() || (s.mode & 0o077)) invalid();
   }
-  return join(dir, hash(JSON.stringify([project.directory,project.project]))+".json");
+  return join(dir, projectDigest(project)+".json");
 }
 
 async function read(path: string, allowMissing = true): Promise<State> {
@@ -132,17 +143,37 @@ export class Project {
     return { ...report(data.stats), ...(data.assistance && { assistance: data.assistance }) };
   }
   async rememberModel(key: string, value: LastModel) {
-    const current = await this.load();
-    if ((current.lastModel?.at ?? 0) >= value.at || !current.permits.some(p => p.key === key)) return;
+    if (!model.safeParse(value).success || value.at > Date.now()) return;
+    // A completion can be discovered on a later day. Check the host's actual
+    // completion time against this receipt, not the time of this lookup. A
+    // replay with an evicted key cannot match a newly issued, later receipt.
+    const find = (s: State) => s.permits.find(p => p.key === key && !p.settled &&
+      (p.submittedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
+    if (!find(await this.load())) return;
     await this.edit(s => {
-      if ((s.lastModel?.at ?? 0) >= value.at || !s.permits.some(p => p.key === key)) return noWrite;
-      s.lastModel = value;
+      const receipt = find(s);
+      if (!receipt) return noWrite;
+      // Legacy receipts that observed a Bash result also counted every
+      // automatic fold. Only zero folds have an exact, recoverable delta.
+      if (receipt.autoSaved === undefined && !receipt.folded && receipt.submittedAt &&
+          receipt.postAt && receipt.submittedAt <= receipt.postAt) receipt.autoSaved = 0;
+      // Keep the latest panel monotonic, but independent conversations may
+      // complete out of order or in the same millisecond.
+      if ((s.lastModel?.at ?? 0) < value.at) s.lastModel = value;
+      else if (receipt.autoSaved === undefined) return noWrite;
+      if (receipt.autoSaved !== undefined) {
+        const usage = s.matched ??= { turns: 0, total: 0, saved: 0 };
+        usage.turns++;
+        usage.total += value.total;
+        usage.saved += receipt.autoSaved;
+        receipt.settled = true;
+      }
     });
   }
   async supply(key: string, files: number, hits: number, addedTokens: number) {
     return await this.edit(s => {
       const p = s.permits.find(p => p.key === key && p.expires > Date.now());
-      if (!p || p.denied || p.supplied !== undefined) return noWrite;
+      if (!p || p.settled || p.denied || p.supplied !== undefined) return noWrite;
       p.supplied = files;
       const a = s.assistance ??= { requests: 0, files: 0, hits: 0, addedTokens: 0 };
       a.requests++;
@@ -169,7 +200,7 @@ export class Project {
     await this.edit(data => {
       const now = Date.now();
       const receipt = data.permits.find(p => p.key === turn && p.expires > now);
-      if (!receipt) return noWrite;
+      if (!receipt || receipt.settled) return noWrite;
       const status = permission(receipt);
       if (status === "allowed") {
         const list = data.reads ??= [];
@@ -203,7 +234,7 @@ export class Project {
         // A raw-output follow-up can arrive during tokenization. Count this
         // command only as a skip and refuse the replacement in the same lock.
         const receipt = permits.find(p => p.key === key && p.expires > now);
-        if (!receipt) return noWrite;
+        if (!receipt || receipt.settled) return noWrite;
         receipt.postAt ??= now;
         const status = permission(receipt);
         if (status !== "allowed") {
@@ -214,7 +245,10 @@ export class Project {
           tally(stats, "auto", "read_reset", now);
           return false;
         }
-        if (typeof result !== "string") receipt.folded = (receipt.folded ?? 0) + 1;
+        if (typeof result !== "string") {
+          receipt.folded = (receipt.folded ?? 0) + 1;
+          if (receipt.autoSaved !== undefined) receipt.autoSaved += result.before - result.after;
+        }
       }
       tally(stats, key === undefined ? "manual" : "auto", result, now);
       return true;
@@ -246,22 +280,23 @@ export class Project {
         return;
       }
       if (s.permits.length >= 48) s.permits.shift();
-      s.permits.push({ key, submittedAt: now, expires: now + 4*60*60*1000, ...(enabled ? {} : { denied: true, reason }) });
+      s.permits.push({ key, submittedAt: now, expires: now + 4*60*60*1000, autoSaved: 0,
+        ...(enabled ? {} : { denied: true, reason }) });
     });
   }
   async allowed(key: string) {
-    return (await this.load()).permits.some(p => p.key === key && !p.denied && p.expires > Date.now());
+    return (await this.load()).permits.some(p => p.key === key && !p.denied && !p.settled && p.expires > Date.now());
   }
 
   // Record the first actual Bash callback even if its output needs no reduction.
   // No CLI logs invocation can substitute for a per-turn hook receipt.
   async observeResult(key: string): Promise<"allowed" | "missing_permit" | Denial> {
     const prior = (await this.load()).permits.find(p => p.key === key && p.expires > Date.now());
-    if (!prior) return "missing_permit";
+    if (!prior || prior.settled) return "missing_permit";
     if (prior.postAt) return permission(prior);
     const status = await this.edit(({ permits }) => {
       const p = permits.find(p => p.key === key && p.expires > Date.now());
-      if (!p) return noWrite;
+      if (!p || p.settled) return noWrite;
       p.postAt ??= Date.now();
       return permission(p);
     });
@@ -282,20 +317,46 @@ export function turnKey(e: Record<string,unknown>) {
   return hash(JSON.stringify([e.session_id,e.turn_id]));
 }
 
-// Read-only total for the menu. Never return filenames, project notes,
-// permits or cache keys. A broken project does not conceal healthy totals.
-export async function dashboard(root: string) {
-  const dir = join(root, ".v2");
-  const volume = () => ({ before: 0, after: 0, saved: 0, folds: 0 });
-  const result = { ...volume(), projects: 0, skipped: 0, logs: volume(), duplicate: volume(),
+const volume = () => ({ before: 0, after: 0, saved: 0, folds: 0 });
+type Volume = ReturnType<typeof volume>;
+const groups = ["auto", "manual", "logs", "duplicate", "changed"] as const;
+export type DashboardMetrics = Volume & Record<typeof groups[number], Volume> & {
+  projects: number; skipped: number; lastModel?: LastModel; matched?: MatchedUsage;
+};
+export type DashboardRow = { id: string; label?: string; metrics: DashboardMetrics };
+function emptyMetrics(): DashboardMetrics {
+  return { ...volume(), projects: 0, skipped: 0, logs: volume(), duplicate: volume(),
     changed: volume(), auto: volume(), manual: volume() };
-  let latest: LastModel | undefined;
-  const add = (out: ReturnType<typeof volume>, row: ReturnType<typeof volume>) => {
-    for (const key of ["before", "after", "folds", "saved"] as const) {
-      out[key] += row[key];
-      if (!Number.isSafeInteger(out[key])) invalid();
+}
+
+function add(out: Volume, row: Volume) {
+  for (const key of ["before", "after", "folds", "saved"] as const) {
+    out[key] += row[key];
+    if (!Number.isSafeInteger(out[key])) invalid();
+  }
+}
+
+function include(result: DashboardMetrics, data: State, stats: Stats) {
+  if (data.lastModel && data.lastModel.at <= Date.now() + 60_000 &&
+      data.lastModel.at > (result.lastModel?.at ?? 0)) result.lastModel = data.lastModel;
+  if (data.matched) {
+    const m = result.matched ??= { turns: 0, total: 0, saved: 0 };
+    for (const key of ["turns", "total", "saved"] as const) {
+      m[key] += data.matched[key];
+      if (!Number.isSafeInteger(m[key])) invalid();
     }
-  };
+  }
+  result.projects++;
+  add(result, stats);
+  for (const key of groups) add(result[key], stats[key]);
+}
+
+// Single read per project for both scopes. A broken project does not conceal
+// healthy totals. No notes, permit keys, file locations or line digests leave
+// the loader. The short display ID must never be used to open a state file.
+async function collect(root: string, rows?: DashboardRow[]) {
+  const dir = join(root, ".v2");
+  const result = emptyMetrics();
   for (const path of [root, dir]) {
     const info = await lstat(path).catch(error => {
       if (error.code !== "ENOENT") invalid();
@@ -303,16 +364,29 @@ export async function dashboard(root: string) {
     if (!info) return result;
     if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077) invalid();
   }
-  for (const name of await readdir(dir)) {
-    if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
+  const files = (await readdir(dir)).filter(name => /^[a-f0-9]{64}\.json$/u.test(name)).sort();
+  for (const [index, name] of files.entries()) {
     const data = await read(join(dir, name), false).catch(() => undefined);
     if (!data) { result.skipped++; continue; }
     const stats = report(data.stats);
-    if (data.lastModel && data.lastModel.at <= Date.now() + 60_000 &&
-        data.lastModel.at > (latest?.at ?? 0)) latest = data.lastModel;
-    result.projects++;
-    add(result, stats);
-    for (const key of ["auto", "manual", "logs", "duplicate", "changed"] as const) add(result[key], stats[key]);
+    include(result, data, stats);
+    // Bound the menu payload, never the totals. Duplicate short IDs cannot
+    // be selected unambiguously; projects minus rows.length reports omissions.
+    if (!rows || rows.length >= 512) continue;
+    const id = name.slice(0, 12);
+    if (files[index - 1]?.startsWith(id) || files[index + 1]?.startsWith(id)) continue;
+    const metrics = emptyMetrics();
+    include(metrics, data, stats);
+    rows.push({ id, metrics });
   }
-  return latest ? { ...result, lastModel: latest } : result;
+  return result;
+}
+
+export function dashboard(root: string) {
+  return collect(root);
+}
+
+export async function dashboardDetails(root: string) {
+  const rows: DashboardRow[] = [];
+  return { ...await collect(root, rows), rows };
 }
