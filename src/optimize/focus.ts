@@ -46,7 +46,11 @@ export function safePath(path: string) {
 // Extra text formats are only for checking already returned tool results.
 // Prefetch, explicit focus and Git diffs keep their original file types.
 export function safeReadPath(path: string) {
-  return (source.test(path) || /\.(?:txt|markdown|mdx|rst)$/iu.test(path)) && literalPath(path)
+  return (source.test(path) || /\.(?:txt|markdown|mdx|rst)$/iu.test(path)) && safeReadOperand(path);
+}
+
+export function safeReadOperand(path: string) {
+  return literalPath(path)
     && !/(?:^|[./ _-])(?:keys?|id_ed25519|id_ecdsa|passphrases?|cookies?|sessions?|keystore|wallet|mnemonic|auth|비밀번호|암호|인증키|비밀키)(?:$|[./ _-])/iu.test(path)
     && !isSensitive(path);
 }
@@ -225,12 +229,19 @@ async function localFile(root: string, path: string) {
 
 /** Only PostToolUse can compare a bounded non-Git file to a tool response.
  * A failed Git check must never downgrade to local-file verification. */
-export async function readForComparison(cwd: string, path: string, boundDirectory?: string) {
+export async function readForComparison(cwd: string, path: string, boundDirectory?: string, allowChildGit = false) {
   if (!safeReadPath(path)) reject();
   const directory = await realpath(cwd);
   const target = join(directory, path);
   if (boundDirectory && !target.startsWith(boundDirectory + "/")) reject();
-  const root = await findProject(directory);
+  let root = await findProject(directory);
+  // Only a verified result route may extend a non-Git workspace into a
+  // repository. Never let a failed Git check fall back to a local read.
+  if (!root && allowChildGit && boundDirectory && dirname(target) !== directory) {
+    if (await realpath(dirname(target)) !== dirname(target)) reject();
+    root = await findProject(dirname(target));
+    if (root && !root.startsWith(boundDirectory + "/")) reject();
+  }
   if (root) {
     const repositoryPath = relative(root, target);
     if (!safeReadPath(repositoryPath)) reject();

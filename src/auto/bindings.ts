@@ -304,3 +304,34 @@ export async function menuBindings(root: string, directory: string): Promise<Bin
   }
   return candidates;
 }
+
+// Used only to find the submitter of an existing Bash result. Never used
+// for prefetched files, project notes, or permission to execute a command.
+export async function* implicitParents(root: string, start: string) {
+  const dir = await registry(root);
+  const uid = process.getuid?.();
+  if (!dir || uid === undefined || await realpath(start) !== start) return;
+  const home = await realpath(homedir());
+  const dev = (await lstat(start)).dev;
+  let crossedGit = false;
+  for (let child = start, depth = 0; depth < 12; child = dirname(child), depth++) {
+    const parent = dirname(child);
+    if (child === home || parent === home || parent === dirname(parent)) return;
+    const id = key(child);
+    if (await inspect(join(dir, id + ".json")) || await inspect(join(dir, id + ".root"))) return;
+    for (const path of [child, parent]) {
+      const info = await lstat(path);
+      if (!info.isDirectory() || info.uid !== uid || info.dev !== dev || info.mode & 0o022) return;
+    }
+    const git = await inspect(join(child, ".git"));
+    if (git) {
+      if (crossedGit || !git.isDirectory() || git.uid !== uid || git.dev !== dev || git.mode & 0o022) return;
+      crossedGit = true;
+    }
+    if (await inspect(join(parent, ".git"))) {
+      if (crossedGit) return;
+      continue;
+    }
+    yield parent;
+  }
+}

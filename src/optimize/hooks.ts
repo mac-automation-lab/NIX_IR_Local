@@ -1,10 +1,12 @@
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isPrimarySubmission } from "../compress/receipt.js";
 import { active, Project, turnKey, type Stats } from "./project.js";
 import { isSensitive } from "../compress/rules.js";
 import { canFold, evaluateTool } from "./logs.js";
-import { observeRead, reduceRead } from "./fileReads.js";
+import { resultOwner, resultScope } from "./resultRoute.js";
+import { observeInspection, parseReadOnly } from "./readOnlyOutput.js";
+import { observeRead, observeConcat, reduceRead } from "./fileReads.js";
 import { sessionSnapshot } from "./usage.js";
 import { v3Enabled } from "../auto/bindings.js";
 
@@ -101,10 +103,10 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     ["startup","resume","compact"].includes(String(e.source));
   const post = mode === "result" && e.hook_event_name === "PostToolUse" && e.tool_name === "Bash";
   if (!session && !post) return;
-  const binding = await active(root,e.cwd);
-  if (!binding) return;
-  const project = new Project(root,binding);
+  const local = await active(root, e.cwd);
+  if (!local) return;
   if (session) {
+    const project = new Project(root, local);
     if (e.permission_mode !== "plan") await project.clearReads(e.session_id);
     const notes = await project.notes();
     // No fixed prompt tax on every model call when there are no project notes.
@@ -115,38 +117,54 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   }
   const key = turnKey(e);
   if (e.permission_mode === "plan" || !key) return;
+  const binding = await resultOwner(root, e.cwd, local, key);
+  if (!binding) return;
+  const project = new Project(root, binding);
+  const scope = resultScope(root, binding, e.cwd);
+  if (!await scope.valid()) return;
   const permission = await project.observeResult(key);
   if (permission === "missing_permit") return;
-  const cwd = e.cwd;
-  const sameProject = async (path: string) =>
-    isDeepStrictEqual(binding, await active(root, dirname(join(cwd, path)), binding.directory));
-  const read = permission === "allowed" ? await observeRead(e, binding.directory, sameProject) : undefined;
-  if (read) {
-    if (!isDeepStrictEqual(binding, await active(root, e.cwd))) return;
-    if ("reason" in read) {
-      await project.skip(read.reason, key);
-      return;
-    }
-    if (!await sameProject(read.span.path)) return;
-    const base = await project.readBase(key, e.session_id as string, read.key, read.snapshot);
-    if (!base) return;
-    const change = await reduceRead(read, base.snapshot);
-    if (!isDeepStrictEqual(binding, await active(root, e.cwd)) || !await sameProject(read.span.path)) return;
-    if ("reason" in change) {
-      await project.skip(change.reason, key);
-      return;
-    }
-    if (await project.recordRead(key, base.id, change.kind, change.before, change.after))
-      return { decision: "block", reason: change.feedback };
+  if (permission !== "allowed") {
+    await project.skip(permission, key);
     return;
   }
-  const compact = permission === "allowed" ? await evaluateTool(e) : { reason: permission };
-  if (!isDeepStrictEqual(binding, await active(root,e.cwd))) return;
-  if ("reason" in compact) {
-    await project.skip(compact.reason, key);
+  const acceptsFile = (path: string) => scope.accepts(path, true);
+  let read = await observeRead(e, binding.directory, acceptsFile);
+  // Prefer a verified log/list reduction on the first call. Otherwise only
+  // exact repeats of narrowly recognized read-only inspections may fold.
+  if (!read) {
+    const parsed = parseReadOnly((e.tool_input as { command?: unknown } | undefined)?.command);
+    const compact = await evaluateTool(e);
+    if (!("reason" in compact)) {
+      if (parsed?.kind === "inspection") {
+        for (const path of parsed.paths) if (!await scope.accepts(path)) {
+          await project.skip("read_unverified", key);
+          return;
+        }
+      }
+      if (!await scope.valid() || !await project.record(compact.before, compact.after, compact.repeats, key)) return;
+      return { decision: "block", reason: compact.feedback };
+    }
+    if (["unsupported_command", "no_exact_repeat", "below_threshold", "short_log", "parse_error"].includes(compact.reason)) {
+      read = parsed?.kind === "inspection"
+        ? await observeInspection(e, scope.accepts, parsed)
+        : await observeConcat(e, parsed?.paths, binding.directory, acceptsFile);
+    }
+    if (!read) read = compact;
+  }
+  if (!await scope.valid()) return;
+  if ("reason" in read) {
+    await project.skip(read.reason, key);
     return;
   }
-  if (!await project.record(compact.before, compact.after, compact.repeats, key)) return;
-  // PostToolUse runs after the process exits. No command or approval is changed.
-  return { decision: "block", reason: compact.feedback };
+  const base = await project.readBase(key, e.session_id as string, read.key, read.snapshot);
+  if (!base) return;
+  const change = await reduceRead(read, base.snapshot);
+  if (!await scope.valid()) return;
+  if ("reason" in change) {
+    await project.skip(change.reason, key);
+    return;
+  }
+  if (await project.recordRead(key, base.id, change.kind, change.before, change.after))
+    return { decision: "block", reason: change.feedback };
 }

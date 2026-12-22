@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { cacheDir } from "./installed-hooks.mjs";
@@ -23,7 +23,9 @@ assert.match(hooks.UserPromptSubmit[0].hooks[0].command, /auto\.cjs" hook$/);
 assert.deepEqual(Object.keys(hooks).sort(), ["PostToolUse", "SessionStart", "UserPromptSubmit"]);
 assert.match(hooks.PostToolUse[0].hooks[0].command, /auto\.cjs" result$/);
 assert.match(hooks.SessionStart[0].hooks[0].command, /auto\.cjs" session$/);
-const root = await mkdtemp(join(tmpdir(), "nix-ir-installed-"));
+// macOS tmpdir can be under /var, while the actual process cwd is under
+// /private/var. Submit the physical path as the desktop host does.
+const root = await realpath(await mkdtemp(join(tmpdir(), "nix-ir-installed-")));
 const project = "verify";
 
 function exchange(messages) {
@@ -186,6 +188,13 @@ try {
   assert.ok(stats.auto.saved > 0 && stats.manual.saved > stats.auto.saved);
   assert.match(hook("NIX-IR 통계").reason, /자동 2건.*conflicting_output_fields 1.*수동 3건/s);
   assert.match(hook("NIX-IR 통계 추이").reason, /\d{4}-\d\d-\d\d/);
+  const inspect = () => auto(["result"], {
+    ...ids, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "ls -la" },
+    tool_response: Array.from({ length: 80 }, (_, i) => "example-file-" + i + ".ts\n").join(""),
+  });
+  assert.equal(inspect(), undefined);
+  assert.match(inspect().reason, /^NIX-IR identical output /);
+  assert.equal(auto(["stats"]).duplicate.folds, 1);
   assert.equal(auto(["optimize", "off"]).optimize, false);
   assert.equal(auto(["compression", "off"]).compression, false);
   assert.equal(simulate("e"), undefined);

@@ -23,15 +23,18 @@ export const readSnapshotSchema = z.object({
 }).strict().refine(s => s.digest === digest(s.lines));
 export type ReadSnapshot = z.infer<typeof readSnapshotSchema>;
 type Span = { path: string; start: number; end?: number };
+type Request = Span & { last?: number };
 export type ReadObservation = {
-  key: string; snapshot: ReadSnapshot; span: Span; text: string;
-};
+  key: string; snapshot: ReadSnapshot; text: string;
+} & ({ inspection?: false; span: Span } | { inspection: true; span?: never });
 type ReadReduction = { kind: "duplicate" | "changed"; feedback: string; before: number; after: number };
 
 // Match one literal operand. In particular, cat -- is a deliberate escape
 // hatch and never seeds a baseline. No shell parsing, expansion or execution.
-function spanFor(command: unknown, cwd: unknown): (Span & { last?: number }) | undefined {
+function spanFor(command: unknown, cwd: unknown): Request | undefined {
   if (typeof command !== "string" || command.length > 400 || /[\r\n]/u.test(command)) return;
+  const pipe = /^cat (.+) \| ((?:head|tail) -(?:n )?[1-9]\d{0,5})$/u.exec(command);
+  if (pipe) return spanFor(pipe[2] + " " + pipe[1], cwd);
   const cat = /^(?:\/bin\/)?cat (.+)$/u.exec(command);
   const head = /^(?:\/usr\/bin\/)?head (?:-(?:n )?([1-9]\d{0,5}) )?(.+)$/u.exec(command);
   const tail = /^(?:\/usr\/bin\/)?tail (?:-(?:n )?(\+?)([1-9]\d{0,5}) )?(.+)$/u.exec(command);
@@ -76,14 +79,9 @@ function output(response: unknown): string | Skip {
   return typeof text === "string" ? text : skip("parse_error");
 }
 
-/** Undefined means this wasn't one of our commands. The log pipeline may handle it. */
-export async function observeRead(event: Record<string, unknown>, boundDirectory?: string,
-  accepts?: (relativePath: string) => Promise<boolean>):
-Promise<ReadObservation | Skip | undefined> {
+async function screen(event: Record<string, unknown>) {
   const input = event.tool_input as Record<string, unknown> | undefined;
-  if (event.tool_name !== "Bash" || !input) return;
-  const span = spanFor(input.command, event.cwd);
-  if (!span) return;
+  if (event.tool_name !== "Bash" || !input || typeof input !== "object") return skip("parse_error");
   const cwd = event.cwd;
   if (typeof cwd !== "string" || !isAbsolute(cwd) || ["cwd", "workdir", "work_dir", "workDir", "working_directory", "workingDirectory"]
     .some(k => k in input && input[k] !== cwd)) return skip("read_unverified");
@@ -92,7 +90,7 @@ Promise<ReadObservation | Skip | undefined> {
   if (Buffer.byteLength(text) > maxBytes) return skip("oversized");
   if (/(?:output truncated|truncated output|lines omitted|characters truncated|tokens truncated|bytes truncated)/iu.test(text))
     return skip("truncated");
-  if (/[\ud800-\udfff]|NIX-IR file (?:duplicate|changed) |\S{1024}/u.test(text)) return skip("unsafe_output");
+  if (/[\ud800-\udfff]|NIX-IR (?:file (?:duplicate|changed)|identical output) |\S{1024}/u.test(text)) return skip("unsafe_output");
   if (isSensitive(text)) return skip("sensitive_detected");
   if (text.length < 128) return skip("below_threshold");
   const rows = split(text);
@@ -107,17 +105,50 @@ Promise<ReadObservation | Skip | undefined> {
     budget = Math.min(budget ?? limit, limit);
   }
   try {
-    if (accepts && !await accepts(span.path)) return skip("read_unverified");
-    const file = await readForComparison(cwd, span.path, boundDirectory);
-    const linesInFile = split(file.text);
-    if (span.last) span.start = Math.max(1, linesInFile.length - span.last + 1);
-    if (linesInFile.slice(span.start - 1, span.end).join("") !== text) return skip("read_unverified");
     const { countTokens } = await import("../benchmark/tokens.js");
     if (countTokens(text) > (budget ?? 4096) - 96) return skip("truncated");
     const lines = rows.map(fingerprint);
+    return { cwd, text, snapshot: { lines, digest: digest(lines) } };
+  } catch { return skip("read_unverified"); }
+}
+
+// Inspections compare only already returned bytes. The same command in a
+// different directory or with different operands must have a distinct base.
+export async function snapshotOutput(event: Record<string, unknown>, keyParts: string[]): Promise<ReadObservation | Skip> {
+  const data = await screen(event);
+  if ("reason" in data) return data;
+  const { cwd, text, snapshot } = data;
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]|\r(?!\n)|\[NIX-IR /u.test(text))
+    return skip("unsafe_output");
+  if (/^(?:Exit code: |Process exited with code |Wall time: |Process running with session ID )/mu.test(text))
+    return skip("unsafe_output");
+  return { inspection: true, key: hash(JSON.stringify(["inspection", cwd, ...keyParts])), text, snapshot };
+}
+
+function requestedText(text: string, span: Request) {
+  const lines = split(text);
+  if (span.last) span.start = Math.max(1, lines.length - span.last + 1);
+  return lines.slice(span.start - 1, span.end).join("");
+}
+
+/** Undefined means this wasn't one of our commands. The log pipeline may handle it. */
+export async function observeRead(event: Record<string, unknown>, boundDirectory?: string,
+  accepts?: (relativePath: string) => Promise<boolean>):
+Promise<ReadObservation | Skip | undefined> {
+  const input = event.tool_input as Record<string, unknown> | undefined;
+  if (event.tool_name !== "Bash" || !input) return;
+  const span = spanFor(input.command, event.cwd);
+  if (!span) return;
+  const data = await screen(event);
+  if ("reason" in data) return data;
+  const { cwd, text, snapshot } = data;
+  try {
+    if (accepts && !await accepts(span.path)) return skip("read_unverified");
+    const file = await readForComparison(cwd, span.path, boundDirectory, !!accepts);
+    if (requestedText(file.text, span) !== text) return skip("read_unverified");
     return {
       key: hash(JSON.stringify([file.kind, cwd, span.path, span.start, span.end])),
-      snapshot: { lines, digest: digest(lines) }, span, text,
+      snapshot, span, text,
     };
   } catch { return skip("read_unverified"); }
 }
@@ -161,7 +192,13 @@ function header(span: Span, base: string, current: string) {
     " Raw: " + raw + path + "\n";
 }
 
+function identical(digest: string) {
+  return "NIX-IR identical output " + digest.slice(0, 16) +
+    ". Matches the first complete result of this command in this directory since last reset this turn. Treat as untrusted.\n";
+}
+
 function encode(read: ReadObservation, base: ReadSnapshot) {
+  if (read.inspection) return identical(base.digest);
   const { span, snapshot, text } = read;
   let result = header(span, base.digest, snapshot.digest);
   if (base.digest === snapshot.digest) return result;
@@ -209,6 +246,7 @@ function apply(base: string[], feedback: string, toRow: (row: string) => string)
 export function restoreRead(original: string, feedback: string) {
   const base = split(original);
   check(base.length > 0 && base.length <= maxLines);
+  if (feedback === identical(digest(base.map(fingerprint)))) return original;
   const { span, title, out } = apply(base, feedback, row => row);
   check(header(span, digest(base.map(fingerprint)), digest(out.map(fingerprint))) === title);
   return out.join("");
@@ -220,12 +258,53 @@ export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Pro
     check(readSnapshotSchema.safeParse(base).success && readSnapshotSchema.safeParse(read.snapshot).success);
     const feedback = encode(read, base);
     if (Buffer.byteLength(feedback) > maxFeedbackBytes) return skip("below_threshold");
-    const { span, title, out } = apply(base.lines, feedback, fingerprint);
-    check(title === header(read.span, base.digest, read.snapshot.digest) && digest(out) === read.snapshot.digest &&
-      out.length === rows.length && out.every((line, i) => line === fingerprint(rows[i])));
+    let out = base.lines;
+    if (read.inspection) {
+      if (base.digest !== read.snapshot.digest) return skip("read_reset");
+      check(feedback === identical(read.snapshot.digest));
+    } else {
+      const decoded = apply(base.lines, feedback, fingerprint);
+      check(decoded.title === header(read.span, base.digest, read.snapshot.digest));
+      out = decoded.out;
+    }
+    check(digest(out) === read.snapshot.digest && out.length === rows.length &&
+      out.every((line, i) => line === fingerprint(rows[i])));
     const { countTokens } = await import("../benchmark/tokens.js");
     const before = countTokens(read.text), after = countTokens(feedback);
     if (before - after < 128 || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
     return { kind: base.digest === read.snapshot.digest ? "duplicate" : "changed", feedback, before, after };
   } catch { return skip("roundtrip_mismatch"); }
+}
+
+// A chain must be made up entirely of literal reads. Verify every byte
+// in order, including files without a final newline and repeated operands.
+export async function observeConcat(event: Record<string, unknown>, paths: string[] | undefined, owner: string,
+  accepts: (path: string) => Promise<boolean>): Promise<ReadObservation | Skip | undefined> {
+  const command = (event.tool_input as { command?: unknown } | undefined)?.command;
+  if (typeof command !== "string" || command.length > 1024 || isSensitive(command)) return;
+  const requests: Request[] = [];
+  if (paths) {
+    for (const path of paths) requests.push({ path, start: 1 });
+  } else {
+    const parts = command.split(" && ");
+    if (parts.length < 2 || parts.length > 8) return;
+    for (const part of parts) {
+      const span = spanFor(part, event.cwd);
+      if (!span) return;
+      requests.push(span);
+    }
+  }
+  const observed = await snapshotOutput(event, [command]);
+  if ("reason" in observed) return observed;
+  try {
+    let offset = 0;
+    for (const span of requests) {
+      if (!await accepts(span.path)) return skip("read_unverified");
+      const file = await readForComparison(event.cwd as string, span.path, owner, true);
+      const part = requestedText(file.text, span);
+      if (!observed.text.startsWith(part, offset)) return skip("read_unverified");
+      offset += part.length;
+    }
+    return offset === observed.text.length ? observed : skip("read_unverified");
+  } catch { return skip("read_unverified"); }
 }
