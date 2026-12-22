@@ -8,7 +8,7 @@ import { canFold, evaluateTool } from "./logs.js";
 import { resultAccess, resultScope } from "./resultRoute.js";
 import { observeInspection, parseReadOnly } from "./readOnlyOutput.js";
 import { observeRead, observeConcat, reduceRead } from "./fileReads.js";
-import { sessionSnapshot } from "./usage.js";
+import { modelSnapshot, sessionSnapshot } from "./usage.js";
 import { v3Enabled } from "../auto/bindings.js";
 
 type Event = Record<string, unknown>;
@@ -46,13 +46,12 @@ export async function syncModel(root: string, cwd: string, session: unknown) {
   if (typeof session !== "string" || !await v3Enabled(root)) return;
   const binding = await active(root, cwd);
   if (!binding) return;
-  const current = await sessionSnapshot(session);
-  const completed = current?.completed, last = current?.usage?.lastCompleted;
-  if (!completed || !last || current.usage?.source !== "thread_token_usage") return;
-  const { id, ...fields } = completed;
-  const key = turnKey({ session_id: session, turn_id: id });
+  const current = await modelSnapshot(session);
+  if (!current?.completed || !current.model) return current;
+  const key = turnKey({ session_id: session, turn_id: current.completed.id });
   if (!key || !isDeepStrictEqual(binding, await active(root, cwd))) return;
-  await new Project(root, binding).rememberModel(key, { ...last, ...fields });
+  await new Project(root, binding).rememberModel(key, current.model);
+  return current;
 }
 
 export async function submitted(root: string, e: Event) {
@@ -61,21 +60,25 @@ export async function submitted(root: string, e: Event) {
   if (!binding) return;
   const project = new Project(root,binding);
   const prompt = e.prompt.trim();
-  if (e.permission_mode !== "plan") await syncModel(root, e.cwd, e.session_id).catch(() => {});
+  const current = e.permission_mode === "plan" ? undefined :
+    await syncModel(root, e.cwd, e.session_id).catch(() => undefined);
   if (requestStats.test(prompt) || requestTrend.test(prompt)) {
     const stats = e.permission_mode === "plan" ? await project.stats() : await project.query();
     if (requestTrend.test(prompt)) return trend(stats);
-    const snapshot = typeof e.session_id === "string" ? await sessionSnapshot(e.session_id) : undefined;
+    const snapshot = current ?? (typeof e.session_id === "string" ? await sessionSnapshot(e.session_id) : undefined);
     const u = snapshot?.usage;
-    const responses = snapshot?.completed?.responses;
-    const last = u?.lastCompleted;
+    const responses = current?.model ? current.model.responses : snapshot?.completed?.responses;
+    const last = current?.model ?? u?.lastCompleted;
+    const children = current?.model?.children;
     const text = u ? "대화 누적 " + u.total + "토큰 · 입력 " + u.input + " (캐시 " + u.cached +
       ", 비캐시 " + u.uncached + ") · 출력 " + u.output +
       (u.source ? " · 스레드 누계" : " · 구버전 기록 기준") : "대화 사용량 미제공";
     const a = (await project.stats()).assistance;
-    return text + (last ? "\n직전 완료 작업 " + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
+    return text + (last ? "\n직전 완료 작업 " + (children ? "(하위 포함) " : "") + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
       + " · 비캐시 " + last.uncached + (last.input ? " · 캐시 " + (last.cached*100/last.input).toFixed(1) + "%" : "")
       + (responses ? " · 모델 응답 " + responses + "회" : "") : "")
+      + (children ? "\n이 중 하위 에이전트 " + children.threads + "개 · 완료 " + children.turns + "턴 · " +
+        children.total + "토큰 · 비캐시 " + children.uncached + " · " + standardCredits(children).toFixed(5) + " 크레딧 추정" : "")
       + (last ? "\nGPT-6.2 Astra 표준 환산 " + standardCredits(last).toFixed(5) + " 크레딧 추정" : "")
       + (a ? "\nV3 추가 문맥 " + a.requests + "회 · 파일 " + a.files + "건 · 구조 캐시 " + a.hits + "건 · 추가 " + a.addedTokens + "토큰 추정" +
           (a.withheld ? " · 비용 기준 첨부 보류 " + a.withheld + "회" : "") +
@@ -141,7 +144,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   // exact repeats of narrowly recognized read-only inspections may fold.
   if (!read) {
     const parsed = parseReadOnly((e.tool_input as { command?: unknown } | undefined)?.command);
-    const compact = await evaluateTool(e);
+    const compact = await evaluateTool(e, scope.accepts);
     if (!("reason" in compact)) {
       if (parsed?.kind === "inspection") {
         for (const path of parsed.paths) if (!await scope.accepts(path)) {

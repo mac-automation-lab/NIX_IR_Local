@@ -8,6 +8,7 @@ dist/
 .composer/
 .model-comparison.json
 .development-comparison.json
+.release-comparison.json
 learned.dict.json
 miss-log.json
 .request-ids.json

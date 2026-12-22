@@ -85,6 +85,23 @@ import SwiftUI
     precondition(unknownCount.valid && unknownCount.cacheRate == nil)
     precondition(!ModelTurn(input: .max, cached: .max, uncached: 0, output: .max,
                             total: 2, at: at, responses: -1).valid)
+    let children = ChildUsage(threads: 2, turns: 3, input: 486_000, cached: 473_000, uncached: 13_000,
+                              output: 420, total: 486_420, responses: 5)
+    counters.lastModel?.children = children
+    let combined = try JSONEncoder().encode(counters)
+    precondition(ToolSavings.decode(combined) == counters && children.referenceCredits == 7.75)
+    precondition(counters.lastModel?.referenceCredits == 33.95852)
+    let childFields = try JSONDecoder().decode([String: Int].self, from: JSONEncoder().encode(children))
+    let errors: [(String, Int?)] = [("threads", 4), ("responses", 16), ("responses", nil),
+                                   ("cached", 0), ("output", 9999), ("total", 486000)]
+    for (key, value) in errors {
+        var fields = childFields
+        fields[key] = value
+        var invalid = counters
+        invalid.lastModel?.children = try JSONDecoder().decode(ChildUsage.self, from: JSONEncoder().encode(fields))
+        let malformed = try JSONEncoder().encode(invalid)
+        precondition(ToolSavings.decode(malformed) == nil)
+    }
     let invalid = String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: "13140", with: "9999")
     precondition(ToolSavings.decode(Data(invalid.utf8)) == nil && ToolSavings.decode(Data("{}".utf8)) == nil)
     let first = ToolSavings(projects: 1, skipped: 0, before: 7500, after: 1540, saved: 5960, folds: 13,
@@ -155,6 +172,25 @@ import SwiftUI
     misplaced.rows = [ProjectRow(id: rows[0].id, metrics: projectData)]
     let malformed = try JSONEncoder().encode(misplaced)
     precondition(ToolSavings.decode(malformed) == nil)
+    let devOnly = counters
+    let github = DevelopmentComparison(pairs: 2, before: base,
+        after: AstraTokens(uncached: 11_250, cached: 31_000, output: 440))
+    counters.release = github
+    let withBoth = try JSONEncoder().encode(counters)
+    precondition(ToolSavings.decode(withBoth) == counters)
+    projectData.development = nil
+    projectData.release = github
+    misplaced.rows = [ProjectRow(id: rows[0].id, metrics: projectData)]
+    let scopedRelease = try JSONEncoder().encode(misplaced)
+    precondition(ToolSavings.decode(scopedRelease) == nil)
+    var releaseOnly = fallback
+    releaseOnly.release = nearMiss
+    releaseOnly.lastModel = ModelTurn(input: 2_336_451, cached: 1_286_172, uncached: 1_050_279,
+        output: 1_041, total: 2_337_492, at: at, responses: nil,
+        children: ChildUsage(threads: 1, turns: 1, input: 486_000, cached: 473_000, uncached: 13_000,
+                             output: 420, total: 486_420, responses: nil))
+    let withRelease = try JSONEncoder().encode(releaseOnly)
+    precondition(ToolSavings.decode(withRelease) == releaseOnly)
     var increased = counters
     increased.development = DevelopmentComparison(pairs: 4, before: base,
         after: AstraTokens(uncached: 21_000, cached: 20_000, output: 400))
@@ -175,6 +211,8 @@ import SwiftUI
     let checked = try JSONEncoder().encode(noFolds)
     precondition(ToolSavings.decode(checked) == noFolds)
     let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals, recent: confirmed)
+    let dev = DashboardSnapshot(status: sample.status, tools: .ready(devOnly), totals: totals, recent: confirmed)
+    let release = DashboardSnapshot(status: sample.status, tools: .ready(releaseOnly), totals: totals, recent: confirmed)
     let mixedGoal = DashboardSnapshot(status: sample.status, tools: .ready(increased), totals: totals, recent: confirmed)
     let duplicate = DashboardSnapshot(status: sample.status, tools: .ready(fallback), totals: totals, recent: confirmed)
     let zero = DashboardSnapshot(status: sample.status, tools: .ready(noFolds), totals: totals, recent: confirmed)
@@ -190,6 +228,10 @@ import SwiftUI
     let fullHeight = report.item.view!.frame.height
     let choice = report.selection
     precondition(choice.report(sample.tools) == .ready(counters))
+    report.update(dev)
+    precondition(report.item.view!.frame.height == fullHeight && choice.report(dev.tools).counters?.release == nil)
+    report.update(release)
+    precondition(report.item.view!.frame.height == fullHeight && choice.report(release.tools).counters?.development == nil)
     report.update(duplicate)
     precondition(report.item.view!.frame.height == fullHeight && choice.report(duplicate.tools).counters?.development == nil)
     report.update(mixedGoal)
@@ -222,6 +264,7 @@ import SwiftUI
     precondition(Runner.frames.count == 5 && Runner.frames.allSatisfy { $0.isTemplate && $0.size.width == 22 })
     for (name, data, dark, project) in [
         ("light", sample, false, false), ("dark", sample, true, false),
+        ("development", dev, false, false), ("release", release, true, false),
         ("increased", mixedGoal, true, false), ("duplicate", duplicate, false, false),
         ("project", sample, false, true), ("project-dark", sample, true, true),
         ("zero", zero, false, true),
@@ -242,5 +285,5 @@ import SwiftUI
         }
         try png.write(to: directory.appendingPathComponent("nix-\(name).png"), options: .atomic)
     }
-    print("Dashboard OFF/ON, Astra reference, 20% targets, project switching and nine previews OK · \(fullHeight) pt")
+    print("Dashboard development/release A/B, Astra reference, child usage, project switching and eleven previews OK · \(fullHeight) pt")
 }

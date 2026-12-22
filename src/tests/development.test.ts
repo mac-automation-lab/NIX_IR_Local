@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { menuReport } from "../menu/report.js";
-import { readDevelopment, recordDevelopment, standardCredits } from "../optimize/comparison.js";
+import { readRelease, recordRelease, readDevelopment, recordDevelopment, standardCredits } from "../optimize/comparison.js";
 
 let root: string, file: string;
 beforeEach(async () => {
@@ -55,4 +55,17 @@ describe("development A/B menu sample", () => {
     expect(await readFile(target,"utf8")).toBe("intact");
     expect((await menuReport(root, root)).rows).toEqual([]);
   });
+});
+
+it("keeps the release replay separate from development and requires child coverage", async () => {
+  const prior = await recordDevelopment(root, sample);
+  const report = { ...sample, version:"3.7.0", model:"gpt-6.3-astra", scenario:"release" };
+  await expect(recordRelease(root, report)).rejects.toThrow();
+  expect(await readRelease(root)).toBeUndefined();
+  const added = await recordRelease(root, { ...report, aggregate:{...sample.aggregate, runs:4, childIncluded:true} });
+  expect(added.pairs).toBe(2);
+  expect((await menuReport(root, root)).release).toEqual(added);
+  expect(await readDevelopment(root)).toEqual(prior);
+  await chmod(join(root, ".release-comparison.json"), 0o644);
+  expect(await readRelease(root)).toBeUndefined();
 });

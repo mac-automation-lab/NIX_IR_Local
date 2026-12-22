@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { open, lstat } from "node:fs/promises";
 import { isAbsolute, basename, join, normalize } from "node:path";
 import { getMenuName, menuBindings } from "../auto/bindings.js";
-import { readComparison, readDevelopment } from "../optimize/comparison.js";
+import { readComparison, readDevelopment, readRelease } from "../optimize/comparison.js";
 import { dashboardDetails, menuActivity, projectId } from "../optimize/project.js";
 
 // Read only project headers in the user-owned Codex configuration. Do not
@@ -66,5 +66,6 @@ export async function menuReport(root: string, codexHome: string) {
     id: row.id, label: row.label ?? names.get(row.id),
     metrics: { ...row.metrics, activity: activity?.get(row.id) },
   }));
-  return { ...data, rows, comparison: await readComparison(root), development: await readDevelopment(root) };
+  return { ...data, rows, comparison: await readComparison(root), development: await readDevelopment(root),
+    release: await readRelease(root) };
 }

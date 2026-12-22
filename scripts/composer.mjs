@@ -20,7 +20,7 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.5.0";
+const version = "3.7.0";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -95,7 +95,8 @@ async function verifyDashboard(path, temp, env) {
   assert.deepEqual(report.rows[0].metrics.matched, report.matched);
   assert.equal(report.rows[1].metrics.matched, undefined);
   assert.equal(report.comparison, undefined);
-  const newer = { input: 300, cached: 250, uncached: 50, output: 90, total: 390, at: Date.now(), responses: 3 };
+  const newer = { input: 300, cached: 250, uncached: 50, output: 90, total: 390, at: Date.now(), responses: 3,
+    children: { threads: 1, turns: 2, input: 120, cached: 90, uncached: 30, output: 10, total: 130, responses: 2 } };
   await profile("d", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 }, newer,
     undefined, [{ ...receipt, futureField: true }]);
   assert.deepEqual(read().lastModel, newer);
@@ -114,15 +115,23 @@ async function verifyDashboard(path, temp, env) {
   assert.equal(large.projects, 153);
   assert.deepEqual(large.comparison, pair);
   assert.equal(large.development, undefined);
+  assert.equal(large.release, undefined);
   const development = { pairs: 4, before: { uncached: 10000, cached: 50000, output: 500 },
     after: { uncached: 7600, cached: 37000, output: 350 } };
   await writeFile(join(temp, ".development-comparison.json"), JSON.stringify(development),
     { mode: 0o600, flag: "wx" });
+  const release = { pairs: 1, before: { uncached: 1000, cached: 3000, output: 100 },
+    after: { uncached: 900, cached: 1700, output: 80 } };
+  await writeFile(join(temp, ".release-comparison.json"), JSON.stringify(release),
+    { mode: 0o600, flag: "wx" });
   const measured = read();
   assert.deepEqual(measured.development, development);
+  assert.deepEqual(measured.release, release);
   assert.deepEqual(measured.lastModel, newer);
-  assert.ok(measured.rows.every(r => r.metrics.comparison === undefined && r.metrics.development === undefined));
-  console.log("Dashboard OK: 153 projects, scoped counters, legacy comparison and development A/B");
+  assert.deepEqual(measured.rows.find(r => r.id === "d".repeat(12))?.metrics.lastModel, newer);
+  assert.ok(measured.rows.every(r => r.metrics.comparison === undefined && r.metrics.development === undefined &&
+    r.metrics.release === undefined));
+  console.log("Dashboard OK: 153 projects, child usage, scoped counters, legacy comparison, development and release A/B");
 }
 
 function verifyProtected(path, env) {

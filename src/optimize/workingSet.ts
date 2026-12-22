@@ -7,6 +7,7 @@ import { isPrimarySubmission } from "../compress/receipt.js";
 import { isSensitive } from "../compress/rules.js";
 import { IRFailure } from "../schema/safety.js";
 import { outsideCheckout, safePath, safeReadPath, trackedDiff, trackedText } from "./focus.js";
+import { reviewHint } from "./handoff.js";
 import { canFold } from "./logs.js";
 import { active, Project, turnKey } from "./project.js";
 import { inScope } from "./resultRoute.js";
@@ -170,13 +171,18 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
       e.permission_mode === "plan" || typeof e.prompt !== "string" || typeof e.cwd !== "string") return;
   const text = e.prompt.trim();
   const request = targets(text);
-  // Never pay a hook suffix just for generic advice. Receipt creation and
-  // the normal PostToolUse path are independent of this enrichment.
-  if (!request || !await v3Enabled(root)) return;
+  // Keep the primary thread intact. Only suggest a fresh, bounded review for
+  // explicit release or independent review tasks, never general chat.
+  const hint = !veto.test(text) && !suspect.test(text) && !text.includes("\x60\x60\x60") &&
+    canFold(text) && reviewHint(text);
+  if ((!request && !hint) || !await v3Enabled(root)) return;
   const binding = await active(root, e.cwd);
   if (!binding) return;
   const project = new Project(root,binding);
   if (!await project.allowed(key)) return;
+  if (!request) return hint ? { hookSpecificOutput: {
+    hookEventName: "UserPromptSubmit", additionalContext: hint,
+  } } : undefined;
   const cwd = e.cwd;
   const { files, revision, sources } = await collect(root, cwd, binding, request, text);
   const { countTokens } = await import("../benchmark/tokens.js");
@@ -190,7 +196,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   });
   const data = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
   const nested = sections.some(f => f.path.includes("/")) && await outsideCheckout(cwd);
-  const additionalContext = "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks." +
+  const additionalContext = (hint ? hint + "\n" : "") + "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks." +
     (nested ? " Cwd outside Git." : "") + "\n" + data;
   if (Buffer.byteLength(additionalContext) > 7400) return;
   const cost = countTokens(additionalContext);
@@ -199,7 +205,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const reference = {
     session: e.session_id as string,
     fingerprint: createHash("sha256").update(revision).update(data).digest("hex"),
-    cost: countTokens(reuse),
+    cost: countTokens(hint ? hint + "\n" + reuse : reuse),
   };
   const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
     /\.s?css$/iu.test(files[0]?.path ?? "") ? "style" : "code";
@@ -218,5 +224,5 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const choice = await project.supply(key, files.length, hits, cost, reference,
     { group: groupKey, lookup, targets: sections.map(s => join(cwd, s.path)) });
   if (choice) return { hookSpecificOutput: { hookEventName: "UserPromptSubmit",
-    additionalContext: choice === "reference" ? reuse : additionalContext } };
+    additionalContext: choice === "reference" ? (hint ? hint + "\n" + reuse : reuse) : additionalContext } };
 }

@@ -1,3 +1,6 @@
+import { expandVitest } from "./compoundVitest.js";
+import { expandStatusStat } from "./compoundGit.js";
+
 // Copy markers refer to 1-based *original* lines. Each changed column gives
 // the UTF-16 offset in that source block, its literal value and replacements
 // in occurrence order. Nothing is stored outside the returned log.
@@ -24,19 +27,25 @@ const variable = new RegExp([
   /\b((?=[\da-f]{0,127}\d)(?=[\da-f]{0,127}[a-f])[\da-f]{8,128})\b/,
 ].map(r => r.source).join("|"), "giu");
 type Block = { text: string; start: number; end: number; key: string; fields: { at: number; value: string }[] };
+export type RowRule = RegExp | "context" | undefined;
+export type RowRules = (lines: string[]) => RowRule[];
 
-function block(lines: string[], start: number, end: number, row?: RegExp): Block {
+function block(lines: string[], start: number, end: number, row?: RowRule): Block {
   const text = lines.slice(start, end).join("");
   const fields: Block["fields"] = [];
-  // A command-specific row rule may expose exactly one non-whitespace
-  // field, e.g. a search location. Everything else must match literally.
-  const match = row?.exec(text);
+  // Each captured column is a single non-whitespace field. All uncaptured
+  // text, including separators, statuses and units, must match literally.
+  const match = row !== "context" && row?.exec(text);
   if (match) {
-    const at = match.indices?.[1]?.[0];
-    const value = match[1];
-    if (at === undefined || !value || /\s/u.test(value)) return { start, end, text, key: text, fields };
-    const key = text.slice(0, at) + "\0row" + text.slice(at + value.length);
-    return { start, end, text, key, fields: [{ at, value }] };
+    let key = "", pos = 0;
+    for (let i = 1; i < match.length; i++) {
+      const at = match.indices?.[i]?.[0], value = match[i];
+      if (at === undefined || !value || /\s/u.test(value)) continue;
+      key += text.slice(pos, at) + "\0row";
+      fields.push({ at, value });
+      pos = at + value.length;
+    }
+    return { start, end, text, key: key + text.slice(pos), fields };
   }
   let key = "", pos = 0;
   for (const match of text.matchAll(variable)) {
@@ -67,16 +76,39 @@ function copy(source: Block, copies: Block[]) {
   return parts.join(" | ") + "]" + (source.text.endsWith("\r\n") ? "\r\n" : "\n");
 }
 
-export function packLog(text: string, row?: RegExp) {
+export function packLog(text: string, row?: RegExp | RowRules) {
   if (text.length > limit || text.includes(reserved) || text.includes("\0")) return;
   const lines = text.split(/(?<=\n)/u);
+  const rules = typeof row === "function" ? row(lines) : lines.map(() => row);
   const frames = lines.map(line => frame.test(line) && line.endsWith("\n"));
   const seen = new Map<string, Block>();
   const kept: string[] = [];
   let repeats = 0;
+  function keepGroup(i: number, end: number) {
+    const group = block(lines, i, end);
+    const previous = seen.get(group.text);
+    const marker = previous && copy(previous, [group]);
+    if (marker && marker.length < group.text.length) {
+      kept.push(marker);
+      repeats += end - i;
+    } else {
+      seen.set(group.text, group);
+      kept.push(group.text);
+    }
+  }
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
-    if (!line.endsWith("\n") || (!isDiagnosticLine(line) && !row?.test(line))) {
+    const rule = rules[i];
+    if (rule === "context") {
+      // Only identical, complete runs of unchanged diff context may refer
+      // back to a previous hunk. Keep the hunk and every change in place.
+      let end = i + 1;
+      while (rules[end] === "context") end++;
+      keepGroup(i, end);
+      i = end;
+      continue;
+    }
+    if (!line.endsWith("\n") || (!isDiagnosticLine(line) && !rule?.test(line))) {
       kept.push(line);
       i++;
       continue;
@@ -108,10 +140,11 @@ export function packLog(text: string, row?: RegExp) {
         }
       }
     }
-    const first = block(lines, i, i + 1, row);
+    const first = block(lines, i, i + 1, rule);
     const run = [first];
     for (let j = i + 1; j < lines.length; j++) {
-      const next = block(lines, j, j + 1, row);
+      if (rules[j] === "context") break;
+      const next = block(lines, j, j + 1, rules[j]);
       if (next.key !== first.key) break;
       run.push(next);
     }
@@ -138,16 +171,7 @@ export function packLog(text: string, row?: RegExp) {
       // dependency frames so that changing application code cannot hide them.
       end = i + 1;
       while (frames[end] && dependency.test(lines[end]) === dependency.test(line) && lines[end] !== line) end++;
-      const group = block(lines, i, end);
-      const previous = seen.get(group.text);
-      const marker = previous && copy(previous, [group]);
-      if (marker && marker.length < group.text.length) {
-        kept.push(marker);
-        repeats += end - i;
-      } else {
-        seen.set(group.text, group);
-        kept.push(group.text);
-      }
+      keepGroup(i, end);
       i = end;
       continue;
     }
@@ -167,6 +191,8 @@ function invalid(): never { throw Error("Invalid NIX-IR log marker"); }
 // substitutions, invalid row counts and excessive expansion before allocating.
 export function expandLog(body: string) {
   if (body.length > limit) invalid();
+  body = expandStatusStat(body, limit);
+  body = expandVitest(body, limit);
   const lines: string[] = [];
   let budget = limit;
   function append(value: string) {

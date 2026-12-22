@@ -154,3 +154,21 @@ describe("same-thread source prefetch", () => {
     expect(await dashboard(root)).toMatchObject({saved:0,lastModel:item});
   });
 });
+
+describe("V3.7 independent reviews", () => {
+  it("offers a short review hint, without project text or extra file reads", async () => {
+    const context = await set("README 포함해서 두 레포 main에 올려둬");
+    expect(context).toContain('fork_turns="none"');
+    expect(context).not.toContain("README");
+    expect(context).not.toContain(cwd);
+    expect(await set("GitHub에 올리기 전에 문맥을 전달해")).toBeUndefined();
+    expect(await set("GitHub에 올려줘", {permission_mode:"plan"})).toBeUndefined();
+    expect(await set("GitHub에 올려줘", {agent_type:"worker"})).toBeUndefined();
+    await setV3(root,false);
+    expect(await set("GitHub에 올려줘")).toBeUndefined();
+  });
+  it("honors an earlier refusal to fold in the same turn", async () => {
+    expect(await set("GitHub에 올리기 전에 전체 로그 보여줘")).toBeUndefined();
+    expect(await set("GitHub에 올려줘")).toBeUndefined();
+  });
+});

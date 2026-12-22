@@ -1,0 +1,124 @@
+
+ RUN  v3.2.7 <PROJECT_ROOT>
+
+ ✓ src/tests/contextBudget.test.ts (10 tests) 4695ms
+   ✓ budgeted nested checkout hooks > withholds a large declaration but keeps the ordinary verified read pipeline active  2782ms
+   ✓ budgeted nested checkout hooks > applies a focused CSS excerpt and learns only from verified matching reads, with no plaintext persisted  827ms
+ ✓ src/tests/readIntegration.test.ts (6 tests) 4223ms
+   ✓ automatic read pipeline > passes the base and verifies duplicate, multi-hunk edit, revert and stored data  823ms
+   ✓ automatic read pipeline > requires a prior read for this permitted project, session, turn, cache window and range  1289ms
+   ✓ automatic read pipeline > never seeds an unverified baseline or ignores a later raw-output request  600ms
+   ✓ automatic read pipeline > honors a nested folder exclusion when the command runs at the project root  504ms
+   ✓ automatic read pipeline > checks the baseline and opt-out again before writing counters, evicts old entries  525ms
+   ✓ all-project menu totals > includes legacy, auto, manual and reads once, without paths, notes or private content  480ms
+ ✓ src/tests/delegatedRead.test.ts (33 tests) 4933ms
+   ✓ delegated read request from a local Codex rollout > requires the exact opted-in thread pair before folding a nested tracked file  1722ms
+   ✓ delegated read request from a local Codex rollout > honors a pair opt-out after the first read  458ms
+   ✓ delegated read request from a local Codex rollout > honors a folder opt-out after the first read  491ms
+   ✓ delegated read request from a local Codex rollout > honors a compression opt-out after the first read  627ms
+   ✓ delegated read request from a local Codex rollout > respects a delegated request for raw text (0)  478ms
+   ✓ delegated read request from a local Codex rollout > respects a delegated request for raw text (1)  499ms
+   ✓ delegated read request from a local Codex rollout > keeps ordinary plan, subagent and wrong-turn restrictions in delegated reads  320ms
+ ✓ src/tests/focus.test.ts (10 tests) 2546ms
+   ✓ bounded, read-only project excerpts > supports linked Git worktrees but rejects redirection to an unrelated Git directory  319ms
+   ✓ bounded, read-only project excerpts > returns only raw index-to-working-copy diff, without running Git extensions  415ms
+   ✓ bounded, read-only project excerpts > fails closed on untracked paths, symlink segments, symlink entries and hardlinks  354ms
+   ✓ bounded, read-only project excerpts > checks the full file and raw index even if private data is outside the excerpt  396ms
+ ✓ src/tests/nonGitReads.test.ts (8 tests) 2842ms
+   ✓ verified non-Git rereads > reuses an exact nested read, restores edits and stores fingerprints only  1374ms
+   ✓ verified non-Git rereads > matches only exact suffix coordinates and keeps the original-output escape  338ms
+ ✓ src/tests/receipt.test.ts (5 tests) 3229ms
+   ✓ composer submission receipts > confirms only eligible hook events without output or plan-mode label writes  3172ms
+ ✓ src/tests/workingSet34.test.ts (11 tests) 8480ms
+   ✓ V3.4 working sets from a workspace above a checkout > selects exact CSS rules and enclosing conditions while skipping command operands  1525ms
+   ✓ V3.4 working sets from a workspace above a checkout > prefers the JS declaration to unrelated callers and verifies edits in the child checkout  1095ms
+   ✓ V3.4 working sets from a workspace above a checkout > uses explicit line numbers and skips test runner paths even when the test file does not exist  592ms
+   ✓ V3.4 working sets from a workspace above a checkout > rejects a child that is untracked  558ms
+   ✓ V3.4 working sets from a workspace above a checkout > rejects a child that is excluded  414ms
+   ✓ V3.4 working sets from a workspace above a checkout > rejects a child that is separate root  317ms
+   ✓ V3.4 working sets from a workspace above a checkout > honors explicit opt-outs and does not assume a shell command asks for source  359ms
+   ✓ V3.4 working sets from a workspace above a checkout > references only a settled same-session excerpt and keeps estimates separate from measured savings  910ms
+   ✓ V3.4 working sets from a workspace above a checkout > refreshes when either the selection or any part of the file changes  1085ms
+   ✓ V3.4 working sets from a workspace above a checkout > expires the original context after ten minutes even with a recent reference  717ms
+   ✓ V3.4 working sets from a workspace above a checkout > drops references on context compaction even when source files have not changed  907ms
+ ✓ src/tests/resultRouting.test.ts (11 tests) 9256ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > attributes a tracked read from the child directory to its submitting turn  1965ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > attributes a tracked read from the parent directory to its submitting turn  761ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > can route an ordinary unregistered non-Git working directory  448ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > can reach a tracked source below a Git child root without losing the parent receipt  957ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > requires both turn and session and never borrows a parent receipt for another workspace or agent  716ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > rechecks a newly excluded child before reusing either baseline  491ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > rechecks a newly registered child before reusing either baseline  538ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > cannot route an alias into a child or cross an enclosing Git repository  411ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > verifies each range in a chain before allowing a repeated result  1122ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > checks tracking and exact concatenated bytes of every file before seeding a compound read  1303ms
+   ✓ PostToolUse when the working directory differs from the submitting workspace > reuses a listing pipeline only when all returned bytes still match  543ms
+ ✓ src/tests/workingSet.test.ts (21 tests) 11319ms
+   ✓ same-thread source prefetch > adds the targeted working set once with local dependencies, no extra model or file edit  2898ms
+   ✓ same-thread source prefetch > handles quoted and ./ paths with explicit symbols  535ms
+   ✓ same-thread source prefetch > passes through src/cart.ts의 cartTotal 함수를 읽지 말고 수정해줘  369ms
+   ✓ same-thread source prefetch > passes through Review /src/cart.ts cartTotal  432ms
+   ✓ same-thread source prefetch > passes through Do not read src/cart.ts. Fix cartTotal  502ms
+   ✓ same-thread source prefetch > pays no context for generic requests and still permits result processing  307ms
+   ✓ same-thread source prefetch > keeps excerpts stable across cold and warm indexes and avoids version and session noise  773ms
+   ✓ same-thread source prefetch > keeps source quotes, angle brackets and marker-like content inside a single data row  459ms
+   ✓ same-thread source prefetch > checks project, turn, mode, child and opt-outs before reading  400ms
+   ✓ same-thread source prefetch > never sends an unsafe or incomplete set or reads untracked files  797ms
+   ✓ same-thread source prefetch > batches static syntax checks and worktree diffs without running project code  883ms
+   ✓ same-thread source prefetch > keeps measured completed totals separate and refuses foreign or older receipts  650ms
+ ✓ src/tests/compressionMemory.test.ts (9 tests) 3003ms
+   ✓ bounded per-project phrase memory > retains only the most recent 128 distinct event digests  2413ms
+ ✓ src/tests/guarded.test.ts (33 tests) 1945ms
+ ✓ src/tests/composer.test.ts (18 tests) 2098ms
+ ✓ src/tests/fileReads.test.ts (6 tests) 1775ms
+   ✓ automatic file reads > compares the complete span and stores only line fingerprints and digests  420ms
+   ✓ automatic file reads > rejects unsafe files, partial data, competing fields and uncertain exit codes  349ms
+ ✓ src/tests/korean.test.ts (65 tests) 3140ms
+ ✓ src/tests/stdio.test.ts (3 tests) 1240ms
+   ✓ local MCP stdio > handles the legacy handshake, tool discovery, updates and conflicts in order  439ms
+   ✓ local MCP stdio > discriminates all modern results, including tool execution failures  408ms
+   ✓ local MCP stdio > handles stateless discovery and resynchronizes after broken UTF-8 or an oversized frame  392ms
+ ✓ src/tests/optimizer.test.ts (16 tests) 12242ms
+   ✓ project and host turn isolation > enforces bounded, expiring permits and private, content-free state  832ms
+   ✓ project and host turn isolation > wires the real CLI via private stdin in an isolated local-only home  10230ms
+ ✓ src/tests/listing.test.ts (4 tests) 1181ms
+   ✓ V3.3 path listings > only replaces a complete profitable list after screen, measurement and byte verification  1012ms
+ ✓ src/tests/structure.test.ts (6 tests) 1082ms
+   ✓ project symbol structure > extracts the declaration, local dependencies, aliased import and a use site with original line numbers  383ms
+   ✓ project symbol structure > returns only current bytes under concurrent modifications and limits the per-project slot count  435ms
+ ✓ src/tests/readOnlyOutput.test.ts (14 tests) 1078ms
+   ✓ exact inspection output > keys already returned output by command and cwd, with no filesystem lookup  1023ms
+ ✓ src/tests/bindings.test.ts (14 tests) 991ms
+ ✓ src/tests/usage.test.ts (42 tests) 956ms
+ ✓ src/tests/matchedUsage.test.ts (8 tests) 623ms
+ ✓ src/tests/auto.test.ts (12 tests) 790ms
+ ✓ src/tests/ranges.test.ts (19 tests) 383ms
+   ✓ working-set source ranges > uses exact TypeScript declarations, preserving unnumbered CRLF and ignoring prose  329ms
+ ✓ src/tests/allProjects.test.ts (5 tests) 509ms
+ ✓ src/tests/menuReport.test.ts (4 tests) 312ms
+ ✓ src/tests/projectStats.test.ts (6 tests) 619ms
+ ✓ src/tests/dashboardCompatibility.test.ts (2 tests) 176ms
+ ✓ src/tests/textStore.test.ts (8 tests) 341ms
+ ✓ src/tests/logPipeline.test.ts (10 tests) 530ms
+ ✓ src/tests/general.test.ts (20 tests) 580ms
+ ✓ src/tests/host.test.ts (13 tests) 49ms
+ ✓ src/tests/autoLearn.test.ts (9 tests) 199ms
+ ✓ src/tests/standalone.test.ts (109 tests) 83ms
+ ✓ src/tests/protected.test.ts (107 tests) 172ms
+ ✓ src/tests/comparison.test.ts (3 tests) 214ms
+ ✓ src/tests/development.test.ts (4 tests) 159ms
+ ✓ src/tests/converter.test.ts (13 tests) 54ms
+ ✓ src/tests/security.test.ts (47 tests) 58ms
+ ✓ src/tests/route.test.ts (29 tests) 40ms
+ ✓ src/tests/logCodec.test.ts (20 tests) 54ms
+ ✓ src/tests/intent.test.ts (54 tests) 33ms
+ ✓ src/tests/metrics.test.ts (2 tests) 4ms
+ ✓ src/tests/setup.test.ts (44 tests) 34ms
+ ✓ src/tests/toolRows.test.ts (13 tests) 287ms
+ ✓ src/tests/patch.test.ts (19 tests) 17ms
+ ✓ src/tests/inline.test.ts (47 tests) 46ms
+ ✓ src/tests/compressionRules.test.ts (61 tests) 37ms
+
+ Test Files  48 passed (48)
+      Tests  1033 passed (1033)
+   Duration  17.49s (transform 1.06s, setup 0ms, collect 18.35s, tests 88.65s, environment 17ms, prepare 4.01s)

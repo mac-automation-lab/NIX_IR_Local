@@ -1,0 +1,219 @@
+{
+  "version": "3.7.0",
+  "scenario": "release",
+  "mode": "controlled-replay",
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "host": "codex-cli 0.179.0",
+  "estimatedOnly": true,
+  "weightsPerMillion": {
+    "uncached": 200,
+    "cached": 10,
+    "output": 1000
+  },
+  "fixture": {
+    "files": 13,
+    "destinations": 2,
+    "tests": 1033,
+    "folds": 2,
+    "before": 3079,
+    "after": 2179,
+    "saved": 900,
+    "inherited": 6814,
+    "brief": 139,
+    "hint": 61
+  },
+  "pairs": [
+    {
+      "order": [
+        "off",
+        "on"
+      ],
+      "off": {
+        "parent": {
+          "input": 18307,
+          "cached": 9856,
+          "uncached": 8451,
+          "output": 14,
+          "total": 18321
+        },
+        "reviewer": {
+          "input": 23553,
+          "cached": 9856,
+          "uncached": 13697,
+          "output": 143,
+          "total": 23696
+        },
+        "total": {
+          "input": 41860,
+          "cached": 19712,
+          "uncached": 22148,
+          "output": 157,
+          "total": 42017
+        },
+        "verified": true
+      },
+      "on": {
+        "parent": {
+          "input": 17469,
+          "cached": 9856,
+          "uncached": 7613,
+          "output": 14,
+          "total": 17483
+        },
+        "reviewer": {
+          "input": 16857,
+          "cached": 9856,
+          "uncached": 7001,
+          "output": 14,
+          "total": 16871
+        },
+        "total": {
+          "input": 34326,
+          "cached": 19712,
+          "uncached": 14614,
+          "output": 28,
+          "total": 34354
+        },
+        "verified": true
+      }
+    },
+    {
+      "order": [
+        "on",
+        "off"
+      ],
+      "on": {
+        "parent": {
+          "input": 17469,
+          "cached": 9856,
+          "uncached": 7613,
+          "output": 14,
+          "total": 17483
+        },
+        "reviewer": {
+          "input": 16857,
+          "cached": 9856,
+          "uncached": 7001,
+          "output": 14,
+          "total": 16871
+        },
+        "total": {
+          "input": 34326,
+          "cached": 19712,
+          "uncached": 14614,
+          "output": 28,
+          "total": 34354
+        },
+        "verified": true
+      },
+      "off": {
+        "parent": {
+          "input": 18307,
+          "cached": 9856,
+          "uncached": 8451,
+          "output": 14,
+          "total": 18321
+        },
+        "reviewer": {
+          "input": 23553,
+          "cached": 9856,
+          "uncached": 13697,
+          "output": 27,
+          "total": 23580
+        },
+        "total": {
+          "input": 41860,
+          "cached": 19712,
+          "uncached": 22148,
+          "output": 41,
+          "total": 41901
+        },
+        "verified": true
+      }
+    }
+  ],
+  "aggregate": {
+    "valid": true,
+    "wire": true,
+    "childIncluded": true,
+    "runs": 4,
+    "passed": 0,
+    "off": {
+      "input": 83720,
+      "cached": 39424,
+      "uncached": 44296,
+      "output": 198,
+      "total": 83918
+    },
+    "on": {
+      "input": 68652,
+      "cached": 39424,
+      "uncached": 29228,
+      "output": 56,
+      "total": 68708
+    },
+    "standard": {
+      "off": 9.45144,
+      "on": 6.29584
+    },
+    "reductionPct": {
+      "total": 18.12,
+      "uncached": 34.02,
+      "credits": 33.39
+    },
+    "allThree20Pct": false,
+    "parent": {
+      "off": {
+        "input": 36614,
+        "cached": 19712,
+        "uncached": 16902,
+        "output": 28,
+        "total": 36642
+      },
+      "on": {
+        "input": 34938,
+        "cached": 19712,
+        "uncached": 15226,
+        "output": 28,
+        "total": 34966
+      },
+      "standard": {
+        "off": 3.60552,
+        "on": 3.27032
+      },
+      "reductionPct": {
+        "total": 4.57,
+        "uncached": 9.92,
+        "credits": 9.3
+      },
+      "allThree20Pct": false
+    },
+    "reviewer": {
+      "off": {
+        "input": 47106,
+        "cached": 19712,
+        "uncached": 27394,
+        "output": 170,
+        "total": 47276
+      },
+      "on": {
+        "input": 33714,
+        "cached": 19712,
+        "uncached": 14002,
+        "output": 28,
+        "total": 33742
+      },
+      "standard": {
+        "off": 5.84592,
+        "on": 3.02552
+      },
+      "reductionPct": {
+        "total": 28.63,
+        "uncached": 48.89,
+        "credits": 48.25
+      },
+      "allThree20Pct": true
+    }
+  }
+}

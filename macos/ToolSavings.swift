@@ -13,17 +13,38 @@ struct ToolVolume: Codable, Equatable, Sendable {
     }
 }
 
+// This is a subset of the parent turn's inclusive counters. Keep thread
+// identities and transcripts out of the dashboard, including project views.
+struct ChildUsage: Codable, Equatable, Sendable {
+    let threads, turns, input, cached, uncached, output, total: Int
+    let responses: Int?
+    var referenceCredits: Double {
+        AstraTokens(uncached: uncached, cached: cached, output: output).credits
+    }
+    func fits(_ turn: ModelTurn) -> Bool {
+        guard threads > 0, threads <= turns, turns <= total,
+              total < turn.total, (0...turn.uncached).contains(uncached),
+              (0...turn.cached).contains(cached), (0...turn.output).contains(output),
+              input == cached + uncached, total == input + output else { return false }
+        guard let responses else { return turn.responses == nil }
+        return responses >= turns && responses <= 9_007_199_254_740_991 &&
+            (turn.responses.map { responses < $0 } ?? true)
+    }
+}
+
 // A single observed, completed turn. Cache hits are part of input, and these
 // counts must never be added to estimated savings from a different time span.
 struct ModelTurn: Codable, Equatable, Sendable {
     let input, cached, uncached, output, total, at: Int
     let responses: Int?
+    var children: ChildUsage?
     var valid: Bool {
         let safe = 0...9_007_199_254_740_991
         return [input, cached, uncached, output, total].allSatisfy(safe.contains)
             && input + output == total && cached + uncached == input
             && (1...253_402_300_799_999).contains(at)
             && (responses.map(safe.contains) ?? true)
+            && children?.fits(self) != false
     }
     var cacheRate: Double? { input > 0 ? Double(cached) / Double(input) : nil }
     var referenceCredits: Double {
@@ -105,12 +126,14 @@ struct ToolSavings: Codable, Equatable, Sendable {
     var matched: MatchedUsage?
     var comparison: ModelComparison?
     var development: DevelopmentComparison?
+    var release: DevelopmentComparison?
     var activity: ToolActivity?
     var total: ToolVolume { ToolVolume(before: before, after: after, saved: saved, folds: folds) }
 
     private static let byteLimit = 1024 * 1024
     private static func valid(_ s: ToolSavings) -> Bool {
-        guard s.matched?.valid != false, s.comparison?.valid != false, s.development?.valid != false,
+        guard s.matched?.valid != false, s.comparison?.valid != false,
+              s.development?.valid != false, s.release?.valid != false,
               s.activity?.valid != false, s.activity == nil || s.folds == 0,
               (s.matched?.saved ?? 0) <= s.auto.saved,
               s.projects >= 0, s.skipped >= 0, s.projects > 0 || s.folds == 0, s.lastModel?.valid != false,
@@ -133,7 +156,8 @@ struct ToolSavings: Codable, Equatable, Sendable {
         for row in rows {
             guard row.id.range(of: "^[a-f0-9]{12}$", options: .regularExpression) != nil,
                   row.id.utf8.count == 12, row.metrics.projects == 1,
-                  row.metrics.rows == nil, row.metrics.comparison == nil, row.metrics.development == nil,
+                  row.metrics.rows == nil, row.metrics.comparison == nil,
+                  row.metrics.development == nil, row.metrics.release == nil,
                   valid(row.metrics) else { return nil }
             if let label = row.label, label.count > 48 || label.contains("/") ||
                 label.rangeOfCharacter(from: .controlCharacters) != nil { return nil }

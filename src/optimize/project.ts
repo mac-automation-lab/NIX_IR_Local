@@ -31,11 +31,24 @@ const baseline = z.object({
 }).strict();
 type Baseline = z.infer<typeof baseline>;
 const fresh = (b: Baseline, now: number) => now >= b.at && now - b.at < readLifetime;
-const model = z.object({
+const amounts = {
   input: count, cached: count, uncached: count, output: count, total: count,
-  at: z.number().int().positive().max(8_640_000_000_000_000),
   responses: z.number().int().positive().optional(),
-}).strict().refine(u => u.total > 0 && u.input + u.output === u.total && u.input - u.cached === u.uncached);
+};
+const children = z.object({
+  ...amounts, threads: count.positive(), turns: count.positive(),
+}).strict().refine(c => c.input + c.output === c.total && c.input - c.cached === c.uncached &&
+  c.threads <= c.turns && c.turns <= c.total && (c.responses === undefined || c.turns <= c.responses));
+// Child counters are a subset of the displayed total, never another addend.
+const model = z.object({
+  ...amounts, at: z.number().int().positive().max(8_640_000_000_000_000), children: children.optional(),
+}).strict().refine(u => {
+  const c = u.children;
+  return u.total > 0 && u.input + u.output === u.total && u.input - u.cached === u.uncached &&
+    (!c || c.total < u.total && c.input <= u.input && c.cached <= u.cached &&
+      c.uncached <= u.uncached && c.output <= u.output &&
+      (u.responses === undefined || c.responses !== undefined && c.responses < u.responses));
+});
 type LastModel = z.infer<typeof model>;
 // Only sums of pairs observed in the same completed turn. A turn without
 // compression contributes its entire model usage and zero removed tokens.

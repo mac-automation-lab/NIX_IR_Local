@@ -124,3 +124,22 @@ export async function recordDevelopment(root: string, report: unknown) {
   await saveSample(root, devName, sample);
   return sample;
 }
+
+// Release replays have their own fixture and must never overwrite a development A/B.
+const releaseName = ".release-comparison.json";
+const release = verified.extend({
+  version: z.literal("3.7.0"),
+  model: z.enum(["gpt-6.2-astra", "gpt-6.3-astra"]),
+  scenario: z.literal("release"),
+  aggregate: verified.shape.aggregate.extend({ childIncluded: z.literal(true) }),
+});
+export async function readRelease(root: string) {
+  try { return development.parse(await readSample(root, releaseName)); }
+  catch { return undefined; }
+}
+export async function recordRelease(root: string, report: unknown) {
+  const { aggregate } = release.parse(report);
+  const sample = development.parse({ pairs: aggregate.runs / 2, before: aggregate.off, after: aggregate.on });
+  await saveSample(root, releaseName, sample);
+  return sample;
+}

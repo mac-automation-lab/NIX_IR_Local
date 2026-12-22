@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
-interface Counts {
+export interface Counts {
   input: number;
   cached: number;
   output: number;
@@ -22,16 +22,15 @@ function trusted(stat: Stats) {
   return stat.uid === process.getuid?.() && !(stat.mode & 0o022);
 }
 
-// The v7 UUID carries the creation time. Check only the corresponding date
-// buckets, including timezone boundaries. For legacy v4 only try recent dates.
-async function locate(home: string, id: string, deadline: number) {
-  if (!isAbsolute(home) || !uuid.test(id)) return;
+// Check only adjacent date buckets, including timezone boundaries. Duplicate
+// names for a thread are ambiguous even if only one is a regular file.
+async function rollouts(home: string, date: number, deadline: number) {
+  if (!isAbsolute(home)) return;
   const base = resolve(home);
   const root = await lstat(base);
   if (!root.isDirectory() || !trusted(root)) return;
   const sessions = join(await realpath(base), "sessions");
-  const date = id[14] === "7" ? parseInt(id.replaceAll("-", "").slice(0, 12), 16) : Date.now();
-  let found: string | undefined;
+  const found = new Map<string, string | undefined>();
   let budget = 4096;
   for (const offset of [0, -1, 1]) {
     const day = new Date(date + offset * 86_400_000).toISOString().slice(0, 10);
@@ -43,12 +42,12 @@ async function locate(home: string, id: string, deadline: number) {
         const stat = await lstat(dir);
         if (!stat.isDirectory() || !trusted(stat)) return;
       }
-      const pattern = new RegExp("^rollout-" + day + "T\\d{2}-\\d{2}-\\d{2}-" + id + "\\.jsonl$", "i");
+      const pattern = new RegExp("^rollout-" + day + "T\\d{2}-\\d{2}-\\d{2}-([a-f0-9-]{36})\\.jsonl$", "i");
       for await (const entry of await opendir(dir)) {
         if (--budget < 0 || performance.now() >= deadline) return;
-        if (!pattern.test(entry.name)) continue;
-        if (found || !entry.isFile()) return;
-        found = join(dir, entry.name);
+        const id = pattern.exec(entry.name)?.[1].toLowerCase();
+        if (!id || !uuid.test(id)) continue;
+        found.set(id, found.has(id) || !entry.isFile() ? undefined : join(dir, entry.name));
       }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -56,6 +55,9 @@ async function locate(home: string, id: string, deadline: number) {
   }
   return found;
 }
+
+const creationTime = (id: string) => id[14] === "7"
+  ? parseInt(id.replaceAll("-", "").slice(0, 12), 16) : undefined;
 
 function counts(input: number, cached: number, output: number): Counts | undefined {
   const total = input + output;
@@ -65,6 +67,10 @@ function counts(input: number, cached: number, output: number): Counts | undefin
 
 function delta(current: Counts, previous: Counts) {
   return counts(current.input - previous.input, current.cached - previous.cached, current.output - previous.output);
+}
+
+function sum(a: Counts, b: Counts) {
+  return counts(a.input + b.input, a.cached + b.cached, a.output + b.output);
 }
 
 function snapshot(value: unknown) {
@@ -79,18 +85,25 @@ function snapshot(value: unknown) {
 // prompt or a tool response must never be accepted as a host usage event.
 const envelope = /^\s*\{\s*(?:"timestamp"\s*:\s*"[^"]*"\s*,\s*)?(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*"(compacted|event_msg|token_usage_record)"(?:\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"([^"]+)")?/;
 const turnId = /"turn_id"\s*:\s*"([A-Za-z0-9_-]{1,128})"/;
+type Completed = { id: string; at: number; responses?: number };
+type ParentTurn = Completed & { started: number };
+type Child = { thread: string; parent: ParentTurn; seen: Set<string> };
+type ChildUsage = Counts & { threads: number; turns: number; responses?: number };
+type Model = Counts & { at: number; responses?: number; children?: ChildUsage };
 
 class Reader {
   lastStarted?: string;
-  completed?: { id: string; at: number; responses?: number };
+  completed?: Completed;
+  completedStart?: number;
+  readonly childTurns = new Map<string, Counts & { responses?: number }>();
   private native?: Counts;
   private legacy?: Counts;
   private invalidLegacy = false;
-  private readonly responses = new Set<string>();
+  readonly responses = new Set<string>();
   private lastCompleted?: Counts;
-  private active?: { id: string; start?: Counts; turn?: Counts; responses: number; covered: boolean };
+  private active?: { id: string; at: number; start?: Counts; turn?: Counts; responses: number; covered: boolean };
 
-  constructor(private readonly sessionId: string) {}
+  constructor(private readonly sessionId: string, private readonly child?: Child) {}
 
   private discardLegacy() {
     this.invalidLegacy = true;
@@ -103,14 +116,23 @@ class Reader {
     const p = row.payload;
     if (row.type !== "token_usage_record" || !p || typeof p.thread_id !== "string" ||
         typeof p.session_id !== "string") throw Error();
-    if (p.thread_id.toLowerCase() !== this.sessionId || p.session_id.toLowerCase() !== this.sessionId) {
+    if (p.thread_id.toLowerCase() !== (this.child?.thread ?? this.sessionId) ||
+        p.session_id.toLowerCase() !== this.sessionId) {
       // Unscoped legacy events in a mismatched rollout cannot prove ownership.
       this.discardLegacy();
       return;
     }
+    if (this.child) {
+      if (this.active?.id !== p.turn_id) return;
+      if (p.root_turn_id !== this.child.parent.id || p.turn_id === p.root_turn_id) {
+        this.active = undefined;
+        return;
+      }
+    }
     if (typeof p.turn_id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(p.turn_id) ||
         typeof p.response_id !== "string" || !p.response_id || p.response_id.length > 256) throw Error();
     if (this.responses.has(p.response_id)) return;
+    if (this.child?.seen.has(p.response_id)) throw Error();
     this.responses.add(p.response_id);
     // These are already cumulative, even when the beginning of a long rollout
     // falls outside our read window. Do not sum per-response or legacy counts.
@@ -148,6 +170,22 @@ class Reader {
       return this.record(line);
     }
     const event = match[1] === "compacted" ? "compacted" : match[2];
+    // Forked histories can replay parent tasks, token_count and even older
+    // session_meta rows. Only child-native counters can close a child task.
+    if (this.child) {
+      if (event === "token_count") return;
+      if (event === "task_started" || event === "task_complete") {
+        const p = !oversized && JSON.parse(line.toString("utf8")).payload;
+        if (!p || p.type !== event || !p.turn_id || p.turn_id !== turnId.exec(prefix)?.[1] ||
+            p.turn_id === this.child.parent.id ||
+            (p.root_turn_id !== undefined && p.root_turn_id !== this.child.parent.id) ||
+            (p.turn_attribution?.turn_id !== undefined && p.turn_attribution.turn_id !== p.turn_id) ||
+            (p.turn_attribution?.root_turn_id !== undefined && p.turn_attribution.root_turn_id !== this.child.parent.id)) {
+          this.active = undefined;
+          return;
+        }
+      }
+    }
     if (event === "compacted" || event === "context_compacted") {
       // Compaction invalidates subtraction across legacy snapshots. The host's
       // native turn counter is scoped by ID and needs no earlier baseline.
@@ -157,8 +195,9 @@ class Reader {
       this.active = undefined;
     } else if (event === "task_started") {
       const id = turnId.exec(prefix)?.[1];
+      const at = Date.parse(/^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"/.exec(prefix)?.[1] ?? "");
       this.lastStarted = id;
-      this.active = id ? { id, start: this.legacy, covered: true, responses: 0 } : undefined;
+      this.active = id ? { id, at, start: this.legacy, covered: true, responses: 0 } : undefined;
     } else if (event === "task_complete") {
       const id = turnId.exec(prefix.split('"last_agent_message"', 1)[0])?.[1];
       const task = this.active;
@@ -172,6 +211,11 @@ class Reader {
         const at = Date.parse(/^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"/.exec(prefix)?.[1] ?? "");
         if (task.turn && at > 0 && at <= Date.now() + 60_000) {
           this.completed = { id: task.id, at, ...(task.covered ? { responses: task.responses } : {}) };
+          this.completedStart = task.at;
+          if (this.child && task.at >= this.child.parent.started && task.at <= at &&
+              at <= this.child.parent.at && !this.childTurns.has(task.id)) {
+            this.childTurns.set(task.id, { ...completed, ...(task.covered ? { responses: task.responses } : {}) });
+          }
         }
       }
     } else if (event === "token_count" && !this.native && !this.invalidLegacy) {
@@ -195,8 +239,7 @@ class Reader {
   }
 }
 
-async function scan(file: FileHandle, size: number, deadline: number, id: string) {
-  const reader = new Reader(id.toLowerCase());
+async function scan(file: FileHandle, size: number, deadline: number, reader: Reader) {
   const block = Buffer.allocUnsafe(256 * 1024);
   const line = Buffer.allocUnsafe(recordLimit);
   let start = Math.max(0, size - tailLimit);
@@ -225,13 +268,10 @@ async function scan(file: FileHandle, size: number, deadline: number, id: string
     return { usage: reader.result(), turn: reader.lastStarted, completed: reader.completed };
 }
 
-async function withSessionFile<T>(sessionId: string, codexHome: string,
+async function withRollout<T>(path: string, deadline: number,
   inspect: (file: FileHandle, size: number, deadline: number) => Promise<T>) {
   try {
-    const deadline = performance.now() + 750;
-    if (!process.getuid || typeof sessionId !== "string") return;
-    const path = await locate(codexHome, sessionId, deadline);
-    if (!path || await realpath(path) !== path) return;
+    if (performance.now() >= deadline || await realpath(path) !== path) return;
     const before = await lstat(path);
     if (!before.isFile() || !trusted(before) || before.nlink !== 1) return;
     const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -249,9 +289,103 @@ async function withSessionFile<T>(sessionId: string, codexHome: string,
   }
 }
 
+async function withSessionFile<T>(sessionId: string, codexHome: string,
+  inspect: (file: FileHandle, size: number, deadline: number) => Promise<T>) {
+  if (!process.getuid || typeof sessionId !== "string" || !uuid.test(sessionId)) return;
+  const deadline = performance.now() + 750;
+  const files = await rollouts(codexHome, creationTime(sessionId) ?? Date.now(), deadline).catch(() => undefined);
+  const path = files?.get(sessionId.toLowerCase());
+  if (path) return withRollout(path, deadline, inspect);
+}
+
 /** The last task ID stays in-process, for checking a matching hook receipt. */
 export async function sessionSnapshot(sessionId: string, codexHome = process.env.CODEX_HOME ?? join(homedir(), ".codex")) {
-  return withSessionFile(sessionId, codexHome, (file, size, deadline) => scan(file, size, deadline, sessionId));
+  return withSessionFile(sessionId, codexHome, (file, size, deadline) =>
+    scan(file, size, deadline, new Reader(sessionId.toLowerCase())));
+}
+
+// A child can inherit its parent's entire rollout. Only the first metadata
+// row identifies the file. Never follow a path supplied by the transcript.
+async function directChild(file: FileHandle, size: number, session: string, thread: string) {
+  const head = Buffer.allocUnsafe(Math.min(size, 4096));
+  if ((await file.read(head, 0, head.length, 0)).bytesRead !== head.length || !head.includes(session)) return false;
+  let bytes = head;
+  if (!head.includes(10)) {
+    bytes = Buffer.allocUnsafe(Math.min(size, 256 * 1024));
+    if ((await file.read(bytes, 0, bytes.length, 0)).bytesRead !== bytes.length) return false;
+  }
+  const end = bytes.indexOf(10);
+  if (end < 0) return false;
+  const row = JSON.parse(bytes.subarray(0, end).toString("utf8"));
+  const p = row.payload;
+  const spawn = p?.source?.subagent?.thread_spawn;
+  return row.type === "session_meta" && p?.id === thread && p.session_id === session &&
+    p.parent_thread_id === session && typeof p.agent_path === "string" &&
+    /^\/root\/[A-Za-z0-9_-]{1,128}$/.test(p.agent_path) &&
+    (p.thread_source === undefined || p.thread_source === "subagent") &&
+    (p.forked_from_id == null || p.forked_from_id === session) &&
+    (spawn === undefined || spawn.parent_thread_id === session && spawn.agent_path === p.agent_path);
+}
+
+async function childUsage(home: string, session: string, parent: ParentTurn, seen: Set<string>, deadline: number) {
+  if (!(parent.started > 0 && parent.started <= parent.at)) return;
+  // Use the completion date, not the creation date of a long-lived chat.
+  // Share a single deadline across all files and inspect only recent headers.
+  const files = await rollouts(home, parent.at, deadline);
+  if (!files) return;
+  const candidates = [...files.keys()].filter(id => id !== session && files.get(id) &&
+    (creationTime(id) ?? 0) <= parent.at + 60_000)
+    .sort((a, b) => (creationTime(b) ?? 0) - (creationTime(a) ?? 0)).slice(0, 128);
+  let remaining = tailLimit, threads = 0, turns = 0, responses: number | undefined = 0;
+  let total = counts(0, 0, 0)!;
+  for (const thread of candidates) {
+    if (performance.now() >= deadline) return;
+    const child = await withRollout(files.get(thread)!, deadline, async (file, size) => {
+      // Older children of a long-running chat can contain large inherited
+      // histories. Only spend the shared body budget on recently active files.
+      if ((await file.stat()).mtimeMs + 60_000 < parent.started) return;
+      if (!await directChild(file, size, session, thread)) return;
+      remaining -= size;
+      if (remaining < 0) return;
+      const reader = new Reader(session, { thread, parent, seen });
+      if (await scan(file, size, deadline, reader) && (await file.stat()).size === size) return reader;
+    });
+    if (remaining < 0 || performance.now() >= deadline) return;
+    if (!child?.childTurns.size) continue;
+    threads++;
+    for (const id of child.responses) seen.add(id);
+    for (const turn of child.childTurns.values()) {
+      const next = sum(total, turn);
+      if (!next) return;
+      total = next;
+      turns++;
+      responses = responses !== undefined && turn.responses !== undefined ? responses + turn.responses : undefined;
+    }
+  }
+  if (turns) return { ...total, threads, turns, ...(responses !== undefined && { responses }) };
+}
+
+// Keep the native thread counters separate. Only the menu and the last-turn
+// section of the stats hook use the inclusive, completed-task measurement.
+export async function modelSnapshot(sessionId: string, home = process.env.CODEX_HOME ?? join(homedir(), ".codex")) {
+  return withSessionFile(sessionId, home, async (file, size, deadline) => {
+    const session = sessionId.toLowerCase();
+    const reader = new Reader(session);
+    const current = await scan(file, size, deadline, reader);
+    const parent = current?.completed, last = current?.usage?.lastCompleted;
+    let model: Model | undefined;
+    if (parent && last && current.usage?.source === "thread_token_usage") {
+      const bounds = { ...parent, started: reader.completedStart ?? 0 };
+      const children = await childUsage(home, session, bounds, reader.responses, deadline).catch(() => undefined);
+      const total = children && sum(last, children);
+      model = { ...last, at: parent.at, ...(parent.responses && { responses: parent.responses }) };
+      if (children && total) {
+        const responses = parent.responses && children.responses && parent.responses + children.responses;
+        model = { ...total, at: parent.at, children, ...(responses && { responses }) };
+      }
+    }
+    if (current) return { ...current, model };
+  });
 }
 
 // A forwarded Desktop request can arrive as a tool result without a
