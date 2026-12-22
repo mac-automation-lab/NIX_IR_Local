@@ -1,4 +1,5 @@
-import { isAbsolute } from "node:path";
+import { standardCredits } from "./comparison.js";
+import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { isPrimarySubmission } from "../compress/receipt.js";
 import { active, Project, turnKey, type Stats } from "./project.js";
@@ -75,7 +76,10 @@ export async function submitted(root: string, e: Event) {
     return text + (last ? "\n직전 완료 작업 " + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
       + " · 비캐시 " + last.uncached + (last.input ? " · 캐시 " + (last.cached*100/last.input).toFixed(1) + "%" : "")
       + (responses ? " · 모델 응답 " + responses + "회" : "") : "")
+      + (last ? "\nGPT-6.2 Astra 표준 환산 " + standardCredits(last).toFixed(5) + " 크레딧 추정" : "")
       + (a ? "\nV3 추가 문맥 " + a.requests + "회 · 파일 " + a.files + "건 · 구조 캐시 " + a.hits + "건 · 추가 " + a.addedTokens + "토큰 추정" +
+          (a.withheld ? " · 비용 기준 첨부 보류 " + a.withheld + "회" : "") +
+          (a.readAgain ? " · 첨부 파일 재조회 " + a.readAgain + "턴" : "") +
           (a.reused ? " · 동일 문맥 재사용 " + a.reused + "회 · 재첨부 생략 " + a.omittedTokens + "토큰 추정" : "") : "")
       + "\n이 프로젝트의 도구 처리 " + stats.commands + "건 · 축약한 본문 " + stats.saved + "토큰 절감 추정"
       + "\n" + channel("자동", stats.auto) + "\n" + channel("수동", stats.manual)
@@ -160,7 +164,8 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     await project.skip(read.reason, key);
     return;
   }
-  const base = await project.readBase(key, e.session_id as string, read.key, read.snapshot);
+  const base = await project.readBase(key, e.session_id as string, read.key, read.snapshot,
+    read.span ? join(e.cwd, read.span.path) : undefined);
   if (!base) return;
   const change = await reduceRead(read, base.snapshot);
   if (!await valid()) return;

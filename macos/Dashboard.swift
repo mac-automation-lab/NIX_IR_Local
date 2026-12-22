@@ -21,6 +21,13 @@ private func percentage(_ ratio: Double) -> String {
     return String(format: "%.2f%%", ratio * 100)
 }
 
+private func referenceCredits(_ amount: Double) -> String {
+    if amount > 0 && amount < 0.01 { return "<0.01" }
+    return amount.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "ko_KR")))
+}
+
+private let creditBasis = "GPT-6.2 Astra 표준 기준의 참고용 환산치입니다. 100만 토큰당 비캐시 입력 200, 캐시 입력 10, 출력 1,000크레딧을 적용합니다. 실제 청구액과 다를 수 있습니다."
+
 private let measurementClock: DateFormatter = {
     let format = DateFormatter()
     format.locale = Locale(identifier: "ko_KR")
@@ -140,10 +147,16 @@ private struct ModelUsagePanel: View {
                     Text("출력 " + tokens(turn.output))
                 }
                 HStack(spacing: 4) {
-                    Text("캐시 적중 " + (turn.cacheRate.map { String(format: "%.2f%%", $0 * 100) } ?? "—"))
+                    Text("캐시 적중 " + tokens(turn.cached) + (turn.cacheRate.map { String(format: " (%.2f%%)", $0 * 100) } ?? ""))
+                        .foregroundStyle(.secondary)
                     Spacer(minLength: 3)
-                    Text("비캐시 입력 " + tokens(turn.uncached))
-                }.foregroundStyle(.secondary)
+                    Text("비캐시 입력 " + tokens(turn.uncached)).fontWeight(.semibold)
+                }
+                HStack(spacing: 4) {
+                    Text("GPT-6.2 Astra 표준 환산 · 참고용").foregroundStyle(.secondary)
+                    Spacer(minLength: 3)
+                    Text(referenceCredits(turn.referenceCredits) + " 크레딧").fontWeight(.semibold).foregroundStyle(tint)
+                }
             } else {
                 Text(placeholder).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -151,10 +164,10 @@ private struct ModelUsagePanel: View {
         }
         .font(.system(size: 11)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
         // Asynchronous snapshots should not move menu actions under the cursor.
-        .frame(height: 68).padding(.horizontal, 11).padding(.vertical, 6)
+        .frame(height: 84).padding(.horizontal, 11).padding(.vertical, 6)
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .accessibilityElement(children: .combine)
-        .help("선택한 범위에서 가장 최근에 완료된 턴의 입력과 출력 합계입니다. 캐시 적중분은 입력에 포함됩니다.")
+        .help("선택한 범위에서 가장 최근에 완료된 턴의 입력과 출력 합계입니다. 캐시 적중분은 입력에 포함됩니다. " + creditBasis)
     }
 }
 
@@ -273,6 +286,40 @@ struct Dashboard: View {
             }
         }
     }
+    private func changeLabel(_ title: String, _ rate: Double?) -> some View {
+        HStack(spacing: 3) {
+            Text(title).foregroundStyle(.secondary)
+            if let rate {
+                let sign = rate == 0 ? "" : (rate < 0 ? "−" : "+")
+                let tint: Color = rate == 0 ? .primary : (rate < 0 ? teal : .orange)
+                Text(sign + percentage(abs(rate))).fontWeight(.bold).foregroundStyle(tint)
+            } else {
+                Text("—").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func development(_ result: DevelopmentComparison) -> some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 5) {
+                Text("개발 A/B · Astra 표준").fontWeight(.semibold)
+                Text(countText(result.pairs) + "쌍").foregroundStyle(.secondary)
+                Spacer(minLength: 3)
+                Text(result.meetsGoal ? "모두 20% 절감 달성" : "20% 절감 목표 미달")
+                    .fontWeight(.semibold).foregroundStyle(result.meetsGoal ? teal : Color.orange)
+            }
+            HStack(spacing: 3) {
+                changeLabel("총 토큰", result.change(\.total))
+                Spacer(minLength: 2)
+                changeLabel("비캐시", result.change(\.uncached))
+                Spacer(minLength: 2)
+                changeLabel("환산 크레딧", result.change(\.units))
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .help("별도로 실행한 개발 과제 A/B의 합계입니다. OFF 대비 ON의 변화이며 −는 감소, +는 증가, —는 기준값이 0인 항목입니다. 세 항목 모두 20% 이상 줄어야 목표를 달성합니다. " + creditBasis)
+    }
+
     // Use the OFF run as the baseline only for a real paired measurement.
     // Reductions in tool text have a different denominator and a separate row.
     private var comparison: some View {
@@ -333,7 +380,9 @@ struct Dashboard: View {
     private var measurements: some View {
         VStack(spacing: 5) {
             Group {
-                if selection.byProject { projectPicker } else { comparison }
+                if selection.byProject { projectPicker }
+                else if let result = tools?.development { development(result) }
+                else { comparison }
             }.frame(height: 36)
             Divider()
             matched.frame(height: 34)

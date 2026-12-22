@@ -26,6 +26,39 @@ struct ModelTurn: Codable, Equatable, Sendable {
             && (responses.map(safe.contains) ?? true)
     }
     var cacheRate: Double? { input > 0 ? Double(cached) / Double(input) : nil }
+    var referenceCredits: Double {
+        AstraTokens(uncached: uncached, cached: cached, output: output).credits
+    }
+}
+
+// GPT-6.2 Astra standard reference only, independent of the user's model,
+// plan and billing. Never charge the cached part of input a second time.
+struct AstraTokens: Codable, Equatable, Sendable {
+    let uncached, cached, output: Int
+    var total: Int { uncached + cached + output }
+    var valid: Bool {
+        [uncached, cached, output].allSatisfy { (0...9_007_199_254_740_991).contains($0) } && total > 0
+    }
+    // Reference rates per million tokens are 200, 10 and 1,000. Keeping
+    // integer units (1/100,000 credit) allows exact threshold comparisons.
+    var units: Int { 20 * uncached + cached + 100 * output }
+    var credits: Double { Double(units) / 100_000 }
+}
+
+struct DevelopmentComparison: Codable, Equatable, Sendable {
+    let pairs: Int
+    let before, after: AstraTokens
+    var valid: Bool { (1...9_007_199_254_740_991).contains(pairs) && before.valid && after.valid }
+    func change(_ key: KeyPath<AstraTokens, Int>) -> Double? {
+        let base = before[keyPath: key]
+        return base > 0 ? Double(after[keyPath: key] - base) / Double(base) : nil
+    }
+    var meetsGoal: Bool {
+        valid && [\AstraTokens.total, \.uncached, \.units].allSatisfy { key in
+            let base = before[keyPath: key]
+            return base > 0 && 5 * after[keyPath: key] <= 4 * base
+        }
+    }
 }
 
 // The denominator is the native input + output of completed Codex turns.
@@ -71,12 +104,13 @@ struct ToolSavings: Codable, Equatable, Sendable {
     var rows: [ProjectRow]?
     var matched: MatchedUsage?
     var comparison: ModelComparison?
+    var development: DevelopmentComparison?
     var activity: ToolActivity?
     var total: ToolVolume { ToolVolume(before: before, after: after, saved: saved, folds: folds) }
 
     private static let byteLimit = 1024 * 1024
     private static func valid(_ s: ToolSavings) -> Bool {
-        guard s.matched?.valid != false, s.comparison?.valid != false,
+        guard s.matched?.valid != false, s.comparison?.valid != false, s.development?.valid != false,
               s.activity?.valid != false, s.activity == nil || s.folds == 0,
               (s.matched?.saved ?? 0) <= s.auto.saved,
               s.projects >= 0, s.skipped >= 0, s.projects > 0 || s.folds == 0, s.lastModel?.valid != false,
@@ -99,7 +133,8 @@ struct ToolSavings: Codable, Equatable, Sendable {
         for row in rows {
             guard row.id.range(of: "^[a-f0-9]{12}$", options: .regularExpression) != nil,
                   row.id.utf8.count == 12, row.metrics.projects == 1,
-                  row.metrics.rows == nil, row.metrics.comparison == nil, valid(row.metrics) else { return nil }
+                  row.metrics.rows == nil, row.metrics.comparison == nil, row.metrics.development == nil,
+                  valid(row.metrics) else { return nil }
             if let label = row.label, label.count > 48 || label.contains("/") ||
                 label.rangeOfCharacter(from: .controlCharacters) != nil { return nil }
         }

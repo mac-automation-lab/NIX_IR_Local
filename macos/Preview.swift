@@ -76,6 +76,7 @@ import SwiftUI
     let bytes = try JSONEncoder().encode(counters)
     precondition(ToolSavings.decode(bytes) == counters)
     precondition(counters.lastModel?.cacheRate == 2_286_172.0 / 2_336_451.0)
+    precondition(counters.lastModel?.referenceCredits == 33.95852)
     for value in ["2337492", "50279"] {
         let mismatch = String(decoding: bytes, as: UTF8.self).replacingOccurrences(of: value, with: "9999")
         precondition(ToolSavings.decode(Data(mismatch.utf8)) == nil)
@@ -123,6 +124,41 @@ import SwiftUI
     precondition(counters.comparison?.saved == 16_590 && counters.comparison?.ratio == 0.12)
     let increase = ModelComparison(before: 100, after: 109, at: at, pairs: 1)
     precondition(increase.valid && increase.saved == -9 && increase.ratio == -0.09)
+    let fallback = counters
+    let base = AstraTokens(uncached: 10_000, cached: 50_000, output: 500)
+    let development = DevelopmentComparison(pairs: 4, before: base,
+        after: AstraTokens(uncached: 7_600, cached: 37_000, output: 350))
+    precondition(development.valid && development.meetsGoal)
+    precondition(development.before.credits == 3 && development.after.credits == 2.24)
+    precondition(development.change(\.total) == -15_550.0 / 60_500)
+    precondition(development.change(\.uncached) == -0.24)
+    precondition(development.change(\.units) == -76_000.0 / 300_000)
+    let boundary = DevelopmentComparison(pairs: 1, before: base,
+        after: AstraTokens(uncached: 8_000, cached: 40_000, output: 400))
+    precondition(boundary.meetsGoal)
+    let nearMiss = DevelopmentComparison(pairs: 1, before: base,
+        after: AstraTokens(uncached: 8_000, cached: 39_901, output: 401))
+    precondition(nearMiss.change(\.total)! < -0.20 && !nearMiss.meetsGoal)
+    let noBase = DevelopmentComparison(pairs: 1, before: AstraTokens(uncached: 0, cached: 500, output: 30),
+        after: AstraTokens(uncached: 0, cached: 200, output: 15))
+    precondition(noBase.valid && noBase.change(\.uncached) == nil && !noBase.meetsGoal)
+    precondition(!AstraTokens(uncached: 0, cached: 0, output: 0).valid)
+    precondition(!AstraTokens(uncached: .max, cached: .max, output: .max).valid)
+    precondition(!AstraTokens(uncached: -1, cached: 10, output: 1).valid)
+    precondition(!DevelopmentComparison(pairs: 0, before: base, after: base).valid)
+    counters.development = development
+    let withDevelopment = try JSONEncoder().encode(counters)
+    precondition(ToolSavings.decode(withDevelopment) == counters)
+    var misplaced = counters
+    var projectData = first
+    projectData.development = development
+    misplaced.rows = [ProjectRow(id: rows[0].id, metrics: projectData)]
+    let malformed = try JSONEncoder().encode(misplaced)
+    precondition(ToolSavings.decode(malformed) == nil)
+    var increased = counters
+    increased.development = DevelopmentComparison(pairs: 4, before: base,
+        after: AstraTokens(uncached: 21_000, cached: 20_000, output: 400))
+    precondition(increased.development?.meetsGoal == false && increased.development?.change(\.uncached) == 1.1)
     let noSavings = ToolSavings(projects: 0, skipped: 0, before: 0, after: 0, saved: 0, folds: 0,
         logs: .zero, duplicate: .zero, changed: .zero, auto: .zero, manual: .zero)
     let unsupported = ToolActivity(commands: 12, reason: "unsupported_command", count: 9)
@@ -139,6 +175,8 @@ import SwiftUI
     let checked = try JSONEncoder().encode(noFolds)
     precondition(ToolSavings.decode(checked) == noFolds)
     let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals, recent: confirmed)
+    let mixedGoal = DashboardSnapshot(status: sample.status, tools: .ready(increased), totals: totals, recent: confirmed)
+    let duplicate = DashboardSnapshot(status: sample.status, tools: .ready(fallback), totals: totals, recent: confirmed)
     let zero = DashboardSnapshot(status: sample.status, tools: .ready(noFolds), totals: totals, recent: confirmed)
     let other = DashboardSnapshot(status: "시간 초과 · 일시 정지 후 재개하세요", tools: .unavailable, totals: mixed, recent: pending)
     let empty = DashboardSnapshot(status: "ChatGPT 대기 중", tools: .ready(noSavings), totals: ConfirmedTotals(), recent: [])
@@ -152,6 +190,11 @@ import SwiftUI
     let fullHeight = report.item.view!.frame.height
     let choice = report.selection
     precondition(choice.report(sample.tools) == .ready(counters))
+    report.update(duplicate)
+    precondition(report.item.view!.frame.height == fullHeight && choice.report(duplicate.tools).counters?.development == nil)
+    report.update(mixedGoal)
+    precondition(report.item.view!.frame.height == fullHeight)
+    report.update(sample)
     choice.select(true, in: rows)
     precondition(choice.report(sample.tools) == .ready(first))
     choice.advance(1, in: rows)
@@ -179,6 +222,7 @@ import SwiftUI
     precondition(Runner.frames.count == 5 && Runner.frames.allSatisfy { $0.isTemplate && $0.size.width == 22 })
     for (name, data, dark, project) in [
         ("light", sample, false, false), ("dark", sample, true, false),
+        ("increased", mixedGoal, true, false), ("duplicate", duplicate, false, false),
         ("project", sample, false, true), ("project-dark", sample, true, true),
         ("zero", zero, false, true),
         ("empty", empty, false, false), ("mixed", other, true, false)
@@ -198,5 +242,5 @@ import SwiftUI
         }
         try png.write(to: directory.appendingPathComponent("nix-\(name).png"), options: .atomic)
     }
-    print("Dashboard OFF/ON, matched turns, project names, zero savings, switching and seven previews OK · \(fullHeight) pt")
+    print("Dashboard OFF/ON, Astra reference, 20% targets, project switching and nine previews OK · \(fullHeight) pt")
 }

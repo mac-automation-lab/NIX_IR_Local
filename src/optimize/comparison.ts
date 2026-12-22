@@ -42,27 +42,42 @@ function checkFile(info: Stats) {
     throw Error("Invalid comparison file.");
 }
 
-export async function checkDestination(root: string) {
+async function destination(root: string, filename: string) {
   if (!isAbsolute(root)) throw Error("An absolute comparison directory is required.");
   await mkdir(root, { recursive: true, mode: 0o700 });
   await directory(root);
-  try { checkFile(await lstat(join(root, name))); }
+  try { checkFile(await lstat(join(root, filename))); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
 }
 
-export async function readComparison(root: string) {
+export const checkDestination = (root: string) => destination(root, name);
+
+async function readSample(root: string, filename: string): Promise<unknown> {
+  await directory(root);
+  const file = await open(join(root, filename), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    await directory(root);
-    const file = await open(join(root, name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      checkFile(await file.stat());
-      const { buffer, bytesRead } = await file.read(Buffer.alloc(513), 0, 513, 0);
-      if (bytesRead > 512) return;
-      return stored.parse(JSON.parse(buffer.toString("utf8", 0, bytesRead))).comparison;
-    } finally { await file.close(); }
-  } catch {
-    // Absent or invalid benchmark data must not suppress the regular dashboard.
-    return undefined;
+    checkFile(await file.stat());
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(513), 0, 513, 0);
+    if (bytesRead > 512) return;
+    return JSON.parse(buffer.toString("utf8", 0, bytesRead));
+  } finally { await file.close(); }
+}
+
+export async function readComparison(root: string) {
+  try { return stored.parse(await readSample(root, name)).comparison; }
+  catch { return undefined; }
+}
+
+async function saveSample(root: string, filename: string, value: unknown) {
+  await destination(root, filename);
+  const path = join(root, filename);
+  const release = await snapshotLock(path, { realpath: false, retries: 3 });
+  const temp = path + "." + randomUUID();
+  try {
+    await writeFile(temp, JSON.stringify(value), { mode: 0o600, flag: "wx", flush: true });
+    await rename(temp, path);
+  } finally {
+    await rm(temp, { force: true }).finally(release);
   }
 }
 
@@ -70,19 +85,42 @@ export async function recordComparison(root: string, report: unknown) {
   const result = pair.safeParse(report);
   if (!result.success) throw Error("Expected a verified live duplicate-read comparison.");
   const { baseline, optimized } = result.data;
-  await checkDestination(root);
-  const path = join(root, name);
-  const release = await snapshotLock(path, { realpath: false, retries: 3 });
-  try {
-    const sample = comparison.parse({
-      before: baseline.usage.total, after: optimized.usage.total, pairs: 1, at: Date.now(),
-    });
-    const temp = path + "." + randomUUID();
-    try {
-      await writeFile(temp, JSON.stringify({ v: 1, scenario: "duplicate", comparison: sample }),
-        { mode: 0o600, flag: "wx", flush: true });
-      await rename(temp, path);
-    } finally { await rm(temp, { force: true }); }
-    return sample;
-  } finally { await release(); }
+  const sample = comparison.parse({
+    before: baseline.usage.total, after: optimized.usage.total, pairs: 1, at: Date.now(),
+  });
+  await saveSample(root, name, { v: 1, scenario: "duplicate", comparison: sample });
+  return sample;
+}
+
+// GPT-6.2 Astra Standard reference. Count the cached subset only once.
+// Reference credits are not a measure of the actual plan allowance.
+const devName = ".development-comparison.json";
+const amount = z.int().nonnegative().max(1_000_000_000_000);
+const volume = z.object({ uncached: amount, cached: amount, output: amount }).strict()
+  .refine(v => v.uncached + v.cached > 0);
+export function standardCredits(v: z.infer<typeof volume>) {
+  return (200 * v.uncached + 10 * v.cached + 1000 * v.output) / 1_000_000;
+}
+const development = z.object({ pairs: positive.max(1000), before: volume, after: volume }).strict();
+const measured = z.object({
+  input: positive, total: positive, uncached: amount, cached: amount, output: amount,
+}).refine(v => v.input === v.uncached + v.cached && v.total === v.input + v.output)
+  .transform(({ uncached, cached, output }) => ({ uncached, cached, output }));
+const verified = z.object({
+  version: z.literal("3.5.0"), model: z.literal("gpt-6.2-astra"), estimatedOnly: z.literal(true),
+  weightsPerMillion: z.object({ uncached: z.literal(200), cached: z.literal(10), output: z.literal(1000) }),
+  aggregate: z.object({ valid: z.literal(true), wire: z.literal(true), runs: positive.multipleOf(2),
+    off: measured, on: measured }),
+});
+
+export async function readDevelopment(root: string) {
+  try { return development.parse(await readSample(root, devName)); }
+  catch { return undefined; }
+}
+
+export async function recordDevelopment(root: string, report: unknown) {
+  const { aggregate } = verified.parse(report);
+  const sample = development.parse({ pairs: aggregate.runs / 2, before: aggregate.off, after: aggregate.on });
+  await saveSample(root, devName, sample);
+  return sample;
 }

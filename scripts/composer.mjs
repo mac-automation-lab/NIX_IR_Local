@@ -20,7 +20,7 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.4.0";
+const version = "3.5.0";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -113,8 +113,16 @@ async function verifyDashboard(path, temp, env) {
   assert.equal(large.rows.length, 153);
   assert.equal(large.projects, 153);
   assert.deepEqual(large.comparison, pair);
-  assert.ok(large.rows.every(r => r.metrics.comparison === undefined));
-  console.log("Dashboard OK: 153 projects, completed turns, scoped counters and signed A/B comparison");
+  assert.equal(large.development, undefined);
+  const development = { pairs: 4, before: { uncached: 10000, cached: 50000, output: 500 },
+    after: { uncached: 7600, cached: 37000, output: 350 } };
+  await writeFile(join(temp, ".development-comparison.json"), JSON.stringify(development),
+    { mode: 0o600, flag: "wx" });
+  const measured = read();
+  assert.deepEqual(measured.development, development);
+  assert.deepEqual(measured.lastModel, newer);
+  assert.ok(measured.rows.every(r => r.metrics.comparison === undefined && r.metrics.development === undefined));
+  console.log("Dashboard OK: 153 projects, scoped counters, legacy comparison and development A/B");
 }
 
 function verifyProtected(path, env) {

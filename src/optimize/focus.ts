@@ -99,6 +99,11 @@ async function findProject(cwd: string) {
   }
 }
 
+// Use the same marker checks before giving a nested-workspace Git hint.
+export async function outsideCheckout(cwd: string) {
+  return (await findProject(cwd)) === undefined;
+}
+
 async function project(cwd: string) {
   return await findProject(cwd) ?? reject();
 }

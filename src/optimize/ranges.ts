@@ -53,11 +53,63 @@ async function scriptRanges(path: string, source: string, wanted: Set<string>) {
   return [...wanted].map(name => ({ name, ranges: declared.get(name) ?? references.get(name) ?? [] }));
 }
 
+// Only narrow a selector when the user names a breakpoint. A new button
+// width, a font size or a height is not a viewport/container breakpoint.
+type Widths = Map<string, "min" | "max" | "either">;
+function requestedWidths(prompt: string): Widths | undefined {
+  if (!prompt || prompt.length > 4096 ||
+      /\b(?:all|default|base|desktop|dark|light|hover|focus|active|disabled)\b|전체|모든|기본|데스크톱|다크\s*모드|호버/iu.test(prompt)) return;
+  const widths: Widths = new Map();
+  const sizes = [...prompt.matchAll(/(?<![\w.-])(\d{1,5}(?:\.\d{1,3})?)(px|rem|em)\b/giu)];
+  const joined = (i: number) => i >= 0 && i + 1 < sizes.length &&
+    /^\s*(?:[,·/&]|와|과|및|또는|and|or)\s*$/iu.test(
+      prompt.slice(sizes[i].index + sizes[i][0].length, sizes[i+1].index));
+  for (const [i, m] of sizes.entries()) {
+    const left = prompt.slice(Math.max(0, m.index - 48), m.index).trimEnd();
+    const right = prompt.slice(m.index + m[0].length, m.index + m[0].length + 48).trimStart();
+    const max = /(?:\bmax-width\s*:?\s*|\bwidth\s*<=?|≤|\bbelow|\bunder|\bup to)$/iu.test(left) ||
+      /^(?:이하|미만|보다\s*작|and below|or less|and smaller)/iu.test(right);
+    const min = /(?:\bmin-width\s*:?\s*|\bwidth\s*>=?|≥|\babove|\bover|\bat least)$/iu.test(left) ||
+      /^(?:이상|초과|보다\s*크|and above|or more|and larger)/iu.test(right);
+    if (!max && !min && !/(?:\bbreakpoints?|\bviewport|화면|분기점|중단점)\s*[:=]?$/iu.test(left) &&
+        !/^(?:조건|구간|화면|분기점|중단점|브레이크포인트|breakpoints?|viewport)/iu.test(right)) continue;
+    const value = Number(m[1]) + m[2].toLowerCase();
+    const direction = max ? "max" : min ? "min" : "either";
+    const previous = widths.get(value);
+    if (max && min || previous && previous !== "either" && direction !== "either" && previous !== direction) return;
+    widths.set(value, direction === "either" && previous ? previous : direction);
+    // A shared "breakpoints" qualifier may precede or follow a list.
+    // Do not guess directions for unqualified sizes in that list.
+    let first = i, last = i;
+    while (joined(first - 1)) first--;
+    while (joined(last)) last++;
+    if (last - first >= 8) return;
+    for (const size of sizes.slice(first, last + 1)) {
+      const key = Number(size[1]) + size[2].toLowerCase();
+      if (!widths.has(key)) widths.set(key, "either");
+    }
+  }
+  if (widths.size && widths.size <= 8) return widths;
+}
+
+function matchingWidths(head: string, widths: Widths) {
+  const matches: string[] = [];
+  if (/^@(?:media|container)\b/iu.test(head)) {
+    for (const m of head.toLowerCase().matchAll(/\(\s*(?:(min|max)-width\s*:|width\s*([<>]=?|[=:]))\s*(\d+(?:\.\d+)?)(px|rem|em)\s*\)/gu)) {
+      const value = Number(m[3]) + m[4], requested = widths.get(value);
+      const direction = m[1] ?? (m[2].startsWith("<") ? "max" : m[2].startsWith(">") ? "min" : "exact");
+      if (requested === "either" || requested === direction) matches.push(value);
+    }
+  }
+  return matches;
+}
+
 // A bounded CSS scanner. Skip comments, quoted values and attribute selectors
 // while looking for class names. Keep the original source for rendering.
-function styleRanges(source: string, wanted: Set<string>): Match[] {
-  type Rule = { start: number; open: number; names: string[]; childHit: boolean };
+function styleRanges(source: string, wanted: Set<string>, widths?: Widths): Match[] {
+  type Rule = { start: number; open: number; names: string[]; childHit: boolean; conditions?: string[] };
   const stack: Rule[] = [], result: Match[] = [];
+  const covered = new Set<string>();
   let row = 0, start = -1, selector = "", quote = "", comment = false, square = 0, round = 0;
   let escaped = false;
   for (let i = 0; i < source.length; i++) {
@@ -96,7 +148,7 @@ function styleRanges(source: string, wanted: Set<string>): Match[] {
       const names = new Set<string>();
       // An escaped identifier may look like an exact hit up to the
       // backslash. Decline the selector instead of guessing its spelling.
-      if (!escaped && !head.startsWith("@")) {
+      if (!escaped && !head.startsWith("@") && (!widths || stack.some(r => r.conditions?.length))) {
         for (const m of head.matchAll(/[.#][\p{L}\p{M}\p{N}_-]+/gu)) {
           if (wanted.has(m[0])) names.add(m[0]);
           if (wanted.has(m[0].slice(1))) names.add(m[0].slice(1));
@@ -105,11 +157,13 @@ function styleRanges(source: string, wanted: Set<string>): Match[] {
           if (wanted.has(part.trim())) names.add(part.trim());
         }
       }
-      stack.push({ start, open: row, names: [...names], childHit: false });
+      const conditions = widths && !escaped ? matchingWidths(head, widths) : undefined;
+      stack.push({ start, open: row, names: [...names], childHit: false, conditions });
     } else if (char === "}") {
       const rule = stack.pop();
       if (!rule) return [];
       if (rule.names.length || rule.childHit) {
+        if (rule.conditions) for (const value of rule.conditions) covered.add(value);
         const parent = stack.at(-1);
         if (parent) parent.childHit = true;
         // For enclosing at-rules, keep only the header and matching brace.
@@ -122,12 +176,25 @@ function styleRanges(source: string, wanted: Set<string>): Match[] {
     start = -1;
     escaped = false;
   }
-  return stack.length || comment || quote || square || round ? [] : result;
+  return stack.length || comment || quote || square || round || (widths && covered.size !== widths.size) ? [] : result;
+}
+
+/** Fall back to the general selector if any requested name or condition is absent. */
+export async function selectStyleFocus(path: string, source: string, symbols: string[], prompt: string) {
+  if (!css.test(path)) return;
+  const widths = requestedWidths(prompt);
+  if (!widths) return;
+  const result = await select(path, source, symbols, [], widths);
+  if (result && symbols.every(s => result.hits.includes(s))) return result;
 }
 
 /** Select precise excerpts from an already authorized and verified source.
  * Source rows are never prefixed, indented, or clipped in the middle. */
 export async function selectRanges(path: string, source: string, symbols: string[], lineNumbers: number[] = []) {
+  return select(path, source, symbols, lineNumbers);
+}
+
+async function select(path: string, source: string, symbols: string[], lineNumbers: number[], widths?: Widths) {
   if (!safePath(path) || !source || Buffer.byteLength(source) > 192 * 1024 || isSensitive(source) ||
       /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]|\r(?!\n)/u.test(source) ||
       symbols.length > 24 || lineNumbers.length > 12) return;
@@ -147,7 +214,7 @@ export async function selectRanges(path: string, source: string, symbols: string
     (css.test(path) && /^[.#]?[\p{L}_-][\p{L}\p{M}\p{N}_.# :>-]*$/u.test(name)))));
   const hits = new Set<string>();
   if (wanted.size) {
-    const matches = css.test(path) ? styleRanges(source, wanted) :
+    const matches = css.test(path) ? styleRanges(source, wanted, widths) :
       js.test(path) ? await scriptRanges(path, source, wanted).catch(() => []) : [];
     for (const { name, ranges } of matches) {
       for (const range of ranges) if (!include(range)) return;

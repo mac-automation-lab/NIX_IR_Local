@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "nix-ir-local",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "로컬 Codex에서 반복 로그와 파일 재조회를 줄이고 프로젝트별 메모, 사용량, UI·API 명세를 관리합니다.",
   "author": {
     "name": "NIX-IR contributors"

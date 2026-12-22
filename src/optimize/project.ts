@@ -43,9 +43,14 @@ const matched = z.object({
   turns: count.positive(), total: count.positive(), saved: count,
 }).strict().refine(m => m.turns <= m.total);
 export type MatchedUsage = z.infer<typeof matched>;
+const group = z.enum(["style", "code", "line", "multiple"]);
+export type ContextBudget = {
+  group: z.infer<typeof group>; targets: string[]; lookup: number;
+};
 const assistance = z.object({
   requests: count, files: count, hits: count, addedTokens: count,
   reused: count.optional(), omittedTokens: count.optional(),
+  withheld: count.optional(), readAgain: count.optional(),
 }).strict().refine(a => a.hits <= a.files);
 // The menu ships separately from the hooks. Validate only the fields it
 // displays, so a new receipt or cache format cannot hide a healthy project.
@@ -63,7 +68,11 @@ const state = metricsFields.extend({
     key: digest, expires: count, denied: z.literal(true).optional(),
     reason: denial.optional(),
     submittedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
-    supplied: count.optional(), context: z.object({ session: digest, fingerprint: digest }).strict().optional(),
+    supplied: count.optional(), context: z.object({
+      session: digest, fingerprint: digest, category: group.optional(),
+      paths: z.array(digest).max(4).optional(), readAgain: z.literal(true).optional(),
+    }).strict().optional(),
+    withheld: z.literal(true).optional(),
     // Undefined denotes a pre-upgrade receipt. A zero is a measured zero.
     autoSaved: count.optional(), settled: z.literal(true).optional(),
   }).strict().refine(p => (!p.reason || p.denied) &&
@@ -187,19 +196,31 @@ export class Project {
   // Only reuse previously delivered excerpts from a completed turn in
   // this session. A reference never becomes a new base or extends its TTL.
   async supply(key: string, files: number, hits: number, addedTokens: number,
-    reference?: { session: string; fingerprint: string; cost: number }) {
+    reference?: { session: string; fingerprint: string; cost: number }, budget?: ContextBudget) {
     const choice = await this.edit(s => {
       const now = Date.now();
       const p = s.permits.find(p => p.key === key && p.expires > now);
-      if (!p || p.settled || p.denied || p.supplied !== undefined || !p.submittedAt) return noWrite;
+      if (!p || p.settled || p.denied || p.withheld || p.supplied !== undefined || !p.submittedAt) return noWrite;
       const session = reference && hash(reference.session);
       const reuse = !!(reference && session && files && reference.cost < addedTokens &&
         s.permits.some(other => other.key !== key && other.settled && !other.denied && !!other.supplied &&
           other.context?.session === session && other.context.fingerprint === reference.fingerprint &&
           !!other.submittedAt && other.submittedAt <= p.submittedAt! && other.submittedAt <= now &&
           now - other.submittedAt < 10 * 60 * 1000 && other.expires > now));
-      p.supplied = reuse ? 0 : files;
       const a = s.assistance ??= { requests: 0, files: 0, hits: 0, addedTokens: 0 };
+      if (!reuse && budget) {
+        // The hook suffix may still miss the cache in the second request.
+        // Tighten the budget when prior turns often read these targets again.
+        const recent = s.permits.filter(r => r.settled && !r.denied && r.expires > now &&
+          r.context?.category === budget.group).slice(-8);
+        const costly = recent.length >= 3 && 2 * recent.filter(r => r.context?.readAgain).length >= recent.length;
+        if (addedTokens > 640 || (addedTokens + 4) * (costly ? 3 : 2) > budget.lookup) {
+          p.withheld = true;
+          a.withheld = (a.withheld ?? 0) + 1;
+          return "withheld" as const;
+        }
+      }
+      p.supplied = reuse ? 0 : files;
       a.requests++;
       if (reuse && reference) {
         a.reused = (a.reused ?? 0) + 1;
@@ -207,13 +228,16 @@ export class Project {
         a.addedTokens += reference.cost;
         return "reference" as const;
       }
-      if (reference && session && files) p.context = { session, fingerprint: reference.fingerprint };
+      if (reference && session && files) p.context = {
+        session, fingerprint: reference.fingerprint,
+        ...(budget && { category: budget.group, paths: budget.targets.map(hash) }),
+      };
       a.files += files;
       a.hits += hits;
       a.addedTokens += addedTokens;
       return "full" as const;
     });
-    return choice === noWrite ? undefined : choice;
+    return choice === noWrite || choice === "withheld" ? undefined : choice;
   }
   async query() { return this.edit(s => { s.stats.queries++; return report(s.stats); }); }
   async skip(reason: SkipReason, key?: string) {
@@ -226,7 +250,7 @@ export class Project {
   }
   // Start from the first unmodified result. Never promote a delta to a base.
   // Two simultaneous first reads both pass in full, even if one wins the lock.
-  async readBase(turn: string, session: string, file: string, snapshot: { digest: string; lines: string[] }) {
+  async readBase(turn: string, session: string, file: string, snapshot: { digest: string; lines: string[] }, target?: string) {
     const prior = (await this.load()).reads?.find(b => b.turn === turn && b.file === file && fresh(b, Date.now()));
     if (prior) return { id: prior.id, snapshot: { digest: prior.digest, lines: prior.lines.match(/.{43}/gu)! } };
     await this.edit(data => {
@@ -235,6 +259,11 @@ export class Project {
       if (!receipt || receipt.settled) return noWrite;
       const status = permission(receipt);
       if (status === "allowed") {
+        // Count at most one verified read of a supplied file per turn.
+        if (target && data.assistance && receipt.context?.paths?.includes(hash(target)) && !receipt.context.readAgain) {
+          receipt.context.readAgain = true;
+          data.assistance.readAgain = (data.assistance.readAgain ?? 0) + 1;
+        }
         const list = data.reads ??= [];
         if (!list.some(b => b.turn === turn && b.file === file)) {
           list.push({ id: randomUUID(), turn, session: hash(session), file, at: now,
@@ -349,6 +378,7 @@ export class Project {
     return { state: "observed" as const, submittedAt: receipt.submittedAt,
       ...(receipt.delegatedAt && { delegatedAt: receipt.delegatedAt }), firstBashAt: receipt.postAt ?? null,
       eligible: !receipt.denied, automaticFolds: receipt.folded ?? 0,
+      ...(receipt.withheld && { contextWithheld: true }),
       ...(receipt.supplied !== undefined && { suppliedFiles: receipt.supplied }) };
   }
 }

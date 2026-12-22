@@ -7,6 +7,7 @@ dist/
 .v3/
 .composer/
 .model-comparison.json
+.development-comparison.json
 learned.dict.json
 miss-log.json
 .request-ids.json

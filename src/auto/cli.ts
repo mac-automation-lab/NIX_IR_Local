@@ -15,7 +15,7 @@ import { forget, learningStats } from "../compress/memory.js";
 import { inline, serveComposer } from "../compress/composer.js";
 import { isPrimarySubmission, recordSubmission } from "../compress/receipt.js";
 import { active, dashboard, dashboardDetails, Project, projectId } from "../optimize/project.js";
-import { readComparison } from "../optimize/comparison.js";
+import { readComparison, readDevelopment } from "../optimize/comparison.js";
 import { doctor, lifecycle, submitted, syncModel } from "../optimize/hooks.js";
 import { batch, workingSet } from "../optimize/workingSet.js";
 import { evaluateManual, maxLogLength } from "../optimize/logs.js";
@@ -158,14 +158,14 @@ async function main() {
   if (mode === "logs" && !args.length && !process.stdin.isTTY) return filterLogs();
   if (mode === "doctor" && !args.length) return doctor(root, cwd, process.env.CODEX_THREAD_ID ?? "");
   if (mode === "dashboard" && (!args.length || args.length === 1 && args[0] === "--projects")) {
-    const comparison = await readComparison(root);
-    if (!args.length) return { ...await dashboard(root), comparison };
+    const comparison = await readComparison(root), development = await readDevelopment(root);
+    if (!args.length) return { ...await dashboard(root), comparison, development };
     const data = await dashboardDetails(root);
     for (const row of data.rows) {
       const label = await getMenuName(root, row.id).catch(() => undefined);
       if (label) row.label = label;
     }
-    return { ...data, comparison };
+    return { ...data, comparison, development };
   }
   if (mode === "menu-name" && (!args.length || args.length === 2 && args[0] === "set" ||
       args.length === 1 && args[0] === "clear")) {

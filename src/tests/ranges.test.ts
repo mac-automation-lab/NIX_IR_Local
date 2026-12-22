@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { selectRanges } from "../optimize/ranges.js";
+import { selectRanges, selectStyleFocus } from "../optimize/ranges.js";
 
 const style = "src/card.module.css";
 const rules = [
@@ -21,6 +21,68 @@ const rules = [
   "}",
   ".later { color: green; }",
 ].join("\n");
+
+describe("explicit CSS breakpoint requests", () => {
+  const source = [
+    ".tile { color: red; }",
+    "@media (prefers-color-scheme: dark) { .tile { color: white; } }",
+    "@media (hover: hover) { .tile:hover { color: lime; } }",
+    "@media (max-height: 480px) { .tile { color: blue; } }",
+    "@media (min-width: 480px) { .tile { padding: 20px; } }",
+    "@media (orientation: landscape) {",
+    "  @container panel (max-width: 480px) {",
+    "    .other { padding: 1px; }",
+    "    .tile { padding: 10px; }",
+    "    .tile .label { margin: 2px; }",
+    "  }",
+    "}",
+    "@media (width <= 25rem) {",
+    "  .label { margin: 1px; }",
+    "}",
+  ].join("\r\n");
+
+  it("retains all requested conditions, nesting and original bytes, ignoring unrelated states", async () => {
+    const result = await selectStyleFocus(style, source, [".tile", ".label"],
+      "480px 이하와 25rem 조건에서 .tile 과 .label 여백을 12px로 변경해 줘");
+    expect(result?.hits).toEqual([".tile", ".label"]);
+    expect(result?.text).toContain("@media (orientation: landscape) {\r\n  @container panel (max-width: 480px) {");
+    expect(result?.text).toContain(".tile { padding: 10px; }\r\n    .tile .label { margin: 2px; }\r\n  }\r\n}");
+    expect(result?.text).toContain("@media (width <= 25rem) {\r\n  .label { margin: 1px; }\r\n}");
+    expect(result?.text).not.toMatch(/min-width|max-height|\.other|color|hover/);
+  });
+
+  it("respects min and max direction and keeps both when the qualifier is neutral", async () => {
+    for (const prompt of ["min-width:480px", "480px 이상", "width >= 480px"]) {
+      const result = await selectStyleFocus(style, source, [".tile"], prompt);
+      expect(result?.text).toContain("min-width: 480px");
+      expect(result?.text).not.toContain("max-width");
+    }
+    const both = await selectStyleFocus(style, source, [".tile"], "Change .tile at the 480px breakpoint");
+    expect(both?.text).toContain("min-width: 480px");
+    expect(both?.text).toContain("max-width: 480px");
+  });
+
+  it("applies a shared breakpoint qualifier to a list without dropping one condition", async () => {
+    for (const prompt of ["480px와 25rem 조건", "breakpoints 480px and 25rem"]) {
+      const result = await selectStyleFocus(style, source, [".label"], prompt);
+      expect(result?.text).toContain("max-width: 480px");
+      expect(result?.text).toContain("width <= 25rem");
+    }
+    expect(await selectStyleFocus(style, source, [".label"], "600px와 25rem 조건")).toBeUndefined();
+  });
+
+  it("declines value-only requests, inconsistent, unavailable or partially covered targets", async () => {
+    for (const prompt of ["width: 480px", "set .tile to 480px", "max-height: 480px",
+      "480px 이하와 320px 이하", "min-width:480px, max-width:480px", "480px 이하와 기본 상태",
+      "max-width: 480px plus hover"]) {
+      expect(await selectStyleFocus(style, source, [".tile"], prompt)).toBeUndefined();
+    }
+    expect(await selectStyleFocus(style, source, [".tile", ".missing"], "480px 이하")).toBeUndefined();
+    expect(await selectStyleFocus(style, source, [".label"], "480px 이상")).toBeUndefined();
+    expect(await selectStyleFocus("src/page.js", source, [".tile"], "480px 이하")).toBeUndefined();
+    expect(await selectStyleFocus(style, source + "\u0000", [".tile"], "480px 이하")).toBeUndefined();
+  });
+});
 
 describe("working-set source ranges", () => {
   it("keeps matching rule bodies and enclosing conditions without unrelated siblings", async () => {

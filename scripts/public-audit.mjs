@@ -9,6 +9,12 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 const reviewedImages = new Set([
+  // Composer 3.5 synthetic examples for the two menu tabs.
+  "2d24fdb6fc0372c07917d95a344a07ffea605407fbc03a45e9eb18eb25f9b1ea",
+  "68b95b3613b431cf920e836fb599931182ab76630390ef7604536dd515da153b",
+  "356f0f84627fa44d39bfbd66bf8bbf173e62fc9fbf6896f71f7a6748fa592288",
+  "c40ba10ee74c4601fa789fab21277bc8e37826291abf65fcebf1305453eb1129",
+  "8c6536b9d53b860dd3e207069fdd173dab4b7f54dd4f3b098537b64c98bdb27d",
   // Composer 3.2.1 synthetic project and zero-savings examples.
   "6337277f4362602c61ce64d02c91a9d9798a50573d1fbeb5356ec34672e91c7b",
   "1401b7fc9ef833d83b29bc8d4dec892035f687c4be934f5cb96a1f0397a507f5",
@@ -25,7 +31,7 @@ const reviewedImages = new Set([
 const digest = data => createHash("sha256").update(data).digest("hex");
 const id = path => "file-" + digest(path).slice(0, 12);
 const limit = 8 * 1024 * 1024;
-const privateFile = /(?:^|\/)(?:\.(?:nix-ir|bindings|phrases|v2|v3|composer|deploy|codex|agents|cache|nix-ir-install-backups|ssh|aws|gnupg|pnpm-store|build|swiftpm)|node_modules|dist|coverage|logs|[^/]+\.app)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|\.model-comparison\.json|\.public-audit\.local|\.npmrc|\.netrc|\.DS_Store|id_(?:rsa|ed25519|ecdsa|dsa)|(?:credentials|service[-_]account)[^/]*\.json)$|\.(?:bak|backup|log(?:\..*)?|jsonl|ndjson|sqlite\w*|db(?:-.*)?|pem|key|p12|pfx|tgz|tar\.gz|bundle|zip|tsbuildinfo)$/i;
+const privateFile = /(?:^|\/)(?:\.(?:nix-ir|bindings|phrases|v2|v3|composer|deploy|codex|agents|cache|nix-ir-install-backups|ssh|aws|gnupg|pnpm-store|build|swiftpm)|node_modules|dist|coverage|logs|[^/]+\.app)(?:\/|$)|(?:^|\/)(?:\.env[^/]*|\.(?:model|development)-comparison\.json|\.public-audit\.local|\.npmrc|\.netrc|\.DS_Store|id_(?:rsa|ed25519|ecdsa|dsa)|(?:credentials|service[-_]account)[^/]*\.json)$|\.(?:bak|backup|log(?:\..*)?|jsonl|ndjson|sqlite\w*|db(?:-.*)?|pem|key|p12|pfx|tgz|tar\.gz|bundle|zip|tsbuildinfo)$/i;
 const detectors = [
   ["homePath", /(?:\/(?:Users|home)\/|[a-z]:\\+Users\\+)[^<\s$"'\\/\x60{}]+|\/(?:private\/)?var\/folders\/[\w-]{2}\/[\w-]{16,}/i],
   ["serviceCredential", /\b(?:(?:sk[-_]|glpat-|github_pat_|gh[pousr]_|xox[baprs]-|ya29\.|rk_live_|pk_live_)[a-z0-9_.-]{8,}|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[\w-]{30,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)/i],
