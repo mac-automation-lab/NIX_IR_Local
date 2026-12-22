@@ -42,6 +42,20 @@ private func measurementTime(_ milliseconds: Int) -> String {
         rows.firstIndex { $0.id == id } ?? rows.indices.first
     }
 
+    // Identity stays opaque. Two workspaces with the same displayed name
+    // keep their distinct counters and numbering even when rows reorder.
+    static func name(at index: Int, in rows: [ProjectRow]) -> String {
+        let row = rows[index]
+        guard let label = row.label?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !label.isEmpty, label.lowercased() != row.id else {
+            return "이름 없는 프로젝트 \(index + 1)"
+        }
+        let same = rows.filter { $0.label?.trimmingCharacters(in: .whitespacesAndNewlines) == label }
+        guard same.count > 1 else { return label }
+        let number = same.filter { $0.id < row.id }.count + 1
+        return "\(label) (\(number))"
+    }
+
     func select(_ project: Bool, in rows: [ProjectRow]) {
         if project, let i = index(rows) { id = rows[i].id }
         byProject = project
@@ -56,6 +70,34 @@ private func measurementTime(_ milliseconds: Int) -> String {
         guard byProject, case .ready(let data) = all else { return all }
         guard let rows = data.rows, let i = index(rows) else { return .unavailable }
         return .ready(rows[i].metrics)
+    }
+}
+
+extension ToolActivity {
+    // Only translate known categories. Never show a raw code or command.
+    var skipSummary: String {
+        let title: String
+        switch reason {
+        case "unsupported_command": title = "지원 범위 밖 명령"
+        case "short_log": title = "짧은 로그"
+        case "no_exact_repeat": title = "반복 없는 로그"
+        case "below_threshold": title = "절감 기준 미달"
+        case "non_zero_exit": title = "지원 범위 밖 종료 코드"
+        case "raw_requested": title = "원문 유지 요청"
+        case "sensitive_detected": title = "민감 정보 보호"
+        case "truncated": title = "잘린 출력"
+        case "conflicting_output_fields": title = "출력 필드 불일치"
+        case "roundtrip_mismatch": title = "원문 복원 불일치"
+        case "parse_error": title = "출력 분석 실패"
+        case "oversized": title = "출력 크기 초과"
+        case "unsafe_output": title = "안전 조건 미충족"
+        case "missing_permit": title = "제출 기록 없음"
+        case "read_unverified": title = "파일 조회 검증 실패"
+        case "read_baseline": title = "첫 파일 조회"
+        case "read_reset": title = "파일 조회 기준 초기화"
+        default: return "축약된 도구 본문이 없습니다."
+        }
+        return title + " " + countText(count) + "건"
     }
 }
 
@@ -216,14 +258,14 @@ struct Dashboard: View {
     private var projectPicker: some View {
         HStack(spacing: 10) {
             if let index = selection.index(rows) {
-                let row = rows[index]
+                let name = ProjectSelection.name(at: index, in: rows)
                 arrow(-1)
                 VStack(spacing: 2) {
-                    Text(row.label ?? "프로젝트 " + row.id).font(.system(size: 13, weight: .semibold))
-                        .truncationMode(.middle).help(row.label ?? row.id)
-                    Text((row.label == nil ? "" : row.id + "  ·  ") + "\(index + 1) / \(rows.count)")
+                    Text(verbatim: name).font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1).truncationMode(.middle).help(name)
+                    Text("\(index + 1) / \(rows.count)")
                         .foregroundStyle(.secondary).font(.system(size: 10, design: .monospaced))
-                }.frame(maxWidth: .infinity)
+                }.frame(minWidth: 0, maxWidth: .infinity)
                 arrow(1)
             } else {
                 Text("표시할 프로젝트가 없습니다.").foregroundStyle(.secondary)
@@ -315,10 +357,19 @@ struct Dashboard: View {
                         Text(String(format: "%.1f", ratio * 100)).font(.system(size: 18, weight: .bold, design: .rounded))
                         Text("%").font(.system(size: 12, weight: .semibold))
                     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                    Text("본문 절감률").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                } else if let tools {
+                    if tools.activity?.commands == 0 || tools.projects == 0 {
+                        Image(systemName: "tray").font(.system(size: 17))
+                        Text("기록 없음").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                    } else {
+                        Text("0회").font(.system(size: 18, weight: .semibold, design: .rounded))
+                        Text("본문 축약").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                    }
                 } else {
                     Text("—").font(.system(size: 21, weight: .semibold)).foregroundStyle(.secondary)
+                    Text("본문 절감률").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 }
-                Text("본문 절감률").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
             }.frame(width: 60)
         }.frame(width: 74, height: 74).padding(4)
     }
@@ -352,8 +403,23 @@ struct Dashboard: View {
                         .monospacedDigit().foregroundStyle(teal).minimumScaleFactor(0.55)
                     Text("토큰 절감 추정").font(.system(size: 12, weight: .semibold)).fixedSize()
                 }.lineLimit(1)
-                tokenBar("원문", total.before, ink)
-                tokenBar("압축", total.after, teal)
+                if let tools, total.folds == 0 {
+                    Group {
+                        if let activity = tools.activity, activity.commands > 0 {
+                            Text("자동 축약 0/\(countText(activity.commands))건").fontWeight(.medium)
+                            Text(activity.skipSummary).foregroundStyle(.secondary)
+                        } else if tools.activity != nil || tools.projects == 0 {
+                            Text("아직 처리한 명령이 없습니다.")
+                            Text("명령이 실행되면 집계합니다.").foregroundStyle(.secondary)
+                        } else {
+                            Text("축약된 도구 본문이 없습니다.")
+                            Text("첫 축약 후 절감률을 표시합니다.").foregroundStyle(.secondary)
+                        }
+                    }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.75)
+                } else {
+                    tokenBar("원문", total.before, ink)
+                    tokenBar("압축", total.after, teal)
+                }
             }
         }.accessibilityElement(children: .combine)
             .help("축약된 도구 본문의 토큰 수로 계산합니다. 모델 전체 사용량과 비용은 포함하지 않습니다.")

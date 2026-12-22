@@ -9,6 +9,10 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 const reviewedImages = new Set([
+  // Composer 3.2.1 synthetic project and zero-savings examples.
+  "6337277f4362602c61ce64d02c91a9d9798a50573d1fbeb5356ec34672e91c7b",
+  "1401b7fc9ef833d83b29bc8d4dec892035f687c4be934f5cb96a1f0397a507f5",
+  "33d3087c0253cd6ab4b971fd09d17889a5675286d060fc3f9a353f437f69b29d",
   // Reviewed 3.2 overall and project examples; retain prior images for history.
   "84b332f25e9cdacd1d9121f081cd8122009f81573984dae3ae10ab201320ca1f",
   "219dddad33ef5b9ea74a7c447695ace67f396202f5b34bfa81222ff21143411c",

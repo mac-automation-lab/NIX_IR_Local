@@ -48,6 +48,16 @@ struct ModelComparison: Codable, Equatable, Sendable {
     }
 }
 
+struct ToolActivity: Codable, Equatable, Sendable {
+    let commands: Int
+    let reason: String?
+    let count: Int
+    var valid: Bool {
+        (0...9_007_199_254_740_991).contains(commands) && (0...commands).contains(count)
+            && ((commands == 0 && reason == nil) || (count > 0 && reason != nil))
+    }
+}
+
 struct ProjectRow: Codable, Equatable, Sendable, Identifiable {
     let id: String
     var label: String?
@@ -61,11 +71,13 @@ struct ToolSavings: Codable, Equatable, Sendable {
     var rows: [ProjectRow]?
     var matched: MatchedUsage?
     var comparison: ModelComparison?
+    var activity: ToolActivity?
     var total: ToolVolume { ToolVolume(before: before, after: after, saved: saved, folds: folds) }
 
     private static let byteLimit = 1024 * 1024
     private static func valid(_ s: ToolSavings) -> Bool {
         guard s.matched?.valid != false, s.comparison?.valid != false,
+              s.activity?.valid != false, s.activity == nil || s.folds == 0,
               (s.matched?.saved ?? 0) <= s.auto.saved,
               s.projects >= 0, s.skipped >= 0, s.projects > 0 || s.folds == 0, s.lastModel?.valid != false,
               [s.total, s.logs, s.duplicate, s.changed, s.auto, s.manual].allSatisfy(\.valid) else { return false }
@@ -98,14 +110,17 @@ struct ToolSavings: Codable, Equatable, Sendable {
     // This short-lived process has no connection to the prompt worker.
     static func read(_ root: URL) -> ToolSavings? {
         guard let node = Bundle.main.object(forInfoDictionaryKey: "NixNode") as? String,
-              node.hasPrefix("/"), let script = Bundle.main.url(forResource: "auto", withExtension: "cjs")
+              node.hasPrefix("/"), let script = Bundle.main.url(forResource: "dashboard", withExtension: "cjs")
         else { return nil }
         let task = Process(), output = Pipe(), finished = DispatchSemaphore(value: 0)
         task.executableURL = URL(fileURLWithPath: node)
         task.currentDirectoryURL = Bundle.main.resourceURL
-        task.arguments = [script.path, "dashboard", "--projects"]
+        task.arguments = [script.path]
         task.environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path,
                             "PATH": "/usr/bin:/bin", "NIX_IR_HOME": root.path, "NIX_IR_LOCAL_ONLY": "1"]
+        if let home = ProcessInfo.processInfo.environment["CODEX_HOME"], home.hasPrefix("/") {
+            task.environment?["CODEX_HOME"] = home
+        }
         task.standardInput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
         task.standardOutput = output

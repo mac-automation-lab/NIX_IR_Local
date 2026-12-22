@@ -102,6 +102,18 @@ import SwiftUI
         ProjectRow(id: "fc2803b164ef", label: "project-a", metrics: first),
         ProjectRow(id: "26ed569c4441", label: nil, metrics: second)
     ]
+    precondition(ProjectSelection.name(at: 0, in: rows) == "project-a")
+    precondition(ProjectSelection.name(at: 1, in: rows) == "이름 없는 프로젝트 2")
+    var named = rows
+    named[1].label = named[1].id
+    precondition(ProjectSelection.name(at: 1, in: named) == "이름 없는 프로젝트 2")
+    let longLabel = "프로젝트별 도구 처리와 화면 표시를 확인하는 긴 이름"
+    named[1].label = longLabel
+    precondition(ProjectSelection.name(at: 1, in: named) == longLabel)
+    named[0].label = longLabel
+    precondition(ProjectSelection.name(at: 0, in: named) == longLabel + " (2)")
+    precondition(ProjectSelection.name(at: 1, in: Array(named.reversed())) == longLabel + " (2)")
+    precondition(ProjectSelection.name(at: 1, in: named) == longLabel + " (1)")
     counters.rows = rows
     counters.matched = MatchedUsage(turns: 14, total: 5_032_105, saved: 9058)
     counters.comparison = ModelComparison(before: 138_250, after: 121_660, at: at, pairs: 1)
@@ -113,7 +125,21 @@ import SwiftUI
     precondition(increase.valid && increase.saved == -9 && increase.ratio == -0.09)
     let noSavings = ToolSavings(projects: 0, skipped: 0, before: 0, after: 0, saved: 0, folds: 0,
         logs: .zero, duplicate: .zero, changed: .zero, auto: .zero, manual: .zero)
+    let unsupported = ToolActivity(commands: 12, reason: "unsupported_command", count: 9)
+    precondition(unsupported.skipSummary == "지원 범위 밖 명령 9건")
+    var recorded = ToolSavings(projects: 1, skipped: 0, before: 0, after: 0, saved: 0, folds: 0,
+        logs: .zero, duplicate: .zero, changed: .zero, auto: .zero, manual: .zero,
+        lastModel: ModelTurn(input: 95_000, cached: 80_000, uncached: 15_000, output: 5_000,
+                             total: 100_000, at: at, responses: 8),
+        matched: MatchedUsage(turns: 1, total: 100_000, saved: 0))
+    recorded.activity = unsupported
+    precondition(recorded.total.ratio == nil && recorded.matched?.ratio == 0)
+    var noFolds = recorded
+    noFolds.rows = [ProjectRow(id: rows[1].id, label: "project-b", metrics: recorded)]
+    let checked = try JSONEncoder().encode(noFolds)
+    precondition(ToolSavings.decode(checked) == noFolds)
     let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals, recent: confirmed)
+    let zero = DashboardSnapshot(status: sample.status, tools: .ready(noFolds), totals: totals, recent: confirmed)
     let other = DashboardSnapshot(status: "시간 초과 · 일시 정지 후 재개하세요", tools: .unavailable, totals: mixed, recent: pending)
     let empty = DashboardSnapshot(status: "ChatGPT 대기 중", tools: .ready(noSavings), totals: ConfirmedTotals(), recent: [])
     let loading = DashboardSnapshot(status: sample.status, tools: .loading, totals: totals, recent: confirmed)
@@ -130,6 +156,9 @@ import SwiftUI
     precondition(choice.report(sample.tools) == .ready(first))
     choice.advance(1, in: rows)
     precondition(choice.report(sample.tools) == .ready(second))
+    report.update(zero)
+    precondition(choice.report(zero.tools) == .ready(recorded))
+    precondition(report.item.view!.frame.height == fullHeight)
     var reordered = counters
     reordered.rows = Array(rows.reversed())
     report.update(DashboardSnapshot(status: sample.status, tools: .ready(reordered), totals: totals, recent: confirmed))
@@ -151,10 +180,11 @@ import SwiftUI
     for (name, data, dark, project) in [
         ("light", sample, false, false), ("dark", sample, true, false),
         ("project", sample, false, true), ("project-dark", sample, true, true),
+        ("zero", zero, false, true),
         ("empty", empty, false, false), ("mixed", other, true, false)
     ] {
         let selection = ProjectSelection()
-        selection.select(project, in: rows)
+        selection.select(project, in: data.tools.counters?.rows ?? [])
         let panel = Dashboard(data: data, selection: selection)
             .padding(.vertical, 9)
             .background(dark ? Color(white: 0.16) : Color(white: 0.985))
@@ -168,5 +198,5 @@ import SwiftUI
         }
         try png.write(to: directory.appendingPathComponent("nix-\(name).png"), options: .atomic)
     }
-    print("Dashboard OFF/ON, matched turns, project switching, live refresh and six previews OK · \(fullHeight) pt")
+    print("Dashboard OFF/ON, matched turns, project names, zero savings, switching and seven previews OK · \(fullHeight) pt")
 }

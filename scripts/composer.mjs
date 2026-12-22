@@ -20,7 +20,7 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.2.0";
+const version = "3.2.1";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -33,6 +33,11 @@ async function build() {
   await bundleWorker({
     entryPoints: [join(root, "src/compress/guardedWorker.ts")],
     outfile: join(out, "Resources/composer.cjs"),
+    platform: "node", target: "node20", format: "cjs", bundle: true, plugins: [nodeResolution],
+  });
+  await bundleWorker({
+    entryPoints: [join(root, "src/menu/entry.ts")],
+    outfile: join(out, "Resources/dashboard.cjs"),
     platform: "node", target: "node20", format: "cjs", bundle: true, plugins: [nodeResolution],
   });
   await copyFile(auto, join(out, "Resources", "auto.cjs"));

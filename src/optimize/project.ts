@@ -390,3 +390,29 @@ export async function dashboardDetails(root: string) {
   const rows: DashboardRow[] = [];
   return { ...await collect(root, rows), rows };
 }
+
+// Composer-only diagnostics for the otherwise empty graph. Read by the full
+// validated filename, never a path supplied by the UI or its short display ID.
+export async function menuActivity(root: string, rows: DashboardRow[]) {
+  const result = new Map<string, { commands: number; reason?: string; count: number }>();
+  const zero = new Set(rows.filter(row => !row.metrics.folds).map(row => row.id));
+  if (!zero.size) return result;
+  const dir = join(root, ".v2");
+  for (const path of [root, dir]) {
+    const info = await lstat(path);
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077) invalid();
+  }
+  const files = (await readdir(dir)).filter(name => /^[a-f0-9]{64}\.json$/u.test(name)).sort();
+  for (const [index, file] of files.entries()) {
+    const id = file.slice(0, 12);
+    if (!zero.has(id) || files[index - 1]?.startsWith(id) || files[index + 1]?.startsWith(id)) continue;
+    const item = await read(join(dir, file), false).catch(() => undefined);
+    if (!item || item.stats.auto.folds || item.stats.manual.folds || item.stats.legacy?.folds) continue;
+    const { commands, reasons } = item.stats.auto;
+    const top = Object.entries(reasons)
+      .filter(([, count]) => count > 0)
+      .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0];
+    result.set(id, { commands, reason: top?.[0], count: top?.[1] ?? 0 });
+  }
+  return result;
+}

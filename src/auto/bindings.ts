@@ -286,3 +286,16 @@ export async function lookup(root: string, cwd: string): Promise<Binding | undef
   if (!await read(join(dir, "all.json"), marker)) return undefined;
   return { directory, project: "auto-" + key(directory).slice(0, 32), automatic: true };
 }
+
+// Menu-only discovery. Never walk into a workspace from a config entry.
+// Return both identities because a folder can have pre-binding automatic history.
+export async function menuBindings(root: string, directory: string): Promise<Binding[]> {
+  const hash = key(directory);
+  const candidates: Binding[] = [{ directory, project: "auto-" + hash.slice(0, 32), automatic: true }];
+  const dir = await registry(root);
+  if (dir) {
+    const local = await read(join(dir, hash + ".json"), override);
+    if (local) candidates.push({ directory, project: local.p });
+  }
+  return candidates;
+}
