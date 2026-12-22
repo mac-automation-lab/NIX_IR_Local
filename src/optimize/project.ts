@@ -69,9 +69,9 @@ function permission(permit: State["permits"][number]): "allowed" | Denial {
   return permit.denied ? permit.reason ?? "raw_requested" : "allowed";
 }
 
-export async function active(root: string, cwd: string) {
+export async function active(root: string, cwd: string, readScope?: string) {
   if (!await optimizationEnabled(root) || !await compressionEnabled(root)) return;
-  return lookup(root, cwd);
+  return lookup(root, cwd, readScope);
 }
 
 function invalid(): never { throw new IRFailure("INVALID_OPTIMIZER_STATE", "v2"); }

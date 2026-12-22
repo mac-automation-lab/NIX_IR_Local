@@ -1,0 +1,489 @@
+{
+  "version": "3.3.0",
+  "scenario": "nonGitAndDiagnostics",
+  "mode": "live",
+  "workerSha256": "0237649172469b17a07116a7e00da4cb811810cfdc04e797b4a12ac91c0d4fb7",
+  "fixtureSha256": "eab15f9c309db8ece94f79c4db739f0a644bb684d2cef9c2a36c560ad5f65dfe",
+  "sourceTokens": 3603,
+  "diagnosticTokens": 2817,
+  "preflight": {
+    "baseline": {
+      "filesVerified": true,
+      "roundTrip": null,
+      "automatic": {
+        "commands": 0,
+        "folds": 0,
+        "before": 0,
+        "after": 0,
+        "repeats": 0,
+        "reasons": {},
+        "saved": 0
+      },
+      "logs": {
+        "folds": 0,
+        "before": 0,
+        "after": 0,
+        "saved": 0
+      },
+      "duplicate": {
+        "before": 0,
+        "after": 0,
+        "folds": 0,
+        "saved": 0
+      },
+      "changed": {
+        "before": 0,
+        "after": 0,
+        "folds": 0,
+        "saved": 0
+      }
+    },
+    "optimized": {
+      "filesVerified": true,
+      "roundTrip": true,
+      "automatic": {
+        "folds": 3,
+        "before": 10023,
+        "after": 311,
+        "repeats": 174,
+        "commands": 4,
+        "reasons": {
+          "read_baseline": 1
+        },
+        "saved": 9712
+      },
+      "logs": {
+        "folds": 1,
+        "before": 2817,
+        "after": 71,
+        "saved": 2746
+      },
+      "duplicate": {
+        "folds": 1,
+        "before": 3603,
+        "after": 58,
+        "saved": 3545
+      },
+      "changed": {
+        "folds": 1,
+        "before": 3603,
+        "after": 182,
+        "saved": 3421
+      }
+    }
+  },
+  "model": "gpt-6.3-astra",
+  "host": "codex-cli 0.179.0",
+  "pairs": [
+    {
+      "order": [
+        "baseline",
+        "optimized"
+      ],
+      "baseline": {
+        "filesVerified": true,
+        "roundTrip": null,
+        "automatic": {
+          "commands": 0,
+          "folds": 0,
+          "before": 0,
+          "after": 0,
+          "repeats": 0,
+          "reasons": {},
+          "saved": 0
+        },
+        "logs": {
+          "folds": 0,
+          "before": 0,
+          "after": 0,
+          "saved": 0
+        },
+        "duplicate": {
+          "before": 0,
+          "after": 0,
+          "folds": 0,
+          "saved": 0
+        },
+        "changed": {
+          "before": 0,
+          "after": 0,
+          "folds": 0,
+          "saved": 0
+        },
+        "evidenceVerified": true,
+        "postHooks": 4,
+        "edits": 2,
+        "responses": 7,
+        "usage": {
+          "input": 104960,
+          "output": 471,
+          "cached": 98934,
+          "uncached": 6026,
+          "total": 105431
+        },
+        "snapshots": [
+          {
+            "input": 11917,
+            "output": 56,
+            "cached": 9856,
+            "uncached": 2061,
+            "total": 11973
+          },
+          {
+            "input": 26940,
+            "output": 141,
+            "cached": 21770,
+            "uncached": 5170,
+            "total": 27081
+          },
+          {
+            "input": 42341,
+            "output": 191,
+            "cached": 36790,
+            "uncached": 5551,
+            "total": 42532
+          },
+          {
+            "input": 57816,
+            "output": 263,
+            "cached": 52188,
+            "uncached": 5628,
+            "total": 58079
+          },
+          {
+            "input": 73409,
+            "output": 333,
+            "cached": 67660,
+            "uncached": 5749,
+            "total": 73742
+          },
+          {
+            "input": 89096,
+            "output": 434,
+            "cached": 83250,
+            "uncached": 5846,
+            "total": 89530
+          },
+          {
+            "input": 104960,
+            "output": 471,
+            "cached": 98934,
+            "uncached": 6026,
+            "total": 105431
+          }
+        ]
+      },
+      "optimized": {
+        "filesVerified": true,
+        "roundTrip": true,
+        "automatic": {
+          "folds": 3,
+          "before": 10023,
+          "after": 311,
+          "repeats": 174,
+          "commands": 4,
+          "reasons": {
+            "read_baseline": 1
+          },
+          "saved": 9712
+        },
+        "logs": {
+          "folds": 1,
+          "before": 2817,
+          "after": 71,
+          "saved": 2746
+        },
+        "duplicate": {
+          "folds": 1,
+          "before": 3603,
+          "after": 58,
+          "saved": 3545
+        },
+        "changed": {
+          "folds": 1,
+          "before": 3603,
+          "after": 182,
+          "saved": 3421
+        },
+        "evidenceVerified": true,
+        "postHooks": 4,
+        "edits": 2,
+        "responses": 7,
+        "usage": {
+          "input": 105701,
+          "output": 303,
+          "cached": 98889,
+          "uncached": 6812,
+          "total": 106004
+        },
+        "snapshots": [
+          {
+            "input": 11917,
+            "output": 56,
+            "cached": 9856,
+            "uncached": 2061,
+            "total": 11973
+          },
+          {
+            "input": 23987,
+            "output": 86,
+            "cached": 21770,
+            "uncached": 2217,
+            "total": 24073
+          },
+          {
+            "input": 40117,
+            "output": 136,
+            "cached": 33837,
+            "uncached": 6280,
+            "total": 40253
+          },
+          {
+            "input": 56321,
+            "output": 166,
+            "cached": 49964,
+            "uncached": 6357,
+            "total": 56487
+          },
+          {
+            "input": 72639,
+            "output": 236,
+            "cached": 66165,
+            "uncached": 6474,
+            "total": 72875
+          },
+          {
+            "input": 89051,
+            "output": 266,
+            "cached": 82480,
+            "uncached": 6571,
+            "total": 89317
+          },
+          {
+            "input": 105701,
+            "output": 303,
+            "cached": 98889,
+            "uncached": 6812,
+            "total": 106004
+          }
+        ]
+      },
+      "saved": -573,
+      "savedPct": -0.54
+    },
+    {
+      "order": [
+        "optimized",
+        "baseline"
+      ],
+      "optimized": {
+        "filesVerified": true,
+        "roundTrip": true,
+        "automatic": {
+          "folds": 3,
+          "before": 10023,
+          "after": 311,
+          "repeats": 174,
+          "commands": 4,
+          "reasons": {
+            "read_baseline": 1
+          },
+          "saved": 9712
+        },
+        "logs": {
+          "folds": 1,
+          "before": 2817,
+          "after": 71,
+          "saved": 2746
+        },
+        "duplicate": {
+          "folds": 1,
+          "before": 3603,
+          "after": 58,
+          "saved": 3545
+        },
+        "changed": {
+          "folds": 1,
+          "before": 3603,
+          "after": 182,
+          "saved": 3421
+        },
+        "evidenceVerified": true,
+        "postHooks": 4,
+        "edits": 2,
+        "responses": 7,
+        "usage": {
+          "input": 104167,
+          "output": 463,
+          "cached": 97599,
+          "uncached": 6568,
+          "total": 104630
+        },
+        "snapshots": [
+          {
+            "input": 11917,
+            "output": 78,
+            "cached": 9856,
+            "uncached": 2061,
+            "total": 11995
+          },
+          {
+            "input": 24009,
+            "output": 134,
+            "cached": 21770,
+            "uncached": 2239,
+            "total": 24143
+          },
+          {
+            "input": 39783,
+            "output": 197,
+            "cached": 33859,
+            "uncached": 5924,
+            "total": 39980
+          },
+          {
+            "input": 55644,
+            "output": 257,
+            "cached": 49630,
+            "uncached": 6014,
+            "total": 55901
+          },
+          {
+            "input": 71649,
+            "output": 340,
+            "cached": 65488,
+            "uncached": 6161,
+            "total": 71989
+          },
+          {
+            "input": 87761,
+            "output": 426,
+            "cached": 81490,
+            "uncached": 6271,
+            "total": 88187
+          },
+          {
+            "input": 104167,
+            "output": 463,
+            "cached": 97599,
+            "uncached": 6568,
+            "total": 104630
+          }
+        ]
+      },
+      "baseline": {
+        "filesVerified": true,
+        "roundTrip": null,
+        "automatic": {
+          "commands": 0,
+          "folds": 0,
+          "before": 0,
+          "after": 0,
+          "repeats": 0,
+          "reasons": {},
+          "saved": 0
+        },
+        "logs": {
+          "folds": 0,
+          "before": 0,
+          "after": 0,
+          "saved": 0
+        },
+        "duplicate": {
+          "before": 0,
+          "after": 0,
+          "folds": 0,
+          "saved": 0
+        },
+        "changed": {
+          "before": 0,
+          "after": 0,
+          "folds": 0,
+          "saved": 0
+        },
+        "evidenceVerified": true,
+        "postHooks": 4,
+        "edits": 2,
+        "responses": 7,
+        "usage": {
+          "input": 121573,
+          "output": 475,
+          "cached": 112193,
+          "uncached": 9380,
+          "total": 122048
+        },
+        "snapshots": [
+          {
+            "input": 11917,
+            "output": 57,
+            "cached": 9856,
+            "uncached": 2061,
+            "total": 11974
+          },
+          {
+            "input": 26941,
+            "output": 113,
+            "cached": 21770,
+            "uncached": 5171,
+            "total": 27054
+          },
+          {
+            "input": 45647,
+            "output": 163,
+            "cached": 36791,
+            "uncached": 8856,
+            "total": 45810
+          },
+          {
+            "input": 64427,
+            "output": 245,
+            "cached": 55494,
+            "uncached": 8933,
+            "total": 64672
+          },
+          {
+            "input": 83344,
+            "output": 315,
+            "cached": 74271,
+            "uncached": 9073,
+            "total": 83659
+          },
+          {
+            "input": 102355,
+            "output": 438,
+            "cached": 93185,
+            "uncached": 9170,
+            "total": 102793
+          },
+          {
+            "input": 121573,
+            "output": 475,
+            "cached": 112193,
+            "uncached": 9380,
+            "total": 122048
+          }
+        ]
+      },
+      "saved": 17418,
+      "savedPct": 14.27
+    }
+  ],
+  "aggregate": {
+    "baseline": {
+      "input": 226533,
+      "output": 946,
+      "cached": 211127,
+      "uncached": 15406,
+      "total": 227479
+    },
+    "optimized": {
+      "input": 209868,
+      "output": 766,
+      "cached": 196488,
+      "uncached": 13380,
+      "total": 210634
+    },
+    "saved": 16845,
+    "savedPct": 7.41
+  }
+}

@@ -119,7 +119,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   if (permission === "missing_permit") return;
   const cwd = e.cwd;
   const sameProject = async (path: string) =>
-    isDeepStrictEqual(binding, await active(root, dirname(join(cwd, path))));
+    isDeepStrictEqual(binding, await active(root, dirname(join(cwd, path)), binding.directory));
   const read = permission === "allowed" ? await observeRead(e, binding.directory, sameProject) : undefined;
   if (read) {
     if (!isDeepStrictEqual(binding, await active(root, e.cwd))) return;

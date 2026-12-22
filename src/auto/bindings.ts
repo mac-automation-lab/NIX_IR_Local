@@ -265,12 +265,13 @@ export async function disable(root: string, cwd: string): Promise<boolean> {
   return true;
 }
 
-export async function lookup(root: string, cwd: string): Promise<Binding | undefined> {
+export async function lookup(root: string, cwd: string, readScope?: string): Promise<Binding | undefined> {
   const dir = await registry(root);
   if (!dir) return undefined;
   const home = await realpath(homedir());
   const start = await realpath(cwd);
   if (start === home || start === dirname(start)) return undefined;
+  if (readScope && start !== readScope && !start.startsWith(readScope + "/")) return undefined;
   if (!(await lstat(start)).isDirectory()) throw new IRFailure("INVALID_DIRECTORY", "auto");
   let directory = start;
   for (let current = start; current !== home && current !== dirname(current); current = dirname(current)) {
@@ -282,6 +283,10 @@ export async function lookup(root: string, cwd: string): Promise<Binding | undef
       directory = current;
       break;
     }
+    // A read from an unregistered non-Git workspace may name a descendant.
+    // Use the active project only as a fallback. Keep walking so exclusions,
+    // bindings and boundaries above or below it still take precedence.
+    if (current === readScope) directory = current;
   }
   if (!await read(join(dir, "all.json"), marker)) return undefined;
   return { directory, project: "auto-" + key(directory).slice(0, 32), automatic: true };

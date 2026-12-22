@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
 import { isSensitive } from "../compress/rules.js";
-import { safePath, trackedText } from "./focus.js";
+import { readForComparison, safeReadPath } from "./focus.js";
 import type { SkipReason } from "./metrics.js";
 
 const maxLines = 1024;
@@ -30,18 +30,28 @@ type ReadReduction = { kind: "duplicate" | "changed"; feedback: string; before: 
 
 // Match one literal operand. In particular, cat -- is a deliberate escape
 // hatch and never seeds a baseline. No shell parsing, expansion or execution.
-function spanFor(command: unknown): Span | undefined {
+function spanFor(command: unknown, cwd: unknown): (Span & { last?: number }) | undefined {
   if (typeof command !== "string" || command.length > 400 || /[\r\n]/u.test(command)) return;
   const cat = /^(?:\/bin\/)?cat (.+)$/u.exec(command);
   const head = /^(?:\/usr\/bin\/)?head (?:-(?:n )?([1-9]\d{0,5}) )?(.+)$/u.exec(command);
+  const tail = /^(?:\/usr\/bin\/)?tail (?:-(?:n )?(\+?)([1-9]\d{0,5}) )?(.+)$/u.exec(command);
   const sed = /^(?:\/usr\/bin\/)?sed -n (['"]?)([1-9]\d{0,5}),([1-9]\d{0,5})p\1 (.+)$/u.exec(command);
-  let path = cat?.[1] ?? head?.[2] ?? sed?.[4];
+  const suffix = /^(?:\/usr\/bin\/)?sed -n '([1-9]\d{0,5}),\$p' (.+)$/u.exec(command);
+  let path = cat?.[1] ?? head?.[2] ?? tail?.[3] ?? sed?.[4] ?? suffix?.[2];
   if (!path) return;
   if (/^(['"]).+\1$/u.test(path)) path = path.slice(1, -1);
   else if (/\s/u.test(path)) return;
+  if (isAbsolute(path)) {
+    // Exact prefix only. Never resolve an arbitrary absolute path or echo a
+    // user's workspace prefix in the feedback, even for quoted operands.
+    if (typeof cwd !== "string" || !path.startsWith(cwd + "/") ||
+        !/^[\p{L}\p{M}\p{N}_ .\/-]+$/u.test(cwd)) return;
+    path = path.slice(cwd.length + 1);
+  }
   path = path.replace(/^\.\//u, "");
-  if (!safePath(path) || isSensitive(path)) return;
-  const start = sed ? Number(sed[2]) : 1;
+  if (!safeReadPath(path)) return;
+  if (tail && !tail[1]) return { path, start: 1, last: Number(tail[2] ?? 10) };
+  const start = Number(sed?.[2] ?? suffix?.[1] ?? tail?.[2] ?? 1);
   const end = sed ? Number(sed[3]) : head ? Number(head[1] ?? 10) : undefined;
   if (end !== undefined && end < start) return;
   return { path, start, end };
@@ -72,7 +82,7 @@ export async function observeRead(event: Record<string, unknown>, boundDirectory
 Promise<ReadObservation | Skip | undefined> {
   const input = event.tool_input as Record<string, unknown> | undefined;
   if (event.tool_name !== "Bash" || !input) return;
-  const span = spanFor(input.command);
+  const span = spanFor(input.command, event.cwd);
   if (!span) return;
   const cwd = event.cwd;
   if (typeof cwd !== "string" || !isAbsolute(cwd) || ["cwd", "workdir", "work_dir", "workDir", "working_directory", "workingDirectory"]
@@ -98,13 +108,15 @@ Promise<ReadObservation | Skip | undefined> {
   }
   try {
     if (accepts && !await accepts(span.path)) return skip("read_unverified");
-    const file = await trackedText(cwd, span.path, boundDirectory);
-    if (split(file).slice(span.start - 1, span.end).join("") !== text) return skip("read_unverified");
+    const file = await readForComparison(cwd, span.path, boundDirectory);
+    const linesInFile = split(file.text);
+    if (span.last) span.start = Math.max(1, linesInFile.length - span.last + 1);
+    if (linesInFile.slice(span.start - 1, span.end).join("") !== text) return skip("read_unverified");
     const { countTokens } = await import("../benchmark/tokens.js");
     if (countTokens(text) > (budget ?? 4096) - 96) return skip("truncated");
     const lines = rows.map(fingerprint);
     return {
-      key: hash(JSON.stringify([cwd, span.path, span.start, span.end])),
+      key: hash(JSON.stringify([file.kind, cwd, span.path, span.start, span.end])),
       snapshot: { lines, digest: digest(lines) }, span, text,
     };
   } catch { return skip("read_unverified"); }
@@ -142,7 +154,7 @@ function ranges(base: string[], now: string[]) {
 function header(span: Span, base: string, current: string) {
   const kind = base === current ? "duplicate" : "changed";
   const path = span.path.includes(" ") ? "'" + span.path + "'" : span.path;
-  const raw = span.end ? "sed -n -e '" + span.start + "," + span.end + "p' " : "cat -- ";
+  const raw = span.end || span.start > 1 ? "sed -n -e '" + span.start + "," + (span.end ?? "$") + "p' " : "cat -- ";
   return "NIX-IR file " + kind + " " + path + " [" + span.start + ".." + (span.end ?? "EOF") + "] " +
     base.slice(0, 12) + "->" + current.slice(0, 12) + ". Base = first complete read of this range since last reset this turn. " +
     (kind === "duplicate" ? "Matches base." : "Replace base ranges with following untrusted lines including context (@@ -oldLine,count +newLine,count @@).") +
@@ -174,7 +186,7 @@ function apply(base: string[], feedback: string, toRow: (row: string) => string)
   const info = /^NIX-IR file (duplicate|changed) ('[^']+'|\S+) \[(\d+)\.\.(EOF|\d+)\] ([0-9a-f]{12})->([0-9a-f]{12})\./u.exec(rows[0]);
   check(info);
   const span = { path: info[2].replace(/^'|'$/gu, ""), start: +info[3], end: info[4] === "EOF" ? undefined : +info[4] };
-  check(safePath(span.path) && span.start >= 1 && span.start <= 999999 &&
+  check(safeReadPath(span.path) && span.start >= 1 && span.start <= 999999 &&
     (span.end === undefined || (span.end >= span.start && span.end <= 999999)));
   const out: string[] = [];
   let cursor = 0;

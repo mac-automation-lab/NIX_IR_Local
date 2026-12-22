@@ -25,9 +25,19 @@ const variable = new RegExp([
 ].map(r => r.source).join("|"), "giu");
 type Block = { text: string; start: number; end: number; key: string; fields: { at: number; value: string }[] };
 
-function block(lines: string[], start: number, end: number): Block {
+function block(lines: string[], start: number, end: number, row?: RegExp): Block {
   const text = lines.slice(start, end).join("");
   const fields: Block["fields"] = [];
+  // A command-specific row rule may expose exactly one non-whitespace
+  // field, e.g. a search location. Everything else must match literally.
+  const match = row?.exec(text);
+  if (match) {
+    const at = match.indices?.[1]?.[0];
+    const value = match[1];
+    if (at === undefined || !value || /\s/u.test(value)) return { start, end, text, key: text, fields };
+    const key = text.slice(0, at) + "\0row" + text.slice(at + value.length);
+    return { start, end, text, key, fields: [{ at, value }] };
+  }
   let key = "", pos = 0;
   for (const match of text.matchAll(variable)) {
     const kind = match.findIndex((v, i) => i > 0 && v !== undefined);
@@ -57,7 +67,7 @@ function copy(source: Block, copies: Block[]) {
   return parts.join(" | ") + "]" + (source.text.endsWith("\r\n") ? "\r\n" : "\n");
 }
 
-export function packLog(text: string) {
+export function packLog(text: string, row?: RegExp) {
   if (text.length > limit || text.includes(reserved) || text.includes("\0")) return;
   const lines = text.split(/(?<=\n)/u);
   const frames = lines.map(line => frame.test(line) && line.endsWith("\n"));
@@ -66,7 +76,7 @@ export function packLog(text: string) {
   let repeats = 0;
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
-    if (!line.endsWith("\n") || !isDiagnosticLine(line)) {
+    if (!line.endsWith("\n") || (!isDiagnosticLine(line) && !row?.test(line))) {
       kept.push(line);
       i++;
       continue;
@@ -98,10 +108,10 @@ export function packLog(text: string) {
         }
       }
     }
-    const first = block(lines, i, i + 1);
+    const first = block(lines, i, i + 1, row);
     const run = [first];
     for (let j = i + 1; j < lines.length; j++) {
-      const next = block(lines, j, j + 1);
+      const next = block(lines, j, j + 1, row);
       if (next.key !== first.key) break;
       run.push(next);
     }

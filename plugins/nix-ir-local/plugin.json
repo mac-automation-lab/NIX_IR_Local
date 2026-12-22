@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "nix-ir-local",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "description": "로컬 Codex에서 반복 로그와 파일 재조회를 줄이고 프로젝트별 메모, 사용량, UI·API 명세를 관리합니다.",
   "author": {
     "name": "NIX-IR contributors"
@@ -12,7 +12,7 @@
       "interface": {
         "displayName": "NIX-IR Local",
         "shortDescription": "코드 구간 자동 탐색과 실제 모델 사용량",
-        "longDescription": "지정한 소스의 관련 함수와 의존성을 로컬에서 찾아 같은 Codex 대화에 첨부합니다. 반복 로그와 중복 조회를 줄입니다. 프로젝트별 자동·수동 통계와 전체 절감량을 확인하고, 지원하는 명세 변경을 PC에서 처리합니다.",
+        "longDescription": "지정한 소스의 관련 함수와 의존성을 로컬에서 찾아 같은 Codex 대화에 첨부합니다. Git이 없는 프로젝트에서도 반복 파일 조회를 줄이고, 진단 출력과 파일 목록의 반복을 축약합니다. 프로젝트별 자동·수동 통계와 전체 절감량을 확인하고, 지원하는 명세 변경을 PC에서 처리합니다.",
         "developerName": "NIX-IR contributors",
         "category": "Productivity",
         "capabilities": [

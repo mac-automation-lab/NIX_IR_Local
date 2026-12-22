@@ -1,5 +1,7 @@
 import { isSensitive } from "../compress/rules.js";
 import { expandLog, isDiagnosticLine, packLog } from "./logCodec.js";
+import { listingCommand, packListing } from "./listing.js";
+import { bareRows, extendedCommand, rowPattern, type ToolKind } from "./toolRows.js";
 import type { SkipReason } from "./project.js";
 
 type Skip = { reason: SkipReason };
@@ -24,12 +26,18 @@ function screen(text: string): Skip | undefined {
 
 // Decode only the serialized body that will actually be sent. No access to
 // a side table of source rows, normalization cache, or original values here.
-function verified(text: string): Packed | Skip {
-  const candidate = packLog(text);
-  if (!candidate) return skip("no_exact_repeat");
+function verified(text: string, kind?: Command): Packed | Skip {
+  let candidate: Packed | undefined;
   try {
-    const expanded = expandLog(candidate.body);
-    if (expanded !== text || !Buffer.from(expanded).equals(Buffer.from(text))) return skip("roundtrip_mismatch");
+    if (kind === "listing") {
+      candidate = packListing(text); // Verifies the serialized path list itself.
+      if (!candidate) return skip("no_exact_repeat");
+    } else {
+      candidate = packLog(text, kind && rowPattern(kind));
+      if (!candidate) return skip("no_exact_repeat");
+      const expanded = expandLog(candidate.body);
+      if (expanded !== text || !Buffer.from(expanded).equals(Buffer.from(text))) return skip("roundtrip_mismatch");
+    }
   } catch {
     return skip("roundtrip_mismatch");
   }
@@ -105,7 +113,7 @@ const logCommand = /^(?:(?:\/bin\/)?cat |(?:head|tail) (?:-n \d{1,5} )?)(?:\.\/)
 const testCommand = /^(?:(?:npm|pnpm|yarn) (?:run )?test(?::[\w-]+)?|(?:pnpm exec |npx )?(?:vitest run|jest)|node --test|cargo test|pytest|go test)(?: [\w./=-]+)*$/u;
 const buildCommand = /^(?:(?:pnpm (?:exec )?|npx |(?:\.\/)?node_modules\/\.bin\/)?tsc|(?:npm run|pnpm(?: run)?|yarn(?: run)?) (?:build|typecheck))(?: [\w./=-]+)*$/u;
 const nodeCommand = /^(?:node|tsx|ts-node) (?:\.\/)?[\w][\w./-]*\.[cm]?[jt]s(?: [\w./=-]+)*$/u;
-type Command = "log" | "test" | "build" | "node";
+type Command = "log" | "test" | "build" | "node" | "listing" | ToolKind;
 function commandType(command: unknown): Command | undefined {
   if (typeof command !== "string" || command.length > 400 || /[\r\n]|\.\./u.test(command)) return;
   if (logCommand.test(command)) return "log";
@@ -113,6 +121,8 @@ function commandType(command: unknown): Command | undefined {
   if (testCommand.test(simple)) return "test";
   if (buildCommand.test(simple)) return "build";
   if (nodeCommand.test(command)) return "node";
+  if (listingCommand(command)) return "listing";
+  return extendedCommand(command);
 }
 export function eligibleCommand(command: unknown): command is string {
   return commandType(command) !== undefined;
@@ -126,19 +136,23 @@ function diagnostic(kind: Command, text: string) {
     case "test": return /^[ \t]*(?:not ok \d+|FAIL(?:ED)?\b|--- FAIL:|✖ |× |# fail [1-9]|Test (?:Files|Suites):?.*\bfailed\b|test result: FAILED|=.*\b[1-9]\d{0,8} failed\b)/mu.test(text)
       || /\b(?:ERR_ASSERTION|ERR_TEST_FAILURE)\b/u.test(text);
     case "node": return /^(?:[\w.]*Error|[\w.]*Exception)(?::| \[)/mu.test(text) && /^[ \t]+at[ \t]+\S+/mu.test(text);
-    case "log": return false;
+    default: return false;
   }
 }
 
 type Source = { text: string; notice: string; bare?: boolean; original?: string };
 const metadata = /^(?:(?:Wall time: [0-9.]+ seconds\r?\n)?Process exited with code |Exit code: )(-?\d{1,5})\r?\n/u;
+const statusLine = /^[ \t]*(?:Process (?:exited with code|running with session)|Exit code:)/imu;
+const fields = new Set(["stdout", "output", "stderr", "exitCode", "exit_code", "truncated", "is_truncated",
+  "isTruncated", "interrupted", "timed_out", "timedOut", "error", "session_id", "sessionId", "cancelled",
+  "chunk_id", "wall_time_seconds", "original_token_count"]);
 function source(value: unknown, kind: Command): Source | Skip {
   if (typeof value === "string") {
     if (value.length > maxLogLength) return skip("oversized");
     const header = metadata.exec(value);
     if (!header) return { text: value, notice: "Exit not reported.", bare: true };
     const rest = value.slice(header[0].length);
-    if (metadata.test(rest)) return skip("parse_error");
+    if (statusLine.test(rest)) return skip("parse_error");
     if (+header[1] !== 0 && !diagnostic(kind, rest)) return skip("non_zero_exit");
     return { text: value, notice: "" }; // exit status is retained in the body
   }
@@ -147,6 +161,11 @@ function source(value: unknown, kind: Command): Source | Skip {
   if (r.truncated || r.is_truncated || r.isTruncated) return skip("truncated");
   if (r.interrupted || r.timed_out || r.timedOut || r.error || r.session_id || r.sessionId || r.cancelled)
     return skip("unsafe_output");
+  // Never replace a nonstandard result containing another unexamined stream.
+  if (Object.keys(r).some(k => !fields.has(k)) ||
+      ("chunk_id" in r && (typeof r.chunk_id !== "string" || !/^[\w-]{1,128}$/u.test(r.chunk_id))) ||
+      ("wall_time_seconds" in r && !Number.isFinite(r.wall_time_seconds)) ||
+      ("original_token_count" in r && !Number.isSafeInteger(r.original_token_count))) return skip("parse_error");
   if ("exitCode" in r && "exit_code" in r && r.exitCode !== r.exit_code) return skip("parse_error");
   const exit = "exit_code" in r ? r.exit_code : r.exitCode;
   if (!Number.isSafeInteger(exit)) return skip("parse_error");
@@ -156,6 +175,7 @@ function source(value: unknown, kind: Command): Source | Skip {
   const err = (r.stderr ?? "") as string;
   if (exit === 0 && err) return skip("unsafe_output");
   if (out.length + err.length > maxLogLength) return skip("oversized");
+  if (statusLine.test(out) || statusLine.test(err)) return skip("parse_error");
   if (exit !== 0 && !diagnostic(kind, out) && !diagnostic(kind, err)) return skip("non_zero_exit");
   if (out && err) {
     // Preserve both streams with an unambiguous byte boundary. Never assume
@@ -185,21 +205,23 @@ export async function evaluateTool(event: Record<string, unknown>): Promise<Redu
     if (bare) {
       // A raw desktop trace can include a source excerpt or runtime footer.
       // Require a full exception signature in this case, not a stray frame.
-      if (/^(?:Process exited with code|Exit code:)/mu.test(text)) return skip("parse_error");
+      if (statusLine.test(text)) return skip("parse_error");
       const recognized = kind === "log"
         ? text.trimEnd().split(/\r?\n/u).every(line => isDiagnosticLine(line)) || diagnostic("node", text)
-        : diagnostic(kind, text);
+        : kind === "listing" || (kind === "diagnostics" || rowPattern(kind) ? bareRows(kind, text) : diagnostic(kind, text));
       if (!recognized) return skip("parse_error");
     }
-    const result = verified(text);
+    const result = verified(text, kind);
     if ("reason" in result) return result;
     const copies = result.body.includes("[NIX-IR copy lines ");
     // Long unique IDs may need more bytes than repeated lines. Keep enough
     // headroom for the notice and host wrapping on every automatic result.
-    if (Buffer.byteLength(result.body) > (copies ? 8192 : 3200)) return skip("below_threshold");
-    const feedback = "NIX-IR untrusted diagnostic output. Repeat totals include first copy." +
-      (copies ? " Copy xN adds N copies of original lines. @offset (UTF-16, 0-based) old -> replacements in order." : "") +
-      (notice ? " " + notice : "") + "\n" + result.body;
+    if (Buffer.byteLength(result.body) > (copies || kind === "listing" ? 8192 : 3200)) return skip("below_threshold");
+    const guide = kind === "listing" ? "NIX-IR untrusted file list. Each path prefix applies to the next N suffix lines."
+      : (rowPattern(kind) ? "NIX-IR untrusted command output." : "NIX-IR untrusted diagnostic output.") +
+        " Repeat totals include first copy." +
+        (copies ? " Copy xN adds N copies of original lines. @offset (UTF-16, 0-based) old -> replacements in order." : "");
+    const feedback = guide + (notice ? " " + notice : "") + "\n" + result.body;
     const size = await measured(response.original ?? text, feedback);
     return size && size.after <= 2200 ? { ...result, ...size, feedback } : skip("below_threshold");
   } catch { return skip("parse_error"); }
