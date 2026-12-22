@@ -2,21 +2,44 @@
 
 ## AI로 자동 설치
 
-Mac에서 이 저장소 폴더를 로컬 Codex로 연 뒤 아래 문단을 붙여넣으세요. 설치 전에 실행할 코드를 검토하고 신뢰하는 사본에서만 진행하세요.
+Mac에서 **로컬 Codex의 아무 프로젝트나 열고 아래 블록 전체를 한 번 붙여넣으세요.** 저장소를 미리 받거나 터미널을 열 필요가 없습니다. 공개 저장소를 HTTPS로 받으므로 GitHub 로그인이나 SSH 키도 필요하지 않습니다.
+
+Codex가 클론부터 설치와 검증까지 진행합니다. 처음 설치하면 모든 로컬 프로젝트에 적용되며, 코딩 요청에 지정한 소스 일부가 Codex 모델로 전달될 수 있습니다.
+
+**직접 확인할 권한**은 Codex 훅 3개와 macOS 손쉬운 사용입니다. 훅은 샌드박스 밖에서 실행되고 Composer는 키보드 입력 확인과 앱 제어 권한을 사용합니다. 검토 요청이 뜨면 직접 결정하고 같은 대화에 결과를 알려 주세요. [필수 도구와 권한 안내](#자동-설치-절차)
 
 ```text
-이 저장소의 NIX-IR Local과 Composer를 현재 Mac의 로컬 Codex에 설치하고 검증해 줘.
-먼저 README와 scripts/install-local.mjs를 확인하고 저장소 루트에서 node scripts/install-local.mjs --check를 실행해 줘.
-환경이 맞으면 node scripts/install-local.mjs를 실행해 기존 플러그인과 Codex 설정을 백업하고, 잠금 파일 기준으로 의존성을 설치한 뒤 타입 검사·테스트·빌드·등록까지 진행해 줘.
-최초 설치는 모든 로컬 프로젝트에서 작성란 압축과 도구 최적화를 켜 줘. 재설치할 때는 기존 설정·제외 폴더·메모·학습 데이터를 보존해 줘.
-waiting이면 표시된 훅 검토 또는 손쉬운 사용 권한 경로를 한 줄로 안내하고 내 결정을 기다려 줘. 대신 승인하지 말고 내가 마치면 출력된 --resume 명령으로 이어서 진행해 줘.
-검증이 끝나면 plugin:verify, Composer, 훅 3개, NIX-IR 통계의 직접 검사 결과와 백업 위치를 보고해 줘.
-현재 대화의 실제 제출 확인은 내가 NIX-IR 통계만 보내도록 안내해 줘. 별도 모델 호출이나 대화 재전송은 하지 마.
-실패하면 실패 단계와 원인, 자동 복구 결과를 알려 줘. 복구 충돌이 있는 파일은 덮어쓰지 마.
+현재 Mac의 로컬 Codex에 NIX-IR Local과 Composer를 설치하고 검증해 줘.
+지금 열어 둔 프로젝트의 파일은 변경하지 마.
+
+1. macOS 13 이상, Git, Node.js 20.11 이상, pnpm 10, Swift 컴파일러와
+   codex plugin add 지원 여부를 확인해 줘. 부족한 도구는 설치 방법을 안내하고 기다려 줘.
+   설치부터 재개와 검증까지 같은 Node.js, pnpm, Codex 실행 경로를 사용해 줘.
+
+2. 대상 폴더가 없으면 아래 명령으로 클론해 줘.
+git clone --single-branch --branch main --no-tags https://github.com/mac-automation-lab/NIX_IR_Local.git "$HOME/.local/share/nix-ir/source"
+
+   이미 있으면 위 URL이 origin이고 변경 사항이 없는 main 브랜치의 저장소 루트인지 먼저 확인해 줘.
+   맞을 때만 그 안에서 git pull --ff-only origin main을 실행해 줘.
+   경로 충돌, 로컬 변경, 갱신 실패 또는 갱신 후 HEAD와 FETCH_HEAD가 다르면 그대로 두고 중단해 줘.
+
+3. 이후 모든 명령은 "$HOME/.local/share/nix-ir/source"에서 실행해 줘.
+   README와 설치 스크립트를 검토한 뒤 node scripts/install-local.mjs --check를 실행해 줘.
+   ready가 나오면 node scripts/install-local.mjs로 백업부터 테스트·빌드·설치·검증까지 진행해 줘.
+   기존 설정, 제외 폴더, 메모와 학습 데이터는 유지해 줘.
+
+4. waiting(종료 코드 2)이면 훅이나 손쉬운 사용 권한의 검토 경로를 알려 주고 내 결정을 기다려 줘.
+   대신 승인하지 마. 내가 승인할 때마다 설치기가 출력한 재개 명령을 같은 폴더에서 실행해 줘.
+   node scripts/install-local.mjs --resume <ID>에서 실제 백업 ID를 사용해 줘. 새 설치를 시작하지 마.
+   대기 중 취소하면 node scripts/install-local.mjs --rollback <ID>로 복구해 줘.
+
+5. verified일 때만 설치 완료로 보고해 줘. 설치 경로와 커밋, 백업 위치, plugin:verify,
+   훅 3개, Composer 상태, NIX-IR 통계 직접 검사 결과를 요약해 줘.
+   현재 대화 확인은 내가 직접 하도록 안내해 줘. 테스트 메시지나 별도 모델 요청은 보내지 마.
+   실패하면 단계와 원인, 자동 복구 결과를 알려 주고 충돌한 파일은 덮어쓰지 마.
 ```
 
-처음 설치하는 경우 아래 [자동 설치 절차](#자동-설치-절차)에서 권한과 복구 방법을 먼저 확인할 수 있습니다. [수동 설치](#설치) · [공개용 사본 만들기](docs/PUBLIC-RELEASE.md)
-
+[설치 단계와 복구](#자동-설치-절차) · [수동 설치](#처음-설치하는-pc) · [공개용 사본 만들기](docs/PUBLIC-RELEASE.md)
 
 **로컬 Codex에서 사용자가 지정한 함수와 관련 코드를 첫 모델 요청에 함께 전달해 탐색에 드는 왕복을 줄입니다.** 기존 대화, 모델, 파일 편집 권한과 승인 절차를 유지합니다. 현재 Mac에서 한 번 켜면 기존 프로젝트와 새 프로젝트 모두에 적용됩니다. 사용자가 제외한 폴더는 계속 제외됩니다. 일반 ChatGPT 웹·모바일 채팅과 클라우드 실행은 지원하지 않습니다.
 
@@ -472,14 +495,16 @@ node scripts/install-local.mjs --rollback "<ID>"
 node scripts/install-local.mjs --verify
 ```
 
-위 명령은 각각 재개, 복구, 설치본 재검사용입니다. `<ID>` 부분은 출력된 값으로 바꿉니다. `--verify`는 저장소에 동일한 빌드가 있어야 합니다. [설치기](scripts/install-local.mjs) · [백업과 복구](scripts/install-backup.mjs) · [통계 확인](scripts/install-stats.mjs)
+위 명령은 각각 재개, 복구, 설치본 재검사용입니다. AI로 설치했다면 같은 대화에서 이어서 진행하거나 `~/.local/share/nix-ir/source`에서 실행하세요. 승인 대기 중에는 해당 폴더를 변경하지 마세요. `<ID>` 부분은 출력된 값으로 바꿉니다.
+
+`--verify`는 저장소의 빌드와 설치본을 비교합니다. 훅과 Composer에 Node.js 경로가 기록되므로 여러 버전을 쓰는 Mac에서는 설치할 때와 같은 Node.js와 Codex 경로를 사용하세요. [설치기](scripts/install-local.mjs) · [백업과 복구](scripts/install-backup.mjs) · [통계 확인](scripts/install-stats.mjs)
 
 ### 처음 설치하는 PC
 
-수동으로 설치할 때는 `<REPOSITORY_URL>`을 전달받은 저장소 주소로 바꾸세요. 이미 내려받은 경우 저장소 루트에서 의존성 설치부터 진행하세요.
+플러그인만 수동으로 설치할 때 사용합니다. [AI로 자동 설치](#ai로-자동-설치)를 마쳤다면 이 단계를 건너뛰세요. 이미 클론했다면 저장소 루트에서 의존성 설치부터 진행하세요.
 
 ```sh
-git clone "<REPOSITORY_URL>" nix-ir
+git clone --single-branch --branch main --no-tags https://github.com/mac-automation-lab/NIX_IR_Local.git nix-ir
 cd nix-ir
 pnpm install --frozen-lockfile
 pnpm build
