@@ -3,8 +3,8 @@ import { constants } from "node:fs";
 import { open, lstat } from "node:fs/promises";
 import { isAbsolute, basename, join, normalize } from "node:path";
 import { composerScope, getMenuName, menuBindings } from "../auto/bindings.js";
-import { readComparison, readDevelopment, readRelease } from "../optimize/comparison.js";
-import { dashboardDetails, menuActivity, projectId } from "../optimize/project.js";
+import { readComparison, readDevelopment, readDevelopment312, readRelease } from "../optimize/comparison.js";
+import { dashboardDetails, usageDirectory, menuActivity, projectId } from "../optimize/project.js";
 
 // Read only project headers in the user-owned Codex configuration. Do not
 // visit any workspace, parse settings values, or persist the discovered names.
@@ -47,10 +47,13 @@ const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export async function menuReport(root: string, codexHome: string) {
   const data = await dashboardDetails(root);
+  const old = await usageDirectory(root) !== join(root, ".v2")
+    ? await dashboardDetails(root, true).catch(() => undefined) : undefined;
+  const allRows = [...data.rows, ...old?.rows ?? []];
   const names = new Map<string, string | undefined>();
   const current = new Map<string, string>();
-  const ids = new Set(data.rows.map(r => r.id));
-  for (const row of data.rows) {
+  const ids = new Set(allRows.map(r => r.id));
+  for (const row of allRows) {
     const label = await getMenuName(root, row.id).catch(() => undefined);
     if (label) row.label = label;
   }
@@ -78,6 +81,10 @@ export async function menuReport(root: string, codexHome: string) {
     inputKey: current.get(row.id), submissions: activity?.get(row.id)?.submissions,
     metrics: { ...row.metrics, activity: row.metrics.folds ? undefined : activity?.get(row.id)?.activity },
   }));
-  return { ...data, rows, comparison: await readComparison(root), development: await readDevelopment(root),
+  const history311 = old && (old.projects || old.skipped) ? {
+    projects: old.projects, skipped: old.skipped, folds: old.folds, saved: old.saved, matched: old.matched,
+    rows: old.rows.map(row => ({ id: row.id, label: row.label ?? names.get(row.id), metrics: row.metrics })),
+  } : undefined;
+  return { ...data, rows, history311, development312: await readDevelopment312(root), comparison: await readComparison(root), development: await readDevelopment(root),
     release: await readRelease(root) };
 }

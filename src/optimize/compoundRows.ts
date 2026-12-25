@@ -24,6 +24,7 @@ function patterns({ kinds }: Compound) {
   if (kinds.has("diff") || kinds.has("commit")) rules.push(stat, numstat);
   if (kinds.has("diff")) rules.push(rowPattern("diff")!);
   if (kinds.has("paths")) rules.push(path);
+  if (kinds.has("search")) rules.push(rowPattern("search")!);
   return rules;
 }
 

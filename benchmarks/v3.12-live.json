@@ -1,0 +1,312 @@
+{
+  "version": "3.12.0",
+  "scenario": "development",
+  "mode": "live",
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "host": "codex-cli 0.180.0-alpha.5.1",
+  "estimatedOnly": true,
+  "weightsPerMillion": {
+    "uncached": 200,
+    "cached": 10,
+    "output": 1000
+  },
+  "pairs": [
+    {
+      "order": [
+        "off",
+        "on"
+      ],
+      "off": {
+        "usage": {
+          "input": 51294,
+          "cached": 48768,
+          "uncached": 2526,
+          "output": 350,
+          "total": 51644
+        },
+        "snapshots": [
+          {
+            "input": 9692,
+            "cached": 8192,
+            "uncached": 1500,
+            "output": 93,
+            "total": 9785
+          },
+          {
+            "input": 19743,
+            "cached": 17881,
+            "uncached": 1862,
+            "output": 131,
+            "total": 19874
+          },
+          {
+            "input": 30110,
+            "cached": 27929,
+            "uncached": 2181,
+            "output": 218,
+            "total": 30328
+          },
+          {
+            "input": 40588,
+            "cached": 38293,
+            "uncached": 2295,
+            "output": 255,
+            "total": 40843
+          },
+          {
+            "input": 51294,
+            "cached": 48768,
+            "uncached": 2526,
+            "output": 350,
+            "total": 51644
+          }
+        ],
+        "responses": 5,
+        "tools": 4,
+        "commands": 3,
+        "edits": 1,
+        "failures": 0,
+        "tests": 6,
+        "sourceTokens": 0,
+        "folds": 0,
+        "verified": true
+      },
+      "on": {
+        "usage": {
+          "input": 42926,
+          "cached": 39360,
+          "uncached": 3566,
+          "output": 380,
+          "total": 43306
+        },
+        "snapshots": [
+          {
+            "input": 9999,
+            "cached": 8192,
+            "uncached": 1807,
+            "output": 120,
+            "total": 10119
+          },
+          {
+            "input": 20142,
+            "cached": 17976,
+            "uncached": 2166,
+            "output": 190,
+            "total": 20332
+          },
+          {
+            "input": 31389,
+            "cached": 28116,
+            "uncached": 3273,
+            "output": 288,
+            "total": 31677
+          },
+          {
+            "input": 42926,
+            "cached": 39360,
+            "uncached": 3566,
+            "output": 380,
+            "total": 43306
+          }
+        ],
+        "responses": 4,
+        "tools": 5,
+        "commands": 3,
+        "edits": 2,
+        "failures": 1,
+        "tests": 6,
+        "sourceTokens": 208,
+        "folds": 0,
+        "verified": true
+      },
+      "samePatch": true
+    },
+    {
+      "order": [
+        "on",
+        "off"
+      ],
+      "on": {
+        "usage": {
+          "input": 53225,
+          "cached": 50221,
+          "uncached": 3004,
+          "output": 330,
+          "total": 53555
+        },
+        "snapshots": [
+          {
+            "input": 9852,
+            "cached": 8192,
+            "uncached": 1660,
+            "output": 85,
+            "total": 9937
+          },
+          {
+            "input": 20430,
+            "cached": 17972,
+            "uncached": 2458,
+            "output": 176,
+            "total": 20606
+          },
+          {
+            "input": 31123,
+            "cached": 28547,
+            "uncached": 2576,
+            "output": 214,
+            "total": 31337
+          },
+          {
+            "input": 42126,
+            "cached": 39237,
+            "uncached": 2889,
+            "output": 241,
+            "total": 42367
+          },
+          {
+            "input": 53225,
+            "cached": 50221,
+            "uncached": 3004,
+            "output": 330,
+            "total": 53555
+          }
+        ],
+        "responses": 5,
+        "tools": 3,
+        "commands": 2,
+        "edits": 1,
+        "failures": 0,
+        "tests": 8,
+        "sourceTokens": 65,
+        "folds": 0,
+        "verified": true
+      },
+      "off": {
+        "usage": {
+          "input": 34671,
+          "cached": 30173,
+          "uncached": 4498,
+          "output": 277,
+          "total": 34948
+        },
+        "snapshots": [
+          {
+            "input": 9688,
+            "cached": 8192,
+            "uncached": 1496,
+            "output": 98,
+            "total": 9786
+          },
+          {
+            "input": 21987,
+            "cached": 17877,
+            "uncached": 4110,
+            "output": 205,
+            "total": 22192
+          },
+          {
+            "input": 34671,
+            "cached": 30173,
+            "uncached": 4498,
+            "output": 277,
+            "total": 34948
+          }
+        ],
+        "responses": 3,
+        "tools": 3,
+        "commands": 2,
+        "edits": 1,
+        "failures": 0,
+        "tests": 8,
+        "sourceTokens": 0,
+        "folds": 0,
+        "verified": true
+      },
+      "samePatch": true
+    }
+  ],
+  "aggregate": {
+    "valid": true,
+    "wire": true,
+    "runs": 4,
+    "sourceMisses": 0,
+    "off": {
+      "input": 85965,
+      "cached": 78941,
+      "uncached": 7024,
+      "output": 627,
+      "total": 86592,
+      "responses": 8,
+      "tools": 7,
+      "commands": 5,
+      "edits": 2,
+      "failures": 0,
+      "tests": 14,
+      "sourceTokens": 0,
+      "folds": 0,
+      "firstUncached": 2996,
+      "laterUncached": 4028
+    },
+    "on": {
+      "input": 96151,
+      "cached": 89581,
+      "uncached": 6570,
+      "output": 710,
+      "total": 96861,
+      "responses": 9,
+      "tools": 8,
+      "commands": 5,
+      "edits": 3,
+      "failures": 1,
+      "tests": 14,
+      "sourceTokens": 273,
+      "folds": 0,
+      "firstUncached": 3467,
+      "laterUncached": 3103
+    },
+    "comparisons": [
+      {
+        "standard": {
+          "off": 1.34288,
+          "on": 1.4868
+        },
+        "reductionPct": {
+          "total": 16.15,
+          "uncached": -41.17,
+          "responses": 20,
+          "tools": -25,
+          "credits": -10.72
+        },
+        "allThree20Pct": false
+      },
+      {
+        "standard": {
+          "off": 1.47833,
+          "on": 1.43301
+        },
+        "reductionPct": {
+          "total": -53.24,
+          "uncached": 33.21,
+          "responses": -66.67,
+          "tools": 0,
+          "credits": 3.07
+        },
+        "allThree20Pct": false
+      }
+    ],
+    "passed": 0,
+    "standard": {
+      "off": 2.82121,
+      "on": 2.91981
+    },
+    "reductionPct": {
+      "total": -11.86,
+      "uncached": 6.46,
+      "responses": -12.5,
+      "tools": -14.29,
+      "credits": -3.49
+    },
+    "allThree20Pct": false
+  }
+}

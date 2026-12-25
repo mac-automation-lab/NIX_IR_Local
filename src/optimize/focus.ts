@@ -108,11 +108,24 @@ async function project(cwd: string) {
   return await findProject(cwd) ?? reject();
 }
 
-function plain(data: Buffer) {
+// Only for locating one named function in typed code. An identifier
+// reference elsewhere in the file is not a credential value. Keep the full
+// secret scan for literals, assignments, unrecognized metadata and output.
+export function safeEditIndex(source: string) {
+  const scanned = source
+    .replace(/\btypeof\s+[a-zA-Z_$][\w$]*\.session_id\s*===\s*["']string["']/gu, "typeCheck")
+    .replace(/\b([a-zA-Z_$][\w$]*)\.session_id\b(?=\s*(?:[,\])]|as\s+string\b))/gu, "$1.field")
+    .replace(/\bsession_id:\s*(?:sessionId|session)(?=\s*[,}])/gu, "field: value")
+    .replace(/\bsessionId(?=:\s*string\s*[,)]|\s*\))/gu, "field")
+    .replace(/^(\s*\/\/[^\n"'`:=]*)\bsession id(?=, )/gmu, "$1field");
+  return !isSensitive(scanned);
+}
+
+function plain(data: Buffer, editIndex = false) {
   if (data.length > maxFile) reject();
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]|\r(?!\n)/u.test(text)
-      || isSensitive(text)) reject();
+      || (isSensitive(text) && (!editIndex || !safeEditIndex(text)))) reject();
   return text;
 }
 
@@ -166,7 +179,7 @@ function excerpt(q: Query, content: string, context: number, budget: number) {
   };
 }
 
-async function read(root: string, q: Query, context: number) {
+async function read(root: string, q: Query, context: number, editIndex = false) {
   let path = root;
   for (const part of q.path.split("/")) {
     path = join(path, part);
@@ -175,10 +188,10 @@ async function read(root: string, q: Query, context: number) {
   const entry = git(root, "ls-files", "--stage", "-z", "--", q.path).toString();
   const tracked = /^100(?:644|755) ([0-9a-f]{40}|[0-9a-f]{64}) 0\t([^\0]+)\0$/u.exec(entry);
   if (!tracked || tracked[2] !== q.path) reject();
-  return checkedText(path, q.diff ? { root, oid: tracked[1], context } : undefined);
+  return checkedText(path, q.diff ? { root, oid: tracked[1], context } : undefined, editIndex);
 }
 
-async function checkedText(path: string, diff?: { root: string; oid: string; context: number }) {
+async function checkedText(path: string, diff?: { root: string; oid: string; context: number }, editIndex = false) {
   const info = await lstat(path);
   if (!info.isFile() || info.nlink !== 1 || info.size > maxFile || await realpath(path) !== path) reject();
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -189,7 +202,7 @@ async function checkedText(path: string, diff?: { root: string; oid: string; con
     const bytes = Buffer.alloc(info.size);
     // Positional read leaves the offset at zero for /dev/fd/3.
     if ((await file.read(bytes, 0, info.size, 0)).bytesRead !== info.size) reject();
-    const current = plain(bytes);
+    const current = plain(bytes, editIndex && !diff);
     const content = diff ? changes(diff.root, diff.oid, file.fd, diff.context) : current;
     const after = await file.stat();
     const end = await lstat(path);
@@ -260,7 +273,7 @@ export async function readForComparison(cwd: string, path: string, boundDirector
 }
 
 /** Verify a literal shell path relative to its working directory, not the repository root. */
-export async function trackedText(cwd: string, path: string, boundDirectory?: string) {
+export async function trackedText(cwd: string, path: string, boundDirectory?: string, editIndex = false) {
   if (!safePath(path)) reject();
   const directory = await realpath(cwd);
   const root = await project(directory);
@@ -268,7 +281,7 @@ export async function trackedText(cwd: string, path: string, boundDirectory?: st
   if (boundDirectory && !target.startsWith(await realpath(boundDirectory) + "/")) reject();
   const repositoryPath = relative(root, target);
   if (!safePath(repositoryPath)) reject();
-  return read(root, { path: repositoryPath }, 0);
+  return read(root, { path: repositoryPath }, 0, editIndex && /\.[cm]?tsx?$/iu.test(path));
 }
 
 // Diff a checked file using the same cwd-relative convention as trackedText.

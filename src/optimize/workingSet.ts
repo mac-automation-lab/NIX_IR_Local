@@ -78,6 +78,15 @@ export function targets(prompt: string): SelectionRequest | undefined {
   return { mode: "inspect", files };
 }
 
+// Restrict automatic edit windows to a single function/method named by
+// the user. A generic mention, multi-file task or test path is insufficient.
+function editTarget(text: string, symbols: string[]) {
+  if (!/수정|고쳐|고치|변경|추가|개선|구현|바꿔|\b(?:fix|edit|update|change|modify|implement|adjust|replace)\b/iu.test(text)) return;
+  const names = [...text.matchAll(/(?:\b(?:function|method)\s+\x60?([a-zA-Z_$][\w$]+)\b|\b([a-zA-Z_$][\w$]+)\x60?\s*(?:메서드|함수))/gu)];
+  const target = names[0]?.[1] ?? names[0]?.[2];
+  if (names.length === 1 && target && symbols.includes(target)) return target;
+}
+
 async function diagnostics(path: string, source: string) {
   if (!/\.[cm]?[jt]sx?$/iu.test(path)) return { syntax: "unsupported" };
   const { default: ts } = await import("typescript");
@@ -92,13 +101,15 @@ async function diagnostics(path: string, source: string) {
 // relative path inside the active workspace. Resolve boundaries twice.
 async function collect(root: string, cwd: string, binding: Binding, request: SelectionRequest, prompt?: string) {
   const checked = new Map<string,string>();
+  const edit = prompt && request.mode === "inspect" && request.files.length === 1 && !request.files[0].lines?.length
+    ? editTarget(prompt, request.files[0].symbols) : undefined;
   const read = async (path: string) => {
     const folder = dirname(join(cwd, path));
     if (!safeReadPath(path) || !await inScope(root, binding, folder)) reject();
     const name = basename(path);
     // Start the Git verification at the operand directory. This remains
     // tracked-only, even for a non-Git parent with a nested checkout.
-    return trackedText(folder, name, binding.directory);
+    return trackedText(folder, name, binding.directory, !!edit);
   };
   const files = [];
   for (const { path, symbols, lines } of request.files) {
@@ -119,7 +130,7 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
         if (!match?.text || isSensitive(match.text)) reject();
         files.push({ path, ...match, cached: false, partial: true, imports: [] });
       } else {
-        const match = await structure(root, identifier(binding), path, source, symbols, !!prompt);
+        const match = await structure(root, identifier(binding), path, source, symbols, !!prompt, edit);
         if (!match.text || !match.hits.length || isSensitive(match.text)) reject();
         files.push({ path, ...match });
       }
@@ -192,7 +203,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     const blocks = "lines" in file ? undefined : sourceBlocks(file.text);
     const compact = blocks && (blocks.length === 1 ? [file.path, ...blocks[0]] : [file.path, ...blocks]);
     const row = compact && countTokens(encode(compact)) < countTokens(encode(numbered)) ? compact : numbered;
-    return { path: file.path, row, excerpt: countTokens(encode(row.slice(1))) };
+    return { path: file.path, focused: "focused" in file && file.focused, row, excerpt: countTokens(encode(row.slice(1))) };
   });
   const data = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
   const nested = sections.some(f => f.path.includes("/")) && await outsideCheckout(cwd);
@@ -214,6 +225,9 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // by the actual source size. These are estimates, never measured savings.
   const lookup = sections.reduce((sum, section) => {
     const original = sources.get(section.path)!;
+    // A targeted declaration replaces a search plus a numbered source
+    // window. Retain the same 256-token ceiling and adaptive reread penalty.
+    if (section.focused) return sum + 2 * 144 + Math.min(256, countTokens(original));
     const window = groupKey === "style" ? 1200 : groupKey === "line" ? 256 : 180;
     const expected = groupKey === "style" ? Math.min(window, countTokens(original)) : Math.min(window, section.excerpt);
     // Line-numbered commands and multiple selectors usually require a

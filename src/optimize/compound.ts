@@ -1,13 +1,14 @@
 import { isSensitive } from "../compress/rules.js";
 import { safeReadOperand } from "./focus.js";
+import { stagePaths } from "./readOnlyOutput.js";
 
 // A bounded classifier for completed Bash results only. No substitution,
 // command execution, path traversal or expansion of the loop iterations.
-type Kind = "status" | "diff" | "paths" | "commit" | "push" | "test" | "build";
+type Kind = "status" | "diff" | "paths" | "search" | "commit" | "push" | "test" | "build";
 export type Compound = { kinds: Set<Kind>; operands: Set<string>; runnerFailure: boolean };
 
 function stages(text: string) {
-  const token = /[ \t]*(?:(&&|;|\n)|(?:([\p{L}\p{M}\p{N}_./:@=,+-]+)|(['"])([\p{L}\p{M}\p{N}_./:@=, +!()$-]+)\3|(\$[a-zA-Z_]\w*))(?=[ \t;\n]|&&|$))/uy;
+  const token = /[ \t]*(?:(&&|;|\n)|(?:([\p{L}\p{M}\p{N}_./:@=,+-]+)|(['"])([\p{L}\p{M}\p{N}_./:@=, +!()$|-]+)\3|(\$[a-zA-Z_]\w*))(?=[ \t;\n]|&&|$))/uy;
   const commands: { words: string[]; next: string }[] = [];
   let words: string[] = [];
   while (token.lastIndex < text.length) {
@@ -67,11 +68,26 @@ export function compoundCommand(text: string): Compound | undefined {
       /(?:^|[\s"'=])(?:--(?:raw|no-compress(?:ion)?|eval|exec|password|token|secret|api-key))(?:$|[\s"'=])/iu.test(text)) return;
   const commands = stages(text.trim());
   if (!commands?.length) return;
+  // Keep standalone searches on their existing codec. Only combine
+  // inspections with scoped Git reads or recognized test/build diagnostics.
+  const mixed = commands.some(c => ["rg", "grep", "ls"].includes(c.words[0]));
+  if (mixed && (commands.length < 2 || commands.length > 8)) return;
   const kinds = new Set<Kind>(), operands = new Set<string>();
   let roots: string[] = [];
   let loop = "", pending = false, body = false, add = false;
   let runnerFailure = commands.slice(0, -1).every(c => c.next === "&&");
   for (const [i, { words, next }] of commands.entries()) {
+    if (mixed) {
+      if (["rg", "grep", "ls"].includes(words[0])) {
+        const paths = stagePaths(words);
+        if (!paths || operands.size + paths.length > 32) return;
+        for (const path of paths) operands.add(path);
+        kinds.add(words[0] === "ls" || words[1] === "--files" ? "paths" : "search");
+        runnerFailure = false;
+        continue;
+      }
+      if (["set", "for", "do", "done"].includes(words[0])) return;
+    }
     if (i === 0 && /^(?:set -eu?|set -euo pipefail)$/u.test(words.join(" ")) && next) continue;
     if (words[0] === "for") {
       if (loop || !next || next === "&&" || !/^[a-zA-Z_]\w*$/u.test(words[1] ?? "") ||
@@ -113,6 +129,7 @@ export function compoundCommand(text: string): Compound | undefined {
     if (words.some(w => w.includes("$"))) return;
     const kind = git ? gitKind(words) : runner(words);
     if (!kind) return;
+    if (mixed && (kind === "add" || kind === "commit" || kind === "push")) return;
     if (git && (kind === "status" || kind === "diff" || kind === "paths" || kind === "add")) {
       const split = words.indexOf("--");
       for (const path of words.slice(split < 0 ? 1 : split + 1)) {

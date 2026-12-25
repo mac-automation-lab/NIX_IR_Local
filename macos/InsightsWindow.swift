@@ -81,6 +81,8 @@ struct ActivityDetail: Codable, Equatable, Sendable {
 
 enum InsightsPage: String, CaseIterable {
     case overview = "한눈에 보기", model = "모델 사용량", tools = "축약 상세", input = "작성란 입력", tests = "별도 A/B 시험"
+    case history = "이전 누적 기록"
+    var global: Bool { self == .tests || self == .history }
     var symbol: String {
         switch self {
         case .overview: return "square.grid.2x2"
@@ -88,6 +90,7 @@ enum InsightsPage: String, CaseIterable {
         case .tools: return "arrow.down.right.and.arrow.up.left"
         case .input: return "keyboard"
         case .tests: return "chart.bar.xaxis"
+        case .history: return "clock.arrow.circlepath"
         }
     }
 }
@@ -135,7 +138,7 @@ enum InsightsPage: String, CaseIterable {
     }
     func choose(_ id: String?) {
         selection.choose(id, in: rows)
-        if page == .tests { page = .overview }
+        if page.global { page = .overview }
         if currentID != scope { requestDetails() }
     }
     func requestDetails() {

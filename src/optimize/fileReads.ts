@@ -4,14 +4,15 @@ import { z } from "zod";
 import { isSensitive } from "../compress/rules.js";
 import { readForComparison, safeReadPath } from "./focus.js";
 import type { SkipReason } from "./metrics.js";
+import type { ReadCoordinates } from "./project.js";
 
 const maxLines = 1024;
 const maxBytes = 192 * 1024;
-const maxFeedbackBytes = 8192;
+export const maxFeedbackBytes = 8192;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-const fingerprint = (s: string) => createHash("sha256").update(s).digest("base64url");
-const digest = (lines: string[]) => hash(lines.join("\n"));
-const split = (text: string) => text.length ? text.split(/(?<=\n)/u) : [];
+export const fingerprint = (s: string) => createHash("sha256").update(s).digest("base64url");
+export const digest = (lines: string[]) => hash(lines.join("\n"));
+export const split = (text: string) => text.length ? text.split(/(?<=\n)/u) : [];
 const skip = (reason: SkipReason) => ({ reason });
 type Skip = ReturnType<typeof skip>;
 
@@ -24,10 +25,11 @@ export const readSnapshotSchema = z.object({
 export type ReadSnapshot = z.infer<typeof readSnapshotSchema>;
 type Span = { path: string; start: number; end?: number };
 type Request = Span & { last?: number };
+type ReadPart = ReadCoordinates & { path: string };
 export type ReadObservation = {
-  key: string; snapshot: ReadSnapshot; text: string;
+  key: string; snapshot: ReadSnapshot; text: string; parts?: ReadPart[];
 } & ({ inspection?: false; span: Span } | { inspection: true; span?: never });
-type ReadReduction = { kind: "duplicate" | "changed"; feedback: string; before: number; after: number };
+export type ReadReduction = { kind: "duplicate" | "changed"; feedback: string; before: number; after: number };
 
 // Match one literal operand. In particular, cat -- is a deliberate escape
 // hatch and never seeds a baseline. No shell parsing, expansion or execution.
@@ -90,7 +92,7 @@ async function screen(event: Record<string, unknown>) {
   if (Buffer.byteLength(text) > maxBytes) return skip("oversized");
   if (/(?:output truncated|truncated output|lines omitted|characters truncated|tokens truncated|bytes truncated)/iu.test(text))
     return skip("truncated");
-  if (/[\ud800-\udfff]|NIX-IR (?:file (?:duplicate|changed)|identical output) |\S{1024}/u.test(text)) return skip("unsafe_output");
+  if (/[\ud800-\udfff]|NIX-IR (?:file (?:duplicate|changed|overlap)|identical output) |\S{1024}/u.test(text)) return skip("unsafe_output");
   if (isSensitive(text)) return skip("sensitive_detected");
   if (text.length < 128) return skip("below_threshold");
   const rows = split(text);
@@ -131,6 +133,10 @@ function requestedText(text: string, span: Request) {
   return lines.slice(span.start - 1, span.end).join("");
 }
 
+function partFor(kind: string, cwd: string, { path, start }: Span, size: number): ReadPart {
+  return { source: hash(JSON.stringify([kind, cwd, path])), path, start, size };
+}
+
 /** Undefined means this wasn't one of our commands. The log pipeline may handle it. */
 export async function observeRead(event: Record<string, unknown>, boundDirectory?: string,
   accepts?: (relativePath: string) => Promise<boolean>):
@@ -148,7 +154,7 @@ Promise<ReadObservation | Skip | undefined> {
     if (requestedText(file.text, span) !== text) return skip("read_unverified");
     return {
       key: hash(JSON.stringify([file.kind, cwd, span.path, span.start, span.end])),
-      snapshot, span, text,
+      snapshot, span, text, parts: [partFor(file.kind, cwd, span, snapshot.lines.length)],
     };
   } catch { return skip("read_unverified"); }
 }
@@ -211,7 +217,7 @@ function encode(read: ReadObservation, base: ReadSnapshot) {
   return result;
 }
 
-function check(condition: unknown): asserts condition {
+export function check(condition: unknown): asserts condition {
   if (!condition) throw Error("Invalid file read delta");
 }
 
@@ -252,6 +258,13 @@ export function restoreRead(original: string, feedback: string) {
   return out.join("");
 }
 
+export async function measureRead(text: string, feedback: string, kind: ReadReduction["kind"]): Promise<ReadReduction | Skip> {
+  const { countTokens } = await import("../benchmark/tokens.js");
+  const before = countTokens(text), after = countTokens(feedback);
+  if (before - after < 128 || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
+  return { kind, feedback, before, after };
+}
+
 export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Promise<ReadReduction | Skip> {
   try {
     const rows = split(read.text);
@@ -269,10 +282,7 @@ export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Pro
     }
     check(digest(out) === read.snapshot.digest && out.length === rows.length &&
       out.every((line, i) => line === fingerprint(rows[i])));
-    const { countTokens } = await import("../benchmark/tokens.js");
-    const before = countTokens(read.text), after = countTokens(feedback);
-    if (before - after < 128 || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
-    return { kind: base.digest === read.snapshot.digest ? "duplicate" : "changed", feedback, before, after };
+    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed");
   } catch { return skip("roundtrip_mismatch"); }
 }
 
@@ -286,25 +296,49 @@ export async function observeConcat(event: Record<string, unknown>, paths: strin
   if (paths) {
     for (const path of paths) requests.push({ path, start: 1 });
   } else {
-    const parts = command.split(" && ");
+    // None of these separators are legal in an operand, even when quoted.
+    // Keep empty stages invalid and never evaluate a shell expression.
+    const parts = command.split(/[ \t]*(?:&&|;|\n)[ \t]*/u);
     if (parts.length < 2 || parts.length > 8) return;
     for (const part of parts) {
       const span = spanFor(part, event.cwd);
-      if (!span) return;
-      requests.push(span);
+      if (span) requests.push(span);
+      else {
+        // A multi-operand cat in a mixed sequence. Require complete,
+        // individually verified words, including quoted names with spaces.
+        const args = /^(?:\/bin\/)?cat (.+)$/u.exec(part)?.[1];
+        if (!args) return;
+        const word = / *(?:'[^']+'|"[^"]+"|[^'"\s]+)(?= |$)/uy;
+        while (word.lastIndex < args.length) {
+          const operand = word.exec(args);
+          const request = operand && spanFor("cat " + operand[0].trimStart(), event.cwd);
+          if (!request || requests.length >= 16) return;
+          requests.push(request);
+        }
+      }
     }
   }
+  if (requests.length < 2 || requests.length > 16) return;
   const observed = await snapshotOutput(event, [command]);
   if ("reason" in observed) return observed;
   try {
-    let offset = 0;
+    const parts: ReadPart[] = [];
+    let offset = 0, indexable = true;
     for (const span of requests) {
       if (!await accepts(span.path)) return skip("read_unverified");
       const file = await readForComparison(event.cwd as string, span.path, owner, true);
       const part = requestedText(file.text, span);
       if (!observed.text.startsWith(part, offset)) return skip("read_unverified");
       offset += part.length;
+      const current = partFor(file.kind, event.cwd as string, span, split(part).length);
+      // An empty range or two operands sharing a physical line cannot
+      // provide unambiguous source coordinates. Keep exact repeats only.
+      if (!part || (offset < observed.text.length && !part.endsWith("\n")) ||
+          parts.some(p => p.source === current.source && p.start < current.start + current.size &&
+            current.start < p.start + p.size)) indexable = false;
+      parts.push(current);
     }
-    return offset === observed.text.length ? observed : skip("read_unverified");
+    if (offset !== observed.text.length) return skip("read_unverified");
+    return indexable ? { ...observed, parts } : observed;
   } catch { return skip("read_unverified"); }
 }

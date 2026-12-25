@@ -25,11 +25,17 @@ type Denial = z.infer<typeof denial>;
 // Concatenate fixed-width base64url line fingerprints. No source, command,
 // project name, file path or literal session identifier enters this cache.
 const maxReads = 8, maxLines = 4096, readLifetime = 15 * 60 * 1000;
+const coordinates = z.object({
+  source: digest, start: count.positive().max(999999), size: count.positive().max(1024),
+}).strict();
+export type ReadCoordinates = z.infer<typeof coordinates>;
 const baseline = z.object({
   id: z.uuid(), turn: digest, session: digest, file: digest, at: count,
   digest, lines: z.string().min(43).max(43 * 1024).regex(/^[a-zA-Z0-9_-]+$/u).refine(s => s.length % 43 === 0),
-}).strict();
+  ranges: z.array(coordinates).min(1).max(16).optional(),
+}).strict().refine(b => !b.ranges || b.ranges.reduce((n, r) => n + r.size, 0) * 43 === b.lines.length);
 type Baseline = z.infer<typeof baseline>;
+export type ReadBase = Pick<Baseline, "id" | "file" | "ranges"> & { snapshot: { digest: string; lines: string[] } };
 const fresh = (b: Baseline, now: number) => now >= b.at && now - b.at < readLifetime;
 const amounts = {
   input: count, cached: count, uncached: count, output: count, total: count,
@@ -110,7 +116,7 @@ const projectDigest = (binding: Binding) => hash(JSON.stringify([binding.directo
 export const projectId = (binding: Binding) => projectDigest(binding).slice(0, 12);
 async function location(root: string, project: Binding, create: boolean) {
   if (!process.getuid) return invalid();
-  const dir = join(root, ".v2");
+  const dir = await usageDirectory(root);
   for (const base of [root, dir]) {
     if (create && base === dir) await mkdir(dir, { recursive: true, mode: 0o700 });
     const s = await lstat(base);
@@ -264,11 +270,21 @@ export class Project {
     if (![before, after, repeats].every(n => Number.isSafeInteger(n) && n >= 0) || before <= after) invalid();
     return this.recordOutcome({ before, after, repeats }, key);
   }
-  // Start from the first unmodified result. Never promote a delta to a base.
-  // Two simultaneous first reads both pass in full, even if one wins the lock.
+  async readCandidates(turn: string, session: string): Promise<ReadBase[]> {
+    const id = hash(session), now = Date.now();
+    return ((await this.load()).reads ?? []).filter(b => b.turn === turn && b.session === id && fresh(b, now))
+      .map(b => ({ id: b.id, file: b.file, ranges: b.ranges,
+        snapshot: { digest: b.digest, lines: b.lines.match(/.{43}/gu)! } }));
+  }
   async readBase(turn: string, session: string, file: string, snapshot: { digest: string; lines: string[] }, target?: string) {
-    const prior = (await this.load()).reads?.find(b => b.turn === turn && b.file === file && fresh(b, Date.now()));
-    if (prior) return { id: prior.id, snapshot: { digest: prior.digest, lines: prior.lines.match(/.{43}/gu)! } };
+    const prior = (await this.readCandidates(turn, session)).find(b => b.file === file);
+    if (prior) return prior;
+    await this.rememberRead(turn, session, file, snapshot, target ? [target] : []);
+  }
+  // Only a complete unmodified result can seed a baseline. Two simultaneous
+  // first reads both pass in full, even if one wins the lock.
+  async rememberRead(turn: string, session: string, file: string, snapshot: ReadBase["snapshot"],
+    targets: string[], ranges?: ReadCoordinates[]) {
     await this.edit(data => {
       const now = Date.now();
       const receipt = data.permits.find(p => p.key === turn && p.expires > now);
@@ -276,14 +292,15 @@ export class Project {
       const status = permission(receipt);
       if (status === "allowed") {
         // Count at most one verified read of a supplied file per turn.
-        if (target && data.assistance && receipt.context?.paths?.includes(hash(target)) && !receipt.context.readAgain) {
+        if (data.assistance && receipt.context && !receipt.context.readAgain &&
+            targets.some(target => receipt.context?.paths?.includes(hash(target)))) {
           receipt.context.readAgain = true;
           data.assistance.readAgain = (data.assistance.readAgain ?? 0) + 1;
         }
         const list = data.reads ??= [];
         if (!list.some(b => b.turn === turn && b.file === file)) {
           list.push({ id: randomUUID(), turn, session: hash(session), file, at: now,
-            digest: snapshot.digest, lines: snapshot.lines.join("") });
+            digest: snapshot.digest, lines: snapshot.lines.join(""), ranges });
           while (list.length > maxReads || list.reduce((n, b) => n + b.lines.length, 0) > maxLines * 43) list.shift();
         }
       }
@@ -303,13 +320,13 @@ export class Project {
     });
   }
 
-  async recordRead(turn: string, baseId: string, kind: ReadKind, before: number, after: number) {
+  async recordRead(turn: string, baseId: string | string[], kind: ReadKind, before: number, after: number) {
     if (![before, after].every(n => Number.isSafeInteger(n) && n >= 0) || before <= after) invalid();
-    return this.recordOutcome({ kind, before, after, repeats: 0 }, turn, baseId);
+    return this.recordOutcome({ kind, before, after, repeats: 0 }, turn, Array.isArray(baseId) ? baseId : [baseId]);
   }
 
   private async recordOutcome(result: SkipReason | { before: number; after: number; repeats: number; kind?: ReadKind },
-    key?: string, baseId?: string) {
+    key?: string, baseIds?: string[]) {
     const recorded = await this.edit(({stats, permits, reads}) => {
       const now = Date.now();
       if (key !== undefined) {
@@ -323,7 +340,8 @@ export class Project {
           tally(stats, "auto", status, now);
           return typeof result === "string";
         }
-        if (baseId && !reads?.some(b => b.turn === key && b.id === baseId && fresh(b, now))) {
+        if (baseIds && (!baseIds.length || !baseIds.every(id =>
+          reads?.some(b => b.turn === key && b.id === id && fresh(b, now))))) {
           tally(stats, "auto", "read_reset", now);
           return false;
         }
@@ -454,8 +472,8 @@ function include(result: DashboardMetrics, data: DashboardState, stats: Stats) {
 // Single read per project for both scopes. A broken project does not conceal
 // healthy totals. No notes, permit keys, file locations or line digests leave
 // the loader. The short display ID must never be used to open a state file.
-async function collect(root: string, rows?: DashboardRow[]) {
-  const dir = join(root, ".v2");
+async function collect(root: string, rows?: DashboardRow[], history = false) {
+  const dir = history ? join(root, ".v2") : await usageDirectory(root);
   const result = emptyMetrics();
   for (const path of [root, dir]) {
     const info = await lstat(path).catch(error => {
@@ -486,9 +504,9 @@ export function dashboard(root: string) {
   return collect(root);
 }
 
-export async function dashboardDetails(root: string) {
+export async function dashboardDetails(root: string, history = false) {
   const rows: DashboardRow[] = [];
-  return { ...await collect(root, rows), rows };
+  return { ...await collect(root, rows, history), rows };
 }
 
 // Composer-only diagnostics and input times. Read by the full
@@ -499,7 +517,7 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
   const ids = new Set(rows.map(row => row.id));
   if (!ids.size) return result;
   const now = Date.now();
-  const dir = join(root, ".v2");
+  const dir = await usageDirectory(root);
   for (const path of [root, dir]) {
     const info = await lstat(path);
     if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077) invalid();
@@ -537,7 +555,7 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
 export async function pendingUsage(root: string) {
   const pending = new Map<string, { profile: string; since: number; expires: number }>();
   const ambiguous = new Set<string>();
-  const dir = join(root, ".v2");
+  const dir = await usageDirectory(root);
   for (const path of [root, dir]) {
     const info = await lstat(path);
     if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077) invalid();
@@ -558,3 +576,43 @@ export async function pendingUsage(root: string) {
 }
 
 export { projectDigest, readDashboard };
+
+// Existing profiles can contain both field and verification runs. Preserve the
+// old counters as an unclassified archive instead of guessing by project name.
+const liveName = ".live-v312";
+async function privateDir(path: string) {
+  const stat = await lstat(path).catch(err => {
+    if (err.code !== "ENOENT") invalid();
+  });
+  if (stat && (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)) invalid();
+  return !!stat;
+}
+
+export async function usageDirectory(root: string) {
+  const live = join(root, liveName);
+  return await privateDir(live) ? live : join(root, ".v2");
+}
+
+export async function initializeLive(root: string) {
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  if (!await privateDir(root)) invalid();
+  const live = join(root, liveName), old = join(root, ".v2");
+  const unlock = await snapshotLock(live, { realpath: false, retries: 4 });
+  try {
+    if (await privateDir(live)) return { initialized: false };
+    const stage = live + "-" + randomUUID();
+    await mkdir(stage, { mode: 0o700 });
+    try {
+      const files = await privateDir(old) ? (await readdir(old)).filter(f => /^[a-f0-9]{64}\.json$/u.test(f)) : [];
+      for (const file of files) {
+        // Validate user-authored memos independently of older counter schemas.
+        // Do not copy permits, receipts, worktree fingerprints or model usage.
+        const previous = z.object({ v: z.literal(2), notes }).parse(await readProfile(join(old, file)));
+        const clean = state.parse({ v: 2, notes: previous.notes, stats: emptyCounters(), permits: [] });
+        await writeFile(join(stage, file), JSON.stringify(clean), { flag: "wx", mode: 0o600, flush: true });
+      }
+      await rename(stage, live);
+      return { initialized: true, projects: files.length };
+    } finally { await rm(stage, { recursive: true, force: true }); }
+  } finally { await unlock(); }
+}

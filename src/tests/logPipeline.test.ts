@@ -45,6 +45,12 @@ describe("V2.1 log decision", () => {
     expect(canFold(reply(storage))).toBe(true);
     expect(canFold(reply(storage, "원문으로 보여줘"))).toBe(false);
     expect(canFold(reply(storage+" 원문으로 보낼까요?"))).toBe(false);
+    const metrics = "앱만 바꿀까요? 기존 훅과 통계는 그대로 유지합니다.";
+    expect(canFold(reply(metrics, "네"))).toBe(true);
+    expect(canFold(reply(metrics, "출력은 그대로 보여줘"))).toBe(false);
+    expect(canFold(reply(metrics + " 전체 로그를 보여드릴까요?", "네"))).toBe(false);
+    expect(canFold(reply("기존 훅과 통계는 그대로 유지할까요?", "네"))).toBe(false);
+    expect(canFold(metrics)).toBe(false);
     expect(canFold(reply("기존 설정을 그대로 유지합니다. 계속할까요?"))).toBe(true);
     expect(canFold(reply(notice, "전체 출력도 그대로 보여줘"))).toBe(false);
     expect(canFold(reply(notice, "기존 설정을 그대로 유지합니다."))).toBe(false);

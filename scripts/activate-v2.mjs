@@ -45,6 +45,7 @@ if (action.enable) for (const key of settings) {
 }
 const status = cli("status");
 if (action.enable) assert.ok(settings.every(key => status[key] === true));
+if (action.apply) cli("split-usage");
 const reload = action.apply && status.all && status.optimize && status.compression;
 const { lastTurn } = cli("doctor");
 const workerChangedAt = Math.floor((await stat(join(cacheDir, "auto.cjs"))).ctimeMs);

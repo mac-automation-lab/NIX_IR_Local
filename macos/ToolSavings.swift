@@ -130,6 +130,14 @@ struct ProjectRow: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+// Historical records mix ordinary usage and tests. They are display-only and
+// never participate in project selection, input history or current totals.
+struct HistoricalMetrics: Codable, Equatable, Sendable {
+    let projects, skipped, folds, saved: Int
+    let matched: MatchedUsage?
+    let rows: [ProjectRow]
+}
+
 struct ToolSavings: Codable, Equatable, Sendable {
     let projects, skipped, before, after, saved, folds: Int
     let logs, duplicate, changed, auto, manual: ToolVolume
@@ -138,14 +146,17 @@ struct ToolSavings: Codable, Equatable, Sendable {
     var matched: MatchedUsage?
     var comparison: ModelComparison?
     var development: DevelopmentComparison?
+    var development312: DevelopmentComparison?
     var release: DevelopmentComparison?
+    var history311: HistoricalMetrics?
     var activity: ToolActivity?
     var total: ToolVolume { ToolVolume(before: before, after: after, saved: saved, folds: folds) }
 
-    private static let byteLimit = 1024 * 1024
+    // Up to 512 live rows plus 512 independent historical rows.
+    private static let byteLimit = 2 * 1024 * 1024
     private static func valid(_ s: ToolSavings) -> Bool {
         guard s.matched?.valid != false, s.comparison?.valid != false,
-              s.development?.valid != false, s.release?.valid != false,
+              s.development?.valid != false, s.development312?.valid != false, s.release?.valid != false,
               s.activity?.valid != false, s.activity == nil || s.folds == 0,
               (s.matched?.saved ?? 0) <= s.auto.saved,
               s.projects >= 0, s.skipped >= 0, s.projects > 0 || s.folds == 0, s.lastModel?.valid != false,
@@ -163,22 +174,34 @@ struct ToolSavings: Codable, Equatable, Sendable {
     static func decode(_ data: Data) -> ToolSavings? {
         guard data.count <= byteLimit, let s = try? JSONDecoder().decode(Self.self, from: data),
               valid(s) else { return nil }
-        guard let rows = s.rows else { return s }
-        guard rows.count <= min(s.projects, 512), Set(rows.map(\.id)).count == rows.count else { return nil }
+        guard validRows(s.rows ?? [], projects:s.projects) else { return nil }
+        if let h = s.history311 {
+            guard [h.projects, h.skipped, h.folds, h.saved].allSatisfy({ (0...9_007_199_254_740_991).contains($0) }),
+                  h.saved >= h.folds, h.folds > 0 || h.saved == 0, h.projects > 0 || h.folds == 0,
+                  h.matched?.valid != false, (h.matched?.saved ?? 0) <= h.saved,
+                  validRows(h.rows, projects:h.projects),
+                  h.rows.allSatisfy({ $0.submissions == nil && $0.metrics.activity == nil }) else { return nil }
+        }
+        return s
+    }
+
+    private static func validRows(_ rows: [ProjectRow], projects: Int) -> Bool {
+        guard rows.count <= min(projects, 512), Set(rows.map(\.id)).count == rows.count else { return false }
         for row in rows {
             guard row.id.range(of: "^[a-f0-9]{12}$", options: .regularExpression) != nil,
                   row.id.utf8.count == 12, row.metrics.projects == 1,
                   row.metrics.rows == nil, row.metrics.comparison == nil,
+                  row.metrics.history311 == nil, row.metrics.development312 == nil,
                   row.metrics.development == nil, row.metrics.release == nil,
-                  valid(row.metrics) else { return nil }
+                  valid(row.metrics) else { return false }
             if let label = row.label, label.count > 48 || label.contains("/") ||
-                label.rangeOfCharacter(from: .controlCharacters) != nil { return nil }
+                label.rangeOfCharacter(from: .controlCharacters) != nil { return false }
             if let key = row.inputKey, key.utf8.count != 32 ||
-                key.range(of: "^[a-f0-9]{32}$", options: .regularExpression) == nil { return nil }
+                key.range(of: "^[a-f0-9]{32}$", options: .regularExpression) == nil { return false }
             if let times = row.submissions, times.count > 5 ||
-                !times.allSatisfy({ (1...253_402_300_799_999).contains($0) }) { return nil }
+                !times.allSatisfy({ (1...253_402_300_799_999).contains($0) }) { return false }
         }
-        return s
+        return true
     }
 
     // Called from a utility queue, never from the event tap or the UI.

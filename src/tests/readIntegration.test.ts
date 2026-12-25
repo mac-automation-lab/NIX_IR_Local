@@ -71,7 +71,7 @@ describe("automatic read pipeline", () => {
     for (const text of [cwd, file, ids.turn_id, ids.session_id, "export const", "item83", "Check the edits"])
       expect(persisted).not.toContain(text);
   });
-  it("requires a prior read for this permitted project, session, turn, cache window and range", async () => {
+  it("requires prior coverage in this permitted project, session, turn and cache window", async () => {
     expect(await read()).toBeUndefined();
     await submit();
     expect(await read()).toBeUndefined();
@@ -83,7 +83,8 @@ describe("automatic read pipeline", () => {
     expect((await read(original, alt))?.decision).toBe("block");
     await session("resume");
     expect(await read()).toBeUndefined();
-    expect(await read(original, {tool_input: {command: "sed -n '1,100p' " + file}})).toBeUndefined();
+    expect((await read(original, {tool_input: {command: "sed -n '1,100p' " + file}}))?.reason)
+      .toContain("unchanged " + file + " [1..95]");
     const otherTurn = {turn_id:"turn-B"};
     await submit("Check.", otherTurn);
     expect(await read(original,otherTurn)).toBeUndefined();

@@ -8,6 +8,8 @@ describe("read-only command recognition", () => {
     ["git diff --check && git diff --stat && git status --short", ["."]],
     ["pwd && git -C app status --short --branch && ls -la ./app/", [".", "app"]],
     ["git status --short && git -C src ls-files", [".", "src"]],
+    ["git status -sb;rg -n 'route|handler' src\nls -la docs", [".", "src", "docs"]],
+    ["grep -rn marker ./src/; ls -1 'app files'", ["src", "app files"]],
     ["rg -n 'route|handler' ./src/ | head -n 40", ["src"]],
     ['grep -rnE "한글|two words" src README.md | tail -30', ["src", "README.md"]],
     ["rg --files src | tail -n 20", ["src"]],

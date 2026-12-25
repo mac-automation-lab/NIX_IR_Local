@@ -5,10 +5,9 @@ import type { SkipReason } from "./metrics.js";
 
 type ReadOnly = { kind: "inspection" | "files"; paths: string[] };
 
-// Recognize a deliberately small language. Separators require whitespace,
-// quoted words cannot be concatenated, and no expansion or escape is allowed.
+// Quoted words cannot be concatenated. No expansion or escape is allowed.
 function stages(command: string): string[][] | undefined {
-  const token = / *(?:(&&|\|)|([\p{L}\p{M}\p{N}_./-]+)|(['"])([\p{L}\p{M}\p{N}_./: |+-]+)\3)(?= |$)/uy;
+  const token = / *(?:(&&|;|\n|\|)|(?:([\p{L}\p{M}\p{N}_./-]+)|(['"])([\p{L}\p{M}\p{N}_./: |+-]+)\3)(?= |;|\n|&&|$))/uy;
   const groups: string[][] = [[]];
   let pipe = false;
   while (token.lastIndex < command.length) {
@@ -55,23 +54,34 @@ function targets([name, ...args]: string[]): string[] | undefined {
   return args.length ? args : ["."];
 }
 
+// Share operand checks between exact inspection reuse and the mixed-command
+// row codec. Never treat the search pattern itself as a filesystem target.
+export function stagePaths(words: string[], files = false): string[] | undefined {
+  const operands = files ? words.slice(1) : targets(words);
+  if (!operands || operands.length > 16) return;
+  const paths: string[] = [];
+  for (const operand of operands) {
+    const path = operand.replace(/^\.\//u, "").replace(/\/$/u, "") || ".";
+    if (operand.startsWith("/") || operand.includes("//") || /\.(?:pem|p12|pfx|der|key|kdbx)$/iu.test(path) ||
+        (files ? operand.endsWith("/") || !safeReadPath(path) :
+        path !== "." && !safeReadOperand(path))) return;
+    paths.push(path);
+  }
+  return paths;
+}
+
 export function parseReadOnly(command: unknown): ReadOnly | undefined {
-  if (typeof command !== "string" || command.length > 1024 || /[\x00-\x1f\x7f]/u.test(command) || isSensitive(command)) return;
+  if (typeof command !== "string" || command.length > 1024 || /[\x00-\x09\x0b-\x1f\x7f]/u.test(command) || isSensitive(command)) return;
   const groups = stages(command.replace(/ +$/u, ""));
   if (!groups?.length) return;
   const files = groups[0][0] === "cat";
+  if (/[;\n]/u.test(command) && (files || groups.some(words => words[0] === "pwd"))) return;
   const paths: string[] = [];
   for (const words of groups) {
     if (files && (words[0] !== "cat" || words.length < 2)) return;
-    const operands = files ? words.slice(1) : targets(words);
+    const operands = stagePaths(words, files);
     if (!operands || paths.length + operands.length > 16) return;
-    for (const operand of operands) {
-      const path = operand.replace(/^\.\//u, "").replace(/\/$/u, "") || ".";
-      if (operand.startsWith("/") || operand.includes("//") || /\.(?:pem|p12|pfx|der|key|kdbx)$/iu.test(path) ||
-          (files ? operand.endsWith("/") || !safeReadPath(path) :
-          path !== "." && !safeReadOperand(path))) return;
-      paths.push(path);
-    }
+    paths.push(...operands);
   }
   if (files) return paths.length >= 2 ? { kind: "files", paths } : undefined;
   if (groups.length === 1 && groups[0][0] === "pwd") return;

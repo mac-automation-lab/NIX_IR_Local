@@ -14,8 +14,8 @@ import { memoryKey, permitsGeneral, prepare, runGeneral, type GeneralResult } fr
 import { forget, learningStats } from "../compress/memory.js";
 import { inline, serveComposer } from "../compress/composer.js";
 import { isPrimarySubmission, recordSubmission } from "../compress/receipt.js";
-import { active, dashboard, dashboardDetails, Project, projectId } from "../optimize/project.js";
-import { readComparison, readDevelopment, readRelease } from "../optimize/comparison.js";
+import { active, dashboard, dashboardDetails, initializeLive, Project, projectId } from "../optimize/project.js";
+import { readComparison, readDevelopment, readDevelopment312, recordDevelopment312, readRelease } from "../optimize/comparison.js";
 import { doctor, lifecycle, submitted, syncModel } from "../optimize/hooks.js";
 import { releaseDiff, releaseTests } from "../optimize/releaseEvidence.js";
 import { releasePlan } from "../optimize/releasePlan.js";
@@ -173,16 +173,19 @@ async function main() {
     return { optimize: await optimizationEnabled(root) };
   }
   if (mode === "logs" && !args.length && !process.stdin.isTTY) return filterLogs();
+  if (mode === "split-usage" && !args.length) return initializeLive(root);
+  if (mode === "development312" && !args.length) return recordDevelopment312(root, JSON.parse(await stdin(512)));
   if (mode === "doctor" && !args.length) return doctor(root, cwd, process.env.CODEX_THREAD_ID ?? "");
   if (mode === "dashboard" && (!args.length || args.length === 1 && args[0] === "--projects")) {
+    const development312 = await readDevelopment312(root);
     const comparison = await readComparison(root), development = await readDevelopment(root), release = await readRelease(root);
-    if (!args.length) return { ...await dashboard(root), comparison, development, release };
+    if (!args.length) return { ...await dashboard(root), comparison, development, development312, release };
     const data = await dashboardDetails(root);
     for (const row of data.rows) {
       const label = await getMenuName(root, row.id).catch(() => undefined);
       if (label) row.label = label;
     }
-    return { ...data, comparison, development, release };
+    return { ...data, comparison, development, development312, release };
   }
   if (mode === "menu-name" && (!args.length || args.length === 2 && args[0] === "set" ||
       args.length === 1 && args[0] === "clear")) {
@@ -261,7 +264,7 @@ async function main() {
       : await runAuto(root, cwd, text.trim()) ?? await runGeneral(root, cwd, text);
     return result ?? { kind: "pass", forwarded: false };
   }
-  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
+  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | split-usage | development312 | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
 }
 
 main().then(result => {

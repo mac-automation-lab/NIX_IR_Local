@@ -4,7 +4,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { compressionEnabled, optimizationEnabled, v3Enabled } from "../auto/bindings.js";
-import { active, pendingUsage, Project, projectDigest, turnKey } from "../optimize/project.js";
+import { usageDirectory, active, pendingUsage, Project, projectDigest, turnKey } from "../optimize/project.js";
 import {
   childUsage, envelope, Reader, scan, sum, tailLimit, trusted, uuid, withRollout,
   type Model, type ParentTurn,
@@ -229,7 +229,7 @@ export function watchUsage(root: string, home: string, update: () => void) {
     if (busy) { again = true; return; }
     busy = true;
     try {
-      for (const path of [join(home, "sessions"), join(root, ".v2"), join(root, ".bindings")]) {
+      for (const path of [join(home, "sessions"), await usageDirectory(root), join(root, ".bindings")]) {
         if (watchers.has(path) || !await safeDirectory(path) || stopped) continue;
         try {
           const watcher = watch(path, { recursive: path === join(home, "sessions") }, schedule);

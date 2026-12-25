@@ -107,7 +107,12 @@ describe("Composer completion sync", () => {
       if (kind==="no context") bytes=a.meta+a.event("task_started")+a.usage+a.end;
       if (kind==="bad meta") bytes=bytes.replace(a.meta,row("session_meta",{id:a.id,session_id:randomUUID()}));
       if (kind==="torn end") bytes=bytes.slice(0,-3)+"\n";
-      if (kind==="torn start") bytes=bytes.replace(a.event("task_started"),a.event("task_started").slice(0,-3)+"\n");
+      if (kind==="torn start") {
+        // Reuse the original timestamp. Regenerating the event a millisecond
+        // later can make replace() silently leave a fully valid start record.
+        const start = a.begin.slice(0, a.begin.indexOf("\n") + 1);
+        bytes = bytes.replace(start, start.slice(0,-3)+"\n");
+      }
       if (kind==="environment") vi.stubEnv("NIX_IR_V3","0");
       if (kind==="not final") bytes=bytes.slice(0,-4);
       await a.write(bytes);

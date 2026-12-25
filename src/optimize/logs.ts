@@ -114,7 +114,9 @@ function clarificationAllowsFold(text: string) {
       // The host echoes the whole confirmation. A declarative sentence about
       // preserving settings is not an instruction to reproduce tool output.
       // Only ignore complete, known subjects here, never the user's answer.
-      const request = question.replace(
+      const request = question
+        .replace(/(^|[.!?]\s+)기존\s+훅(?:\s*3개)?(?:과|과\s+기존|와)\s+통계(?:는|를)\s+그대로\s+(?:유지합니다|둡니다)\.(?=\s|$)/gu, "$1설정 확인.")
+        .replace(
         /(^|[.!?,]\s+)(?:기존\s+)?(?:Composer와\s+)?(?:손쉬운\s+사용\s+|앱\s+|훅\s+)?(?:권한|설정)(?:은|는|을|를)\s+그대로\s+(?:유지합니다|둡니다)\.(?=\s|$)/gu, "$1설정 확인.")
         .replace(/(^|[.!?,]\s+)(?:명령을 대신 실행하거나\s+)?원문을 (?:따로|별도로) 저장하지 않습니다\.(?=\s|$)/gu, "$1저장 안내.");
       return plainAllowsFold(row.answer) && plainAllowsFold(request);

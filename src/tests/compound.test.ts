@@ -29,6 +29,33 @@ async function check(cmd: string, text: string, response: unknown = { exit_code:
 }
 
 describe("V3.7 completed command output", () => {
+  it("preserves search hits, listing rows, Git status and diagnostic summaries in mixed commands", async () => {
+    const hits = rows(n => folder + n + ".ts:21:9:const marker = 'a shared search result with punctuation';\r\n");
+    const listing = rows(n => folder + n + ".ts\n");
+    const unique = "src/special.ts:31:9:one different result\n";
+    for (const [cmd, body] of [
+      ["rg -n 'marker|different' src && ls -1 src", hits + unique + listing],
+      ["grep -rn marker src;ls -la src", hits + unique + "total 4\n-rw-r--r-- 1 user group 22 item.ts"],
+      ["git status -sb\nrg -n marker src", status + hits + unique],
+      ["git status --short && ls -1 src", status + listing],
+      ["pnpm test && rg -n marker src", tests + hits + unique],
+    ]) {
+      const result = await check(cmd, body, body);
+      if (body.includes(unique)) expect(result.body).toContain(unique);
+    }
+    const cmd = "git -C app status --short && rg -n marker features && ls -1 excluded";
+    const accepts = vi.fn(async (path: string) => path !== "excluded");
+    expect(await evaluateTool(event(cmd, hits), accepts)).toEqual({ reason: "read_unverified" });
+    expect(accepts.mock.calls).toEqual([["app"], ["features"], ["excluded"]]);
+    expect(await evaluateTool(event(cmd, { exit_code: 1, stdout: hits }))).toEqual({ reason: "non_zero_exit" });
+    expect(await evaluateTool(event(cmd, { exit_code: 0, stdout: hits, truncated: true }))).toEqual({ reason: "truncated" });
+    for (const bad of ["rg foo src ; rm file", "rg -n marker src && ls ../other", "ls && rg --pre script foo src",
+      "git status && rg foo .env", "git push && ls -l", "ls && git add . && git commit -m update",
+      "rg foo src || ls", "ls && grep -n marker $DIR", "rg -n marker src; cat file.ts"]) {
+      expect(eligibleCommand(bad), bad).toBe(false);
+    }
+  });
+
   it("keeps success details, slow descriptions, headers, git status and an unterminated footer", async () => {
     const footer = "\n Test Files  46 passed (46)\n Tests  1441 passed (1441)\n Duration  1.23s";
     const text = " RUN  v3.2.7 /work\n" + tests + footer;

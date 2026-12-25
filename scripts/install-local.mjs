@@ -134,6 +134,7 @@ const actions = {
   installApp: () => run("pnpm", ["-s", "composer:install", "--built"], 180000),
   verifyPlugin: () => run("pnpm", ["-s", "plugin:verify"], 180000),
   verifyApp: () => run("pnpm", ["-s", "composer:verify", "--installed"], 180000),
+  splitUsage: () => run(process.execPath, [worker, "split-usage"]),
   stats: () => verifyStats({ worker, cwd: process.cwd(), threadId: process.env.CODEX_THREAD_ID }),
 };
 
@@ -196,6 +197,8 @@ export async function install(backup, state, ops = actions) {
     await ops.verifyApp();
     step = "stats";
     const stats = await ops.stats();
+    step = "split-usage";
+    await ops.splitUsage?.();
     state.phase = "verified";
     await save(backup, state);
     return { status: "verified", hooks: 3, composer, settings: state.fresh ? "initial" : "preserved",

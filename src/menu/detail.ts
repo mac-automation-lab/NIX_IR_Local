@@ -1,7 +1,7 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { skipReason, type SkipReason } from "../optimize/metrics.js";
-import { readDashboard, type Stats } from "../optimize/project.js";
+import { usageDirectory, readDashboard, type Stats } from "../optimize/project.js";
 
 type Activity = { commands: number; reasons: Record<string, number> };
 type Diagnostic = { commands: number; folds: number; saved: number; reason?: SkipReason; count: number };
@@ -55,7 +55,7 @@ function diagnostic({ commands, folds, saved, reasons }: Stats["auto"]): Diagnos
 // all full filenames before reading, including collisions with broken files.
 export async function menuDetails(root: string, id?: string) {
   if (id !== undefined && !/^[a-f0-9]{12}$/u.test(id)) throw Error("Invalid dashboard scope");
-  const dir = join(root, ".v2");
+  const dir = await usageDirectory(root);
   const files = (await profiles(root, dir)).filter(name => id === undefined || name.startsWith(id));
   if (id !== undefined && files.length !== 1) throw Error("Unknown or ambiguous dashboard scope");
 

@@ -9,11 +9,37 @@ struct DashboardSnapshot: Equatable {
     var projects: [String: InputHistory] = [:]
 }
 
-private func countText(_ value: Int) -> String {
-    if value >= 10_000_000 {
-        return value.formatted(.number.notation(.compactName).locale(Locale(identifier: "ko_KR")))
-    }
+func fullCount(_ value: Int) -> String {
     return value.formatted(.number.locale(Locale(identifier: "ko_KR")))
+}
+
+// Keep up to two decimal places. Round in integer units so the boundary
+// between 9,999.99만 and 1억 is deterministic even on older macOS versions.
+func countText(_ value: Int) -> String {
+    let magnitude = value.magnitude
+    guard magnitude >= 10_000 else { return fullCount(value) }
+    let units: [(UInt, String)] = [(10_000, "만"), (100_000_000, "억"), (1_000_000_000_000, "조")]
+    for (unit, suffix) in units {
+        let cents = (magnitude + unit / 200) / (unit / 100)
+        if cents >= 1_000_000 && suffix != "조" { continue }
+        let fraction = cents % 100
+        let decimal: String
+        if fraction == 0 { decimal = "" }
+        else if fraction.isMultiple(of: 10) { decimal = ".\(fraction / 10)" }
+        else { decimal = ".\(fraction / 10)\(fraction % 10)" }
+        return (value < 0 ? "−" : "") + fullCount(Int(cents / 100)) + decimal + suffix
+    }
+    return fullCount(value)
+}
+
+func countLabel(_ amount: Int, _ unit: String = "", prefix: String = "") -> some View {
+    let exact = prefix + fullCount(amount) + unit
+    return Text(verbatim: prefix + countText(amount) + unit).help(exact).accessibilityLabel(exact)
+}
+
+func usagePercentage(_ rate: Double) -> String {
+    if rate > 0 && rate < 0.000001 { return "<0.0001%" }
+    return String(format: rate > 0 && rate < 0.001 ? "%.4f%%" : "%.2f%%", rate * 100)
 }
 
 private func percentage(_ ratio: Double) -> String {
@@ -177,9 +203,6 @@ private struct ModelUsagePanel: View {
     let report: ToolReport
     let tint: Color
 
-    private func tokens(_ amount: Int) -> String {
-        amount.formatted(.number.locale(Locale(identifier: "ko_KR")))
-    }
     private var placeholder: String {
         switch report {
         case .loading: return "모델 사용량을 불러오는 중입니다."
@@ -188,33 +211,39 @@ private struct ModelUsagePanel: View {
         }
     }
     private func childDetails(_ children: ChildUsage) -> String {
-        "합계에 포함된 하위 에이전트 \(tokens(children.threads))개, \(tokens(children.turns))턴. " +
-            (children.responses.map { "응답 " + tokens($0) + "회. " } ?? "응답 수 미확인. ") +
-            "입력 \(tokens(children.input)), 캐시 적중 \(tokens(children.cached)), 비캐시 입력 \(tokens(children.uncached)), " +
-            "출력 \(tokens(children.output)). 총 \(tokens(children.total))토큰, 환산 \(referenceCredits(children.referenceCredits))크레딧."
+        "합계에 포함된 하위 에이전트 \(fullCount(children.threads))개, \(fullCount(children.turns))턴. " +
+            (children.responses.map { "응답 " + fullCount($0) + "회. " } ?? "응답 수 미확인. ") +
+            "입력 \(fullCount(children.input)), 캐시 적중 \(fullCount(children.cached)), 비캐시 입력 \(fullCount(children.uncached)), " +
+            "출력 \(fullCount(children.output)). 총 \(fullCount(children.total))토큰, 환산 \(referenceCredits(children.referenceCredits))크레딧."
+    }
+    private func turnDetails(_ turn: ModelTurn) -> String {
+        "총 \(fullCount(turn.total))토큰. 입력 \(fullCount(turn.input)), 캐시 적중 \(fullCount(turn.cached)), " +
+            (turn.cacheRate.map { "적중률 " + usagePercentage($0) + ", " } ?? "") +
+            "비캐시 입력 \(fullCount(turn.uncached)), 출력 \(fullCount(turn.output)). " +
+            (turn.responses.map { "응답 \(fullCount($0))회. " } ?? "응답 수 미확인. ")
     }
     private func combined(_ turn: ModelTurn, _ children: ChildUsage) -> some View {
-        let responses = turn.responses.map { "응답 " + tokens($0) + "회" } ?? "응답 수 미확인"
-        let childLabel = "하위 \(tokens(children.threads))개 · \(tokens(children.turns))턴"
+        let responses = turn.responses.map { "응답 " + countText($0) + "회" } ?? "응답 수 미확인"
+        let childLabel = "하위 \(countText(children.threads))개 · \(countText(children.turns))턴"
         return VStack(spacing: 2) {
             metricHeader("Astra 표준 · 참고용")
             metricRow(Text("합계 · " + responses), Text(countText(turn.total)),
                       Text(countText(turn.uncached)), Text(referenceCredits(turn.referenceCredits)))
                 .foregroundStyle(tint).font(.system(size: 12, weight: .bold, design: .rounded))
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("합계, \(responses), 총 \(tokens(turn.total))토큰, 비캐시 입력 \(tokens(turn.uncached)), 환산 \(referenceCredits(turn.referenceCredits))크레딧")
+                .accessibilityLabel("합계, " + turnDetails(turn) + "환산 \(referenceCredits(turn.referenceCredits))크레딧")
             metricRow(Text("↳ " + childLabel), Text(countText(children.total)),
                       Text(countText(children.uncached)), Text(referenceCredits(children.referenceCredits)))
                 .fontWeight(.medium)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(childDetails(children))
             HStack(spacing: 3) {
-                Text("입력 " + tokens(turn.input))
+                countLabel(turn.input, prefix: "입력 ")
                 Spacer(minLength: 1)
-                Text("캐시 " + tokens(turn.cached) + (turn.cacheRate.map { String(format: " (%.2f%%)", $0 * 100) } ?? ""))
+                countLabel(turn.cached, turn.cacheRate.map { " (" + usagePercentage($0) + ")" } ?? "", prefix: "캐시 ")
                 Spacer(minLength: 1)
-                Text("출력 " + tokens(turn.output))
-            }.foregroundStyle(.secondary)
+                countLabel(turn.output, prefix: "출력 ")
+            }.foregroundStyle(.secondary).accessibilityHidden(true) // included in turnDetails
         }
     }
     var body: some View {
@@ -232,23 +261,23 @@ private struct ModelUsagePanel: View {
                 combined(turn, children)
             } else if let turn {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(tokens(turn.total)).font(.system(size: 19, weight: .bold, design: .rounded))
+                    countLabel(turn.total).font(.system(size: 19, weight: .bold, design: .rounded))
                         .foregroundStyle(tint)
                     Text("토큰").fontWeight(.medium)
                     Spacer(minLength: 3)
-                    Text(turn.responses.map { "응답 " + tokens($0) + "회" } ?? "응답 수 미확인")
-                        .fontWeight(.medium)
+                    if let n = turn.responses { countLabel(n, "회", prefix:"응답 ").fontWeight(.medium) }
+                    else { Text("응답 수 미확인").fontWeight(.medium) }
                 }.font(.system(size: 12))
                 HStack(spacing: 4) {
-                    Text("입력 " + tokens(turn.input))
+                    countLabel(turn.input, prefix: "입력 ")
                     Spacer(minLength: 3)
-                    Text("출력 " + tokens(turn.output))
+                    countLabel(turn.output, prefix: "출력 ")
                 }
                 HStack(spacing: 4) {
-                    Text("캐시 적중 " + tokens(turn.cached) + (turn.cacheRate.map { String(format: " (%.2f%%)", $0 * 100) } ?? ""))
+                    countLabel(turn.cached, turn.cacheRate.map { " (" + usagePercentage($0) + ")" } ?? "", prefix: "캐시 적중 ")
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 3)
-                    Text("비캐시 입력 " + tokens(turn.uncached)).fontWeight(.semibold)
+                    countLabel(turn.uncached, prefix: "비캐시 입력 ").fontWeight(.semibold)
                 }
                 HStack(spacing: 4) {
                     Text("GPT-6.2 Astra 표준 환산 · 참고용").foregroundStyle(.secondary)
@@ -266,7 +295,7 @@ private struct ModelUsagePanel: View {
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .accessibilityElement(children: .combine)
         .help("선택한 범위에서 가장 최근에 완료된 턴의 입력과 출력 합계입니다. 캐시 적중분은 입력에 포함됩니다. " +
-              (turn?.children.map { childDetails($0) + " " } ?? "") + creditBasis)
+              (turn.map(turnDetails) ?? "") + (turn?.children.map { childDetails($0) + " " } ?? "") + creditBasis)
     }
 }
 
@@ -403,7 +432,7 @@ struct Dashboard: View {
     private func benchmark(_ name: String, _ result: DevelopmentComparison) -> some View {
         let label = HStack(spacing: 3) {
             Text(name).fontWeight(.semibold)
-            Text(countText(result.pairs) + "쌍").foregroundStyle(.secondary)
+            countLabel(result.pairs, "쌍").foregroundStyle(.secondary)
             Spacer(minLength: 0)
             Text(result.meetsGoal ? "달성" : "미달")
                 .fontWeight(.semibold).foregroundStyle(result.meetsGoal ? teal : Color.orange)
@@ -418,9 +447,15 @@ struct Dashboard: View {
 
     private var benchmarks: some View {
         VStack(spacing: 3) {
-            metricHeader("A/B · 20% 절감 목표")
-            if let development = tools?.development { benchmark("개발", development) }
-            if let release = tools?.release { benchmark("GitHub 릴리스", release) }
+            metricHeader("별도 A/B · 20% 목표")
+            if let current = tools?.development312 {
+                benchmark("V3.12 개발", current)
+                Text("검증 결과는 실제 사용량 합계에서 제외됩니다.")
+                    .foregroundStyle(.secondary).frame(maxWidth:.infinity, alignment:.leading)
+            } else {
+                if let development = tools?.development { benchmark("이전 개발", development) }
+                if let release = tools?.release { benchmark("이전 릴리스", release) }
+            }
         }
     }
 
@@ -431,7 +466,7 @@ struct Dashboard: View {
             if let pair = tools?.comparison, let rate = pair.ratio {
                 let color = pair.saved < 0 ? Color.orange : teal
                 HStack(spacing: 4) {
-                    Text("모델 A/B · 중복 조회 시험").fontWeight(.semibold)
+                    Text("이전 A/B · 중복 조회").fontWeight(.semibold)
                     Spacer(minLength: 3)
                     Text(countText(abs(pair.saved)) + "토큰 " + (pair.saved < 0 ? "증가" : "절감"))
                     Text(percentage(abs(rate))).font(.system(size: 15, weight: .bold, design: .rounded))
@@ -444,7 +479,7 @@ struct Dashboard: View {
                 }.foregroundStyle(.secondary)
             } else {
                 HStack {
-                    Text("모델 A/B · 중복 조회 시험").fontWeight(.semibold)
+                    Text("별도 A/B 시험").fontWeight(.semibold)
                     Spacer()
                     Text("—").foregroundStyle(.secondary)
                 }
@@ -453,39 +488,41 @@ struct Dashboard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .help("합성 파일을 두 번 조회한 별도 모델 실측입니다. 절감률은 OFF와 ON의 총 토큰 차이를 OFF 총 토큰으로 나눕니다.")
+        .help((tools?.comparison.map { "OFF \(fullCount($0.before)) → ON \(fullCount($0.after))토큰. " } ?? "") +
+              "합성 파일을 두 번 조회한 별도 모델 실측입니다. 절감률은 OFF와 ON의 총 토큰 차이를 OFF 총 토큰으로 나눕니다.")
     }
     private var matched: some View {
         VStack(spacing: 3) {
             if let usage = tools?.matched, let ratio = usage.ratio {
                 HStack {
-                    Text("모델 사용량 · 완료 \(countText(usage.turns))턴").fontWeight(.semibold)
+                    countLabel(usage.turns, "턴", prefix: "실제 사용량 · 완료 ").fontWeight(.semibold)
                     Spacer(minLength: 3)
-                    Text(usage.total.formatted(.number) + " 토큰")
+                    countLabel(usage.total, " 토큰")
                         .font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(ink)
                 }
                 HStack(spacing: 4) {
                     Text("줄인 본문 추정")
-                    Text(countText(usage.saved) + "토큰").fontWeight(.semibold)
+                    countLabel(usage.saved, "토큰").fontWeight(.semibold)
                     Spacer(minLength: 3)
                     Text("사용량 대비 비중").foregroundStyle(.secondary)
-                    Text(ratio > 0 && ratio < 0.001 ? String(format:"%.4f%%",ratio*100) : percentage(ratio)).fontWeight(.bold).foregroundStyle(plum)
+                    Text(usagePercentage(ratio)).fontWeight(.bold).foregroundStyle(plum)
                 }
             } else {
-                Text("모델 사용량 대비 자동 축약").fontWeight(.semibold)
+                Text("실제 사용량 대비 자동 축약").fontWeight(.semibold)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Text("같은 턴의 모델 사용량과 자동 축약 기록이 필요합니다.")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .accessibilityElement(children: .combine)
-        .help("같은 완료 턴에서 자동으로 줄인 도구 본문 추정치를 실제 모델 사용량으로 나눈 비중입니다. 모델의 순절감률은 별도 A/B 시험에서 확인하세요.")
+        .help((tools?.matched.map { "모델 \(fullCount($0.total))토큰, 줄인 본문 \(fullCount($0.saved))토큰. " } ?? "") +
+            "같은 완료 턴에서 자동으로 줄인 도구 본문 추정치를 실제 모델 사용량으로 나눈 비중입니다. 모델의 순절감률은 별도 A/B 시험에서 확인하세요.")
     }
     private var measurements: some View {
         VStack(spacing: 3) {
             Group {
                 if selection.byProject { projectPicker }
-                else if tools?.development != nil || tools?.release != nil { benchmarks }
+                else if tools?.development312 != nil || tools?.development != nil || tools?.release != nil { benchmarks }
                 else { comparison }
             }.frame(height: 49)
             Divider()
@@ -507,7 +544,7 @@ struct Dashboard: View {
             VStack(spacing: 1) {
                 if let ratio = total.ratio {
                     HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text(String(format: "%.1f", ratio * 100)).font(.system(size: 18, weight: .bold, design: .rounded))
+                        Text(ratio > 0 && ratio < 0.001 ? "<0.1" : String(format: "%.1f", ratio * 100)).font(.system(size: 18, weight: .bold, design: .rounded))
                         Text("%").font(.system(size: 12, weight: .semibold))
                     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
                     Text("본문 감소율").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
@@ -531,6 +568,7 @@ struct Dashboard: View {
             Text(label).foregroundStyle(.secondary).frame(width: 24, alignment: .leading)
             Meter(ratio: Double(amount) / Double(max(1, total.before)), tint: color)
             Text(total.folds > 0 ? countText(amount) : "—")
+                .accessibilityLabel(total.folds > 0 ? fullCount(amount) : "—")
                 .fontWeight(.medium).monospacedDigit().frame(width: 66, alignment: .trailing)
                 .lineLimit(1).minimumScaleFactor(0.7)
         }.font(.system(size: 12))
@@ -553,6 +591,7 @@ struct Dashboard: View {
                 }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     Text(tools == nil ? "—" : countText(total.saved)).font(.system(size: 23, weight: .bold, design: .rounded))
+                        .accessibilityLabel(tools == nil ? "—" : fullCount(total.saved))
                         .monospacedDigit().foregroundStyle(teal).minimumScaleFactor(0.55)
                     Text("토큰 절감 추정").font(.system(size: 12, weight: .semibold)).fixedSize()
                 }.lineLimit(1)
@@ -575,7 +614,8 @@ struct Dashboard: View {
                 }
             }
         }.accessibilityElement(children: .combine)
-            .help("축약된 도구 본문의 토큰 수로 계산합니다. 모델 전체 사용량과 비용은 포함하지 않습니다.")
+            .help((tools == nil ? "" : "원문 \(fullCount(total.before)) → 압축 \(fullCount(total.after))토큰, \(fullCount(total.saved))토큰 절감 추정. ") +
+                  "축약된 도구 본문의 토큰 수로 계산합니다. 모델 전체 사용량과 비용은 포함하지 않습니다.")
     }
     private func category(_ title: String, _ symbol: String, _ volume: ToolVolume, _ tint: Color) -> some View {
         HStack(spacing: 7) {
@@ -589,7 +629,7 @@ struct Dashboard: View {
                 .fontWeight(.semibold).frame(width: 71, alignment: .trailing)
         }.font(.system(size: 12)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.76)
             .frame(height: 18).accessibilityElement(children: .combine)
-            .help("\(title) · \(volume.folds)회 · \(volume.before) → \(volume.after)토큰 · \(volume.saved)토큰 절감")
+            .help("\(title) · \(fullCount(volume.folds))회 · \(fullCount(volume.before)) → \(fullCount(volume.after))토큰 · \(fullCount(volume.saved))토큰 절감")
     }
     private var breakdown: some View {
         VStack(spacing: 1) {

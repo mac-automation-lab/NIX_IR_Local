@@ -4,13 +4,13 @@ import { lstat, mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type TS from "typescript";
 import { isSensitive } from "../compress/rules.js";
-import { safePath } from "./focus.js";
+import { safePath, safeEditIndex } from "./focus.js";
 
 // All offsets refer to the checked, current source. A reference has start = -1.
 // Neither identifiers nor module specifiers are copied into the persistent index.
 type Entry = [from: number, to: number, line: number, start: number, end: number,
-  importFrom: number, importTo: number];
-type Result = { text: string; partial: boolean; hits: string[]; cached: boolean; imports: string[] };
+  importFrom: number, importTo: number, callable: 0 | 1];
+type Result = { focused?: true; text: string; partial: boolean; hits: string[]; cached: boolean; imports: string[] };
 const maxCache = 128 * 1024, maxText = 6144, maxLines = 96;
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const identifier = /^[\p{L}_$][\p{L}\p{M}\p{N}_$]*$/u;
@@ -40,7 +40,7 @@ async function load(file: string, key: string, size: number, lines: number) {
     const { digest, entries } = JSON.parse(await handle.readFile("utf8"));
     if (!Array.isArray(entries) || digest !== hash(key + JSON.stringify(entries))) return;
     for (const row of entries) {
-      if (!Array.isArray(row) || row.length !== 7 || !row.every(Number.isSafeInteger)) return;
+      if (!Array.isArray(row) || row.length !== 8 || (row[7] !== 0 && row[7] !== 1) || !row.every(Number.isSafeInteger)) return;
       const [a, b, line, start, end, m, n] = row;
       if (a < 0 || a >= b || b > size || line < 0 || line >= lines || start < -1 ||
         start > line || end < line || end >= lines || m < 0 || n < m || n > size) return;
@@ -92,8 +92,12 @@ async function parse(path: string, source: string): Promise<Entry[] | undefined>
         || ts.isPropertyAssignment(p) || ts.isMethodSignature(p)) && p.name === node) {
         section = p;
       }
+      const callable = section && (
+        ((ts.isFunctionDeclaration(p) || ts.isMethodDeclaration(p)) && p.body) ||
+        (ts.isVariableDeclaration(p) && p.initializer &&
+          (ts.isArrowFunction(p.initializer) || ts.isFunctionExpression(p.initializer))));
       entries.push([from, node.end, at, section ? line(section.getStart(file)) : -1,
-        section ? line(section.end - 1) : at, m, n]);
+        section ? line(section.end - 1) : at, m, n, callable ? 1 : 0]);
     }
     ts.forEachChild(node, visit);
   }
@@ -106,7 +110,7 @@ function literal(lines: string[], wanted: Set<string>) {
   let offset = 0;
   lines.forEach((line, at) => {
     for (const match of line.matchAll(/[\p{L}\p{N}\p{M}_$]+/gu)) {
-      if (wanted.has(match[0])) entries.push([offset + match.index, offset + match.index + match[0].length, at, -1, at, 0, 0]);
+      if (wanted.has(match[0])) entries.push([offset + match.index, offset + match.index + match[0].length, at, -1, at, 0, 0, 0]);
     }
     offset += line.length + 1;
   });
@@ -115,10 +119,12 @@ function literal(lines: string[], wanted: Set<string>) {
 
 /** A numbered working set for a source already authorized and verified by trackedText. */
 export async function structure(root: string, projectKey: string, path: string, source: string, symbols: string[],
-  declarationsFirst = false): Promise<Result> {
+  declarationsFirst = false, editName?: string): Promise<Result> {
   const empty: Result = { text: "", partial: true, hits: [], cached: false, imports: [] };
-  if (!safePath(path) || !source || Buffer.byteLength(source) > 192 * 1024 || isSensitive(source) ||
+  if (!safePath(path) || !source || Buffer.byteLength(source) > 192 * 1024 ||
     /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]|\r(?!\n)/u.test(source)) return empty;
+  const restricted = isSensitive(source);
+  if (restricted && (!editName || !safeEditIndex(source))) return empty;
   const wanted = new Set(symbols.filter(s => s.length <= 128 && identifier.test(s)).slice(0, 24));
   if (!wanted.size) return empty;
   const lines = source.split("\n");
@@ -126,7 +132,7 @@ export async function structure(root: string, projectKey: string, path: string, 
   let index: Entry[] | undefined;
   if (/\.[cm]?[jt]sx?$/iu.test(path)) {
     const file = await slot(root, projectKey, path).catch(() => undefined);
-    const key = hash(JSON.stringify([1, projectKey, path, source]));
+    const key = hash(JSON.stringify([2, projectKey, path, source]));
     const hit = file && await load(file, key, source.length, lines.length).catch(() => null);
     if (hit) {
       index = hit;
@@ -163,6 +169,27 @@ export async function structure(root: string, projectKey: string, path: string, 
     for (const i of added) selected.delete(i);
     return false;
   }
+  // A single explicitly named edit in a larger typed file does not need
+  // every use site, import or nearby declaration. Never select an overload,
+  // a lexical fallback or an ambiguous property as a unique edit target.
+  if (editName && index && lines.length >= 40) {
+    const decls = matches.filter(e => name(e) === editName && e[3] >= 0 && !e[5]);
+    if (decls.length === 1 && decls[0][7]) {
+      const [, , , start, end] = decls[0];
+      if (restricted && isSensitive(lines.slice(start, end + 1).join("\n"))) return empty;
+      if (end - start < 24 && include(start, end) && !isSensitive(render()))
+        return { ...empty, focused: true, hits: [editName], text: render() };
+      // For long declarations require an unambiguous second anchor from
+      // the request. Preserve the signature and mark all gaps explicitly.
+      const focus = [...new Set(matches.filter(e => e[2] > start && e[2] < end && name(e) !== editName)
+        .map(e => e[2]))];
+      if (end - start >= 24 && focus.length === 1 && include(start, start) &&
+          include(Math.max(start, focus[0] - 3), Math.min(end, focus[0] + 3)) && !isSensitive(render()))
+        return { ...empty, focused: true, hits: [editName], text: render() };
+      selected.clear();
+    }
+  }
+  if (restricted) return empty;
   // Keep complete targets ahead of dependencies and use sites. A very large
   // declaration can still show its signature, with explicit missing ranges.
   for (const [, , at, start, end] of matches.filter(e => e[3] >= 0).slice(0, 32)) {

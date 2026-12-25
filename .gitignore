@@ -4,6 +4,8 @@ dist/
 .bindings/
 .phrases/
 .v2/
+.live-v312*/
+.development312-comparison.json*
 .v3/
 .composer/
 .model-comparison.json

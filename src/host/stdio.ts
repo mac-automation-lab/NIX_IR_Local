@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { invokeLocal } from "./local.js";
 import { publicError, tools } from "./tools.js";
 
-const serverInfo = { name: "nix-ir-local", version: "3.9.0" };
+const serverInfo = { name: "nix-ir-local", version: "3.12.0" };
 const capabilities = { tools: {} };
 const catalogCache = { ttlMs: 60_000, cacheScope: "private" };
 const legacyVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];

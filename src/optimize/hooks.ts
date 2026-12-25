@@ -7,7 +7,8 @@ import { isSensitive } from "../compress/rules.js";
 import { canFold, evaluateTool } from "./logs.js";
 import { resultAccess, resultScope } from "./resultRoute.js";
 import { observeInspection, parseReadOnly } from "./readOnlyOutput.js";
-import { observeRead, observeConcat, reduceRead } from "./fileReads.js";
+import { observeRead, observeConcat } from "./fileReads.js";
+import { reduceObservedRead } from "./overlap.js";
 import { modelSnapshot, sessionSnapshot } from "./usage.js";
 import { v3Enabled } from "../auto/bindings.js";
 
@@ -167,15 +168,20 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     await project.skip(read.reason, key);
     return;
   }
-  const base = await project.readBase(key, e.session_id as string, read.key, read.snapshot,
-    read.span ? join(e.cwd, read.span.path) : undefined);
-  if (!base) return;
-  const change = await reduceRead(read, base.snapshot);
+  const sessionId = e.session_id as string;
+  const change = await reduceObservedRead(read, await project.readCandidates(key, sessionId));
   if (!await valid()) return;
+  if (!change) {
+    const cwd = e.cwd;
+    await project.rememberRead(key, sessionId, read.key, read.snapshot,
+      read.parts?.map(p => join(cwd, p.path)) ?? [],
+      read.parts?.map(({ source, start, size }) => ({ source, start, size })));
+    return;
+  }
   if ("reason" in change) {
     await project.skip(change.reason, key);
     return;
   }
-  if (await project.recordRead(key, base.id, change.kind, change.before, change.after))
+  if (await project.recordRead(key, change.ids, change.kind, change.before, change.after))
     return { decision: "block", reason: change.feedback };
 }

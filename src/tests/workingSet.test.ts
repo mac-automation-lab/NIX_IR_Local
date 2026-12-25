@@ -172,3 +172,38 @@ describe("V3.7 independent reviews", () => {
     expect(await set("GitHub에 올려줘")).toBeUndefined();
   });
 });
+
+describe("explicit function edits in larger TypeScript files", () => {
+  const filler = Array.from({ length: 42 }, (_, n) => "const other" + n + " = " + n + ";").join("\n");
+  const text = "src/cart.ts의 cartTotal 함수에서 taxAmount 값 계산을 고쳐줘";
+  const write = (lines: string[]) => writeFile(join(cwd, "src/cart.ts"), [filler, ...lines].join("\n") + "\n");
+  it("supplies one compact declaration and keeps unrelated session field references off the wire", async () => {
+    await write(["function route(sessionId: string) { return get(sessionId); }",
+      "const order = get(event.session_id);", "function cartTotal() { return order.taxAmount; }"]);
+    const output = await set(text);
+    expect(output).toContain("function cartTotal()");
+    expect(output).not.toMatch(/session|route|other0|event/);
+    expect(await set(text)).toBeUndefined();
+  });
+  it("cuts a long body around one explicit anchor with a separate start line", async () => {
+    await write(["function cartTotal() {", filler, "  return order.taxAmount;", "}"]);
+    const output = await set(text);
+    expect(output).toContain("function cartTotal()");
+    expect(output).toContain("return order.taxAmount;");
+    expect(output).not.toContain("other0");
+  });
+  it("fails closed on a literal outside an anchored window or a non-callable target", async () => {
+    await write(["function cartTotal() {", filler, "  const sessionId: string =", "    'fixture123';",
+      "  // unchanged", "  // unchanged", "  return order.taxAmount;", "}"]);
+    expect(await set(text)).toBeUndefined();
+    await write(["const x = { cartTotal: 1 };", "use(event.session_id);"]);
+    expect(await set(text, { turn_id: "field" })).toBeUndefined();
+  });
+  it.each(["const sessionId: string = 'fixture';", "function read(sessionId: string = 'fixture') {}",
+    "const sessionId = 'fixture';", "const auth = { session_id: 'fixture' };",
+    "const password = 'example';", "function cartTotal() { return event.session_id; }"])(
+    "refuses credential values, ambiguous targets or a sensitive excerpt (%s)", async line => {
+      await write(line.includes("cartTotal") ? [line] : [line, "function cartTotal() { return 1; }"]);
+      expect(await set(text)).toBeUndefined();
+    });
+});

@@ -39,6 +39,14 @@ import SwiftUI
 // This mode never starts a worker, an event tap, or an accessibility prompt.
 @MainActor func renderDashboardExamples(_ directory: URL) throws {
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    for (amount, expected) in [(0,"0"), (9_999,"9,999"), (10_000,"1만"), (10_050,"1.01만"),
+                               (12_345,"1.23만"), (120_000,"12만"), (1_234_000,"123.4만"),
+                               (99_999_949,"9,999.99만"), (99_999_950,"1억"), (100_000_000,"1억"),
+                               (235_995_000,"2.36억"), (1_000_000_000_000,"1조")] {
+        precondition(countText(amount) == expected)
+    }
+    precondition(fullCount(235_995_000) == "235,995,000")
+    precondition(usagePercentage(1 / 1e9) == "<0.0001%" && usagePercentage(0) == "0.00%")
     let clock = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 14, minute: 32, second: 18))!
     let confirmed = [
         Entry(stage: .confirmed, time: clock, before: 54, after: 44),
@@ -109,7 +117,7 @@ import SwiftUI
         duplicate: ToolVolume(before: 3000, after: 210, saved: 2790, folds: 5),
         changed: ToolVolume(before: 1400, after: 660, saved: 740, folds: 2),
         auto: ToolVolume(before: 7500, after: 1540, saved: 5960, folds: 13), manual: .zero,
-        lastModel: counters.lastModel, matched: MatchedUsage(turns: 9, total: 4_000_000, saved: 5489))
+        lastModel: counters.lastModel, matched: MatchedUsage(turns: 9, total: 204_000_000, saved: 5489))
     let second = ToolSavings(projects: 1, skipped: 0, before: 9780, after: 2600, saved: 7180, folds: 15,
         logs: ToolVolume(before: 4950, after: 1336, saved: 3614, folds: 8),
         duplicate: ToolVolume(before: 2640, after: 200, saved: 2440, folds: 3),
@@ -140,11 +148,11 @@ import SwiftUI
     precondition(ProjectSelection.name(at: 1, in: Array(named.reversed())) == longLabel + " (2)")
     precondition(ProjectSelection.name(at: 1, in: named) == longLabel + " (1)")
     counters.rows = rows
-    counters.matched = MatchedUsage(turns: 14, total: 5_032_105, saved: 9058)
+    counters.matched = MatchedUsage(turns: 14, total: 205_032_105, saved: 9058)
     counters.comparison = ModelComparison(before: 138_250, after: 121_660, at: at, pairs: 1)
     let encoded = try JSONEncoder().encode(counters)
     precondition(ToolSavings.decode(encoded) == counters)
-    precondition(counters.matched?.ratio == 9058.0 / 5_032_105.0)
+    precondition(counters.matched?.ratio == 9058.0 / 205_032_105.0)
     precondition(counters.comparison?.saved == 16_590 && counters.comparison?.ratio == 0.12)
     let increase = ModelComparison(before: 100, after: 109, at: at, pairs: 1)
     precondition(increase.valid && increase.saved == -9 && increase.ratio == -0.09)
@@ -190,6 +198,42 @@ import SwiftUI
     misplaced.rows = [ProjectRow(id: rows[0].id, metrics: projectData)]
     let scopedRelease = try JSONEncoder().encode(misplaced)
     precondition(ToolSavings.decode(scopedRelease) == nil)
+    let archiveRow = ProjectRow(id:"deadcafe1111", label:"project-archive", metrics:second)
+    func archive(_ row: ProjectRow) -> HistoricalMetrics {
+        HistoricalMetrics(projects:1, skipped:0, folds:second.folds, saved:second.saved,
+                          matched:second.matched, rows:[row])
+    }
+    counters.development312 = DevelopmentComparison(pairs:3, before:base,
+        after:AstraTokens(uncached:8_500,cached:34_000,output:360))
+    counters.history311 = archive(archiveRow)
+    let current = try JSONEncoder().encode(counters)
+    precondition(ToolSavings.decode(current) == counters && counters.development312?.meetsGoal == false)
+    var rejected = counters
+    rejected.development312 = DevelopmentComparison(pairs:0, before:base, after:base)
+    let invalidTest = try JSONEncoder().encode(rejected)
+    precondition(ToolSavings.decode(invalidTest) == nil)
+    rejected = counters
+    var invalidProject = first
+    invalidProject.history311 = counters.history311
+    rejected.rows?[0] = ProjectRow(id:rows[0].id, metrics:invalidProject)
+    let nested = try JSONEncoder().encode(rejected)
+    precondition(ToolSavings.decode(nested) == nil)
+    var invalidRow = archiveRow
+    invalidRow.submissions = [at]
+    rejected = counters
+    rejected.history311 = archive(invalidRow)
+    let archivedSubmissions = try JSONEncoder().encode(rejected)
+    precondition(ToolSavings.decode(archivedSubmissions) == nil)
+    var nestedTest = first
+    nestedTest.development312 = counters.development312
+    rejected.history311 = archive(ProjectRow(id:rows[0].id, metrics:nestedTest))
+    let archivedBenchmark = try JSONEncoder().encode(rejected)
+    precondition(ToolSavings.decode(archivedBenchmark) == nil)
+    var sharedID = counters
+    sharedID.history311 = archive(ProjectRow(id:rows[0].id, label:"project-a", metrics:second))
+    let overlap = try JSONEncoder().encode(sharedID)
+    let decoded = ToolSavings.decode(overlap)
+    precondition(decoded?.history311?.rows.first?.metrics == second && decoded?.rows?.first?.metrics == first)
     var releaseOnly = fallback
     releaseOnly.release = nearMiss
     releaseOnly.lastModel = ModelTurn(input: 2_336_451, cached: 1_286_172, uncached: 1_050_279,
@@ -199,6 +243,7 @@ import SwiftUI
     let withRelease = try JSONEncoder().encode(releaseOnly)
     precondition(ToolSavings.decode(withRelease) == releaseOnly)
     var increased = counters
+    increased.development312 = nil
     increased.development = DevelopmentComparison(pairs: 4, before: base,
         after: AstraTokens(uncached: 21_000, cached: 20_000, output: 400))
     precondition(increased.development?.meetsGoal == false && increased.development?.change(\.uncached) == 1.1)
@@ -344,9 +389,15 @@ import SwiftUI
     model.connected = true
     model.refreshed = clock
     let rows = model.rows
+    precondition(!rows.contains { $0.id == demo.history311?.rows.first?.id })
+    precondition(model.snapshot.tools.counters?.matched?.total == 205_032_105)
+    model.page = .history
     model.choose(rows[0].id)
+    precondition(model.page == .overview && selection.report(data.tools).counters?.history311 == nil)
     precondition(selection.inputs(data).totals.saved == 36)
+    model.page = .tests
     model.choose(rows[1].id)
+    precondition(model.page == .overview && selection.report(data.tools).counters?.development312 == nil)
     precondition(selection.report(data.tools).counters?.matched?.turns == 5)
     model.choose(nil)
     precondition(selection.report(data.tools).counters?.matched?.turns == 14)
@@ -414,5 +465,5 @@ import SwiftUI
         let suffix = page == .overview ? "dashboard" : "dashboard-" + page.symbol
         try png.write(to:directory.appendingPathComponent("nix-" + suffix + ".png"),options:.atomic)
     }
-    print("Dashboard window OK · five pages, both scopes, narrow layout and detail validation")
+    print("Dashboard window OK · six pages, compact counts, scoped usage, separate V3.12 tests and history")
 }

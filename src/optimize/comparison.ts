@@ -143,3 +143,16 @@ export async function recordRelease(root: string, report: unknown) {
   await saveSample(root, releaseName, sample);
   return sample;
 }
+
+// Only the aggregate volumes from an independently checked A/B enter this
+// file. These figures are never added to live or pre-upgrade project totals.
+const dev312Name = ".development312-comparison.json";
+export async function readDevelopment312(root: string) {
+  try { return development.parse(await readSample(root, dev312Name)); }
+  catch { return undefined; }
+}
+export async function recordDevelopment312(root: string, value: unknown) {
+  const sample = development.parse(value);
+  await saveSample(root, dev312Name, sample);
+  return sample;
+}
