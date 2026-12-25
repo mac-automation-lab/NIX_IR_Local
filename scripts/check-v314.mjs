@@ -27,12 +27,16 @@ export const plus = (a,b)=>Object.fromEntries(fields.map(k=>[k,a[k]+b[k]]));
 const micro = r=>r.uncached*weightsPerMillion.uncached+r.cached*weightsPerMillion.cached+r.output*weightsPerMillion.output;
 const validate = row=>assert.deepEqual(row,counts(row.input,row.cached,row.output,row.total));
 
-function checkArm(arm) {
-  exact(arm,["usage","records",...actions,"commandSeen","answer","tests","patch","valid","stage"]);
+function checkArm(arm, includeChildren) {
+  exact(arm,["usage","records",...(includeChildren?["childRecords"]:[]),...actions,"commandSeen","answer","tests","patch","valid","stage"]);
   assert.ok(["interrupted","initialize","hooks","sandbox","turn","records","quality","complete"].includes(arm.stage));
   assert.ok(actions.every(k=>counter(arm[k])) && arm.failures<=arm.commands+arm.edits+arm.mcp);
   assert.ok(["commandSeen","answer","tests","patch","valid"].every(k=>typeof arm[k]==="boolean"));
   assert.ok(Array.isArray(arm.records));
+  if (includeChildren) {
+    assert.ok(Array.isArray(arm.childRecords) && arm.childRecords.every(n=>counter(n) && n>0));
+    if (arm.childRecords.length) assert.ok(arm.childRecords.reduce((a,b)=>a+b,0)<arm.records.length);
+  }
   validate(arm.usage);
   for (const row of arm.records) {
     validate(row);
@@ -94,14 +98,14 @@ export function bootstrap(pairs) {
   return {draws,seed,confidence:0.95,jointLowerPct:lower[499]};
 }
 
-export function aggregate(pairs) {
+export function aggregate(pairs, includeChildren=false) {
   assert.ok(Array.isArray(pairs) && pairs.length>0 && pairs.length<=20);
   const valid=[],invalid=[];
   for (const [i,pair] of pairs.entries()) {
     const {base,candidate,...row}=pair;
     assert.deepEqual(row,plan[i]);
-    checkArm(base);
-    checkArm(candidate);
+    checkArm(base,includeChildren);
+    checkArm(candidate,includeChildren);
     if (base.valid && candidate.valid) valid.push(pair);
     else invalid.push(row.number);
   }
@@ -125,7 +129,7 @@ export function checkReport(data, expected = metadata) {
   exact(digests,["base","candidate","protocol"]);
   for (const digest of Object.values(digests)) assert.match(digest,/^[0-9a-f]{64}$/u);
   assert.notEqual(digests.base,digests.candidate);
-  const verified=aggregate(pairs);
+  const verified=aggregate(pairs, Boolean(expected.delegation));
   assert.deepEqual(result,verified);
   return verified;
 }

@@ -1,0 +1,326 @@
+{
+  "scenario": "requested-review",
+  "versions": {
+    "base": "3.15.0",
+    "candidate": "3.16.0"
+  },
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "promptDigest": "3bc18aa8ab9b4f3241376ab8d836239238f943457979974a625ecf14fd351820",
+  "digests": {
+    "base": "575b3d632542a5109fc88ccd93711c4b4b9747fb29243e09a24fc558b3f51ac8",
+    "candidate": "e805cfdec55e03a5d58991efb0e31790539b778cee19cb4fec7df5ddd9ed78e8",
+    "protocol": "0d17a2a3e76be84453203ffa21ab44ab062b989e78eff16f7bc305f8f2635e4d"
+  },
+  "runs": [
+    {
+      "key": "base",
+      "stage": "complete",
+      "usage": {
+        "input": 128921,
+        "cached": 115422,
+        "uncached": 13499,
+        "output": 633,
+        "total": 129554
+      },
+      "records": [
+        {
+          "input": 9807,
+          "cached": 8192,
+          "uncached": 1615,
+          "output": 121,
+          "total": 9928
+        },
+        {
+          "input": 11333,
+          "cached": 9804,
+          "uncached": 1529,
+          "output": 43,
+          "total": 11376
+        },
+        {
+          "input": 14145,
+          "cached": 11330,
+          "uncached": 2815,
+          "output": 77,
+          "total": 14222
+        },
+        {
+          "input": 14246,
+          "cached": 14142,
+          "uncached": 104,
+          "output": 91,
+          "total": 14337
+        },
+        {
+          "input": 14358,
+          "cached": 14243,
+          "uncached": 115,
+          "output": 48,
+          "total": 14406
+        },
+        {
+          "input": 14768,
+          "cached": 14355,
+          "uncached": 413,
+          "output": 21,
+          "total": 14789
+        },
+        {
+          "input": 14911,
+          "cached": 14765,
+          "uncached": 146,
+          "output": 106,
+          "total": 15017
+        },
+        {
+          "input": 17558,
+          "cached": 14243,
+          "uncached": 3315,
+          "output": 60,
+          "total": 17618
+        },
+        {
+          "input": 17795,
+          "cached": 14348,
+          "uncached": 3447,
+          "output": 66,
+          "total": 17861
+        }
+      ],
+      "childRecords": [
+        2
+      ]
+    },
+    {
+      "key": "candidate",
+      "stage": "complete",
+      "usage": {
+        "input": 108271,
+        "cached": 91452,
+        "uncached": 16819,
+        "output": 569,
+        "total": 108840
+      },
+      "records": [
+        {
+          "input": 9839,
+          "cached": 8192,
+          "uncached": 1647,
+          "output": 140,
+          "total": 9979
+        },
+        {
+          "input": 11688,
+          "cached": 9793,
+          "uncached": 1895,
+          "output": 49,
+          "total": 11737
+        },
+        {
+          "input": 12346,
+          "cached": 11685,
+          "uncached": 661,
+          "output": 77,
+          "total": 12423
+        },
+        {
+          "input": 12447,
+          "cached": 12343,
+          "uncached": 104,
+          "output": 83,
+          "total": 12530
+        },
+        {
+          "input": 12551,
+          "cached": 12444,
+          "uncached": 107,
+          "output": 48,
+          "total": 12599
+        },
+        {
+          "input": 12968,
+          "cached": 12548,
+          "uncached": 420,
+          "output": 21,
+          "total": 12989
+        },
+        {
+          "input": 13053,
+          "cached": 12965,
+          "uncached": 88,
+          "output": 89,
+          "total": 13142
+        },
+        {
+          "input": 11574,
+          "cached": 0,
+          "uncached": 11574,
+          "output": 54,
+          "total": 11628
+        },
+        {
+          "input": 11805,
+          "cached": 11482,
+          "uncached": 323,
+          "output": 8,
+          "total": 11813
+        }
+      ],
+      "childRecords": [
+        2
+      ]
+    },
+    {
+      "key": "candidate",
+      "stage": "complete",
+      "usage": {
+        "input": 94885,
+        "cached": 78265,
+        "uncached": 16620,
+        "output": 556,
+        "total": 95441
+      },
+      "records": [
+        {
+          "input": 9839,
+          "cached": 8192,
+          "uncached": 1647,
+          "output": 110,
+          "total": 9949
+        },
+        {
+          "input": 11519,
+          "cached": 9793,
+          "uncached": 1726,
+          "output": 59,
+          "total": 11578
+        },
+        {
+          "input": 12324,
+          "cached": 11516,
+          "uncached": 808,
+          "output": 77,
+          "total": 12401
+        },
+        {
+          "input": 12425,
+          "cached": 12321,
+          "uncached": 104,
+          "output": 96,
+          "total": 12521
+        },
+        {
+          "input": 12542,
+          "cached": 12422,
+          "uncached": 120,
+          "output": 45,
+          "total": 12587
+        },
+        {
+          "input": 12820,
+          "cached": 12539,
+          "uncached": 281,
+          "output": 94,
+          "total": 12914
+        },
+        {
+          "input": 11587,
+          "cached": 0,
+          "uncached": 11587,
+          "output": 65,
+          "total": 11652
+        },
+        {
+          "input": 11829,
+          "cached": 11482,
+          "uncached": 347,
+          "output": 10,
+          "total": 11839
+        }
+      ],
+      "childRecords": [
+        2
+      ]
+    },
+    {
+      "key": "base",
+      "stage": "complete",
+      "usage": {
+        "input": 133095,
+        "cached": 119375,
+        "uncached": 13720,
+        "output": 606,
+        "total": 133701
+      },
+      "records": [
+        {
+          "input": 9785,
+          "cached": 8192,
+          "uncached": 1593,
+          "output": 107,
+          "total": 9892
+        },
+        {
+          "input": 13476,
+          "cached": 9782,
+          "uncached": 3694,
+          "output": 49,
+          "total": 13525
+        },
+        {
+          "input": 14455,
+          "cached": 13473,
+          "uncached": 982,
+          "output": 77,
+          "total": 14532
+        },
+        {
+          "input": 14556,
+          "cached": 14452,
+          "uncached": 104,
+          "output": 82,
+          "total": 14638
+        },
+        {
+          "input": 14659,
+          "cached": 14553,
+          "uncached": 106,
+          "output": 48,
+          "total": 14707
+        },
+        {
+          "input": 15068,
+          "cached": 14656,
+          "uncached": 412,
+          "output": 21,
+          "total": 15089
+        },
+        {
+          "input": 15206,
+          "cached": 15065,
+          "uncached": 141,
+          "output": 104,
+          "total": 15310
+        },
+        {
+          "input": 17828,
+          "cached": 14553,
+          "uncached": 3275,
+          "output": 57,
+          "total": 17885
+        },
+        {
+          "input": 18062,
+          "cached": 14649,
+          "uncached": 3413,
+          "output": 61,
+          "total": 18123
+        }
+      ],
+      "childRecords": [
+        2
+      ]
+    }
+  ]
+}

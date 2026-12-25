@@ -101,7 +101,9 @@ export async function profiles(root,series="v314",pair=versions) {
     protocol.set(name,await readFile(join(root,"scripts",name+"-v314.mjs")));
   }
   if (series==="v315") protocol.set("comparison",await readFile(join(root,"scripts/check-v315.mjs")));
-  return {host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
+  if (series==="v316") for (const name of ["development","check"])
+    protocol.set(name+"-v316",await readFile(join(root,"scripts",name+"-v316.mjs")));
+  return {delegated:series==="v316",host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
 }
 
 async function profile(ctx, key, data, live) {
@@ -181,7 +183,8 @@ export async function trial(ctx, key, data, task, signal) {
   const hookPath = await profile(ctx,key,data,Boolean(task));
   signal?.throwIfAborted();
   const child = spawn(desktopCLI,["app-server","--disable","apps","--disable","memories","--disable","remote_plugin",
-    "--disable","multi_agent","--disable","multi_agent_v2","-c",'web_search="disabled"',
+    ...(data.delegated ? ["--enable","multi_agent","--enable","multi_agent_v2","-c","agents.max_depth=1","-c","agents.max_threads=2"] :
+      ["--disable","multi_agent","--disable","multi_agent_v2"]),"-c",'web_search="disabled"',
     "-c",'model_reasoning_effort="'+effort+'"',"-c","sandbox_workspace_write.network_access=false",
     "-c","sandbox_workspace_write.exclude_tmpdir_env_var=false","-c","sandbox_workspace_write.exclude_slash_tmp=true"],
     {cwd,env,stdio:["pipe","pipe","ignore"]});
@@ -193,7 +196,8 @@ export async function trial(ctx, key, data, task, signal) {
   const timeout = setTimeout(()=>child.kill("SIGKILL"),task?240000:20000);
   const send = (method,params,id) => child.stdin.write(JSON.stringify({method,params,id})+"\n");
   let stage = "initialize", thread, turn, submissions=0, answered=false, tested;
-  const arm = {usage:empty(),records:[],commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
+  const spawned=new Set();
+  const arm = {usage:empty(),records:[],...(data.delegated?{childRecords:[]}:{}),commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
     commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"initialize"};
   try {
     send("initialize",{clientInfo:{name:"nix_ir_pair",version:"3.14.0"},capabilities:{experimentalApi:true}},1);
@@ -248,6 +252,8 @@ export async function trial(ctx, key, data, task, signal) {
         const item=params.item;
         if (item.type==="agentMessage") answered=Boolean(item.text.trim()) &&
           (item.phase==null || ["final_answer","finalAnswer"].includes(item.phase));
+        if (item.type==="collabAgentToolCall" && item.tool==="spawnAgent")
+          for (const id of item.receiverThreadIds??[]) spawned.add(id);
         if (item.type==="fileChange") {
           arm.edits++;
           if (item.status!=="completed") arm.failures++;
@@ -269,6 +275,13 @@ export async function trial(ctx, key, data, task, signal) {
         arm.answer=answered;
         stage="records";
         arm.records=await native(home,thread,turn,arm.usage);
+        if (data.delegated) {
+          const {descendants}=await import("./development-v316.mjs");
+          const children=await descendants(home,thread,turn,spawned);
+          arm.childRecords=children.map(rows=>rows.length);
+          arm.records.push(...children.flat());
+          arm.usage=arm.records.reduce(plus,empty());
+        }
         stage="quality";
         const final = await task.check();
         arm.patch=Boolean(final);

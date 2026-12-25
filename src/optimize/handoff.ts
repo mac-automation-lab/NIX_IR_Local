@@ -33,3 +33,19 @@ export function reviewHint(text: string) {
   if (release.test(text)) return releaseHint;
   return 'Only if delegating independent review, use fork_turns="none" with scope + local diff. Request blockers only. Keep edits in parent.';
 }
+
+// Static guidance only. Nothing from the request is interpolated. A request
+// about development, or a request with an explicit execution strategy, is
+// different from an actionable edit. Never dispatch a child from a hook.
+const change = /고쳐|고치|수정해|수정하|수정\s*후|바꿔|구현해|구현하|추가해|추가하|리팩[터토]|개선해|개선하|\b(?:fix|implement|refactor|patch|modify|update|add|correct)\b/iu;
+const engineering = /버그|예외|컴파일|런타임|오류|코드|함수|메서드|모듈|컴포넌트|빌드|테스트|로직|타입\s*검사|\b(?:bug|code|component|api|tests?|error|regression|module|build|typecheck|exception|compiler|pnpm|pytest|vitest|npm)\b/iu;
+const strategy = /에이전트|병렬|위임|단계별|순서대로|한\s*번씩|하나씩|따로|독립|먼저|금지|제외|대신|말고|하지|마세요|없이|방법|예시|설명|계획만|\b(?:agents?|subagents?|delegate|separately|individually|parallel|sequentially|step.by.step|first|before|avoid|skip|don't|not|how|explain|example|plan)\b/iu;
+export function developmentHint(text: string) {
+  if (text.length > 1600 || !change.test(text) || !engineering.test(text) ||
+      strategy.test(text) || keep.test(text) || /[;&|<>]|\s--?|[?？]\s*$/u.test(text)) return;
+  return 'Batch targeted search + small reads. Prefer parent edits. Group authorized checks after success. Reuse unchanged results. If independent review needed: fork_turns="none", scoped diff, blockers only.';
+}
+
+export function parentPreference(text: string) {
+  return !strategy.test(text) && !keep.test(text) ? " Prefer parent edits." : "";
+}

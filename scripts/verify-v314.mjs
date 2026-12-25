@@ -13,12 +13,14 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { aggregate, checkReport, empty, metadata as prior, plan, types } from "./check-v314.mjs";
 import { profiles, saveBase, trial } from "./host-v314.mjs";
-import { isolated, prepare, root, tasks } from "./tasks-v314.mjs";
+import { isolated, prepare, root, tasks as original } from "./tasks-v314.mjs";
 
-// The same schedule, tasks, isolation, and quality checks are used for both comparisons.
-const series=process.argv[2]==="--v315" ? "v315" : "v314";
-const metadata=series==="v315" ? (await import("./check-v315.mjs")).metadata : prior;
-const args=process.argv.slice(series==="v315"?3:2).join(" ");
+// Keep the schedule, isolation and quality checks consistent across versions.
+const series=["--v315","--v316"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
+const delegated=series==="v316";
+const tasks=delegated ? (await import("./development-v316.mjs")).maintenance : original;
+const metadata=series!=="v314" ? (await import("./check-"+series+".mjs")).metadata : prior;
+const args=process.argv.slice(series!=="v314"?3:2).join(" ");
 assert.ok(["","--save-base","--probe","--live","--live --resume","--live --pilot"].includes(args));
 const live=args.startsWith("--live");
 const shutdown=new AbortController();
@@ -26,7 +28,7 @@ for (const signal of ["SIGINT","SIGTERM","SIGHUP"]) process.on(signal,()=>shutdo
 if (live) assert.notEqual(process.env.NIX_IR_LOCAL_ONLY,"1");
 assert.deepEqual(tasks.map(t=>t.type),types);
 const dir=join(root,".deploy",series), run=join(dir,"run.json");
-const interrupted=()=>({usage:empty(),records:[],commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
+const interrupted=()=>({usage:empty(),records:[],...(delegated?{childRecords:[]}:{} ),commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
   commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"interrupted"});
 
 async function measure(data) {
@@ -40,7 +42,7 @@ async function measure(data) {
       const prior=JSON.parse(await readFile(run,"utf8"));
       const {pairs:previous,aggregate:summary,...header}=prior;
       assert.deepEqual(header,profile);
-      assert.deepEqual(summary,aggregate(previous));
+      assert.deepEqual(summary,aggregate(previous,delegated));
       assert.ok(previous.every(p=>[p.base,p.candidate].every(a=>a.records.length)),
         "Interrupted or unmeasured schedule cannot be resumed");
       pairs=previous;
@@ -50,7 +52,7 @@ async function measure(data) {
     }
     let serial=Promise.resolve();
     const save=()=>{
-      const bytes=JSON.stringify({...profile,pairs,aggregate:aggregate(pairs)},null,2)+"\n";
+      const bytes=JSON.stringify({...profile,pairs,aggregate:aggregate(pairs,delegated)},null,2)+"\n";
       serial=serial.then(async()=>{
         const path=run+"."+randomUUID();
         await writeFile(path,bytes,{flag:"wx",mode:0o600});

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { disable, setAll, setCompression, setOptimization, setV3 } from "../auto/bindings.js";
+import { fakeApiKey } from "./sensitive-fixtures.js";
 import { submitted } from "../optimize/hooks.js";
 import { active, dashboard, Project, turnKey } from "../optimize/project.js";
 import { batch, targets, workingSet } from "../optimize/workingSet.js";
@@ -72,13 +73,18 @@ describe("same-thread source prefetch", () => {
     expect(targets(p)).toBeUndefined();
   });
 
-  it("pays no context for generic requests and still permits result processing", async()=>{
-    expect(await set("저장 로직을 수정하고 테스트와 빌드도 검증해줘")).toBeUndefined();
+  it("batches ordinary edits once without sending project data or affecting conversation", async()=>{
+    const task = "저장 로직을 수정하고 테스트와 빌드도 검증해줘";
+    const advice = await set(task);
+    expect(advice).toContain("Batch targeted search");
+    expect(advice).toContain('fork_turns="none"');
+    expect(advice).not.toMatch(/저장|cart|tax|pnpm/);
+    expect(await set(task)).toBeUndefined();
     expect(await set("지금 몇 시야?",{turn_id:"b"})).toBeUndefined();
     const project = new Project(root,(await active(root,cwd))!);
     expect(await project.evidence(turnKey({session_id:"session",turn_id:"turn"})!))
       .toMatchObject({state:"observed",eligible:true});
-    expect(await project.stats()).not.toHaveProperty("assistance");
+    expect((await project.stats()).assistance).toMatchObject({ requests: 1, files: 0 });
   });
 
   it("keeps excerpts stable across cold and warm indexes and avoids version and session noise", async()=>{
@@ -283,5 +289,56 @@ describe("bounded TypeScript context and checks", () => {
     expect(targets("Type check function cartTotal in src/cart.ts")).toBeDefined();
     expect(await set("src/cart.ts의 cartTotal 함수 타입 검사해줘")).toContain("TS2322");
     expect(await set("src/cart.ts의 cartTotal 함수 수정 후 타입 검사해줘", {turn_id:"new"})).not.toContain("TS2322");
+  });
+});
+
+describe("ordinary development work", () => {
+  it.each(["Fix the regression in the checkout module and run tests", "테스트 실패 원인 찾아서 고쳐줘",
+    "컴포넌트에 페이지 이동을 추가해줘", "API 오류를 수정하고 다시 확인해줘"])("uses the same bounded guidance for %s",async text=>{
+    const advice=await set(text);
+    expect(advice).toContain("Prefer parent edits.");
+    expect(advice!.length).toBeLessThan(220);
+    expect(advice).not.toContain("cartTotal");
+  });
+
+  it.each(["알고리즘 문제를 설명해줘","코드 수정하는 방법 알려줘","add a note to my calendar",
+    "Fix a bug and share context with the team", "Fix the bug without agents", "에이전트 없이 오류 고쳐줘",
+    "코드를 수정하고 단계별로 테스트해줘", "버그 고쳐줘. 원문 유지", "테스트 고쳐줘 https://example.com/",
+    "테스트 수정해줘. 시스템 설정은 변경하지 말고", "Fix issue with raw output", "Fix the bug; pnpm test",
+    "Fix the error and run scripts separately"])("opts out for %s",async text=>{
+    expect(await set(text)).toBeUndefined();
+  });
+
+  it("requires a primary authorized submission for pathless guidance",async()=>{
+    const task="버그 고쳐줘";
+    expect(await set(task,{agent_id:"child"})).toBeUndefined();
+    expect(await set(task,{permission_mode:"plan"})).toBeUndefined();
+    await setV3(root,false);
+    expect(await set(task)).toBeUndefined();
+    await setV3(root,true);
+    await disable(root,cwd);
+    expect(await set(task)).toBeUndefined();
+  });
+
+  it("pulls only directly named shorthand callables into a single pack",async()=>{
+    await writeFile(join(cwd,"tax.ts"),"export const rate = () => 123;\nconst next = 7;\n");
+    const advice=await set("src/cart.ts의 cartTotal()과 tax.ts의 `rate` 수정하고 pnpm test 실행해줘");
+    expect(advice).toContain("native patch");
+    expect(advice).toContain("Prefer parent edits.");
+    expect(advice).toContain("return amount + shipping;");
+    expect(JSON.parse(advice!.split("\n")[1])[1][2]).toContain("rate = () => 123");
+    expect(advice).not.toMatch(/unrelated|next =|shipping =/);
+  });
+
+  it("rejects ambiguous declarations, a sensitive target and excluded folders",async()=>{
+    const ask="src/cart.ts의 cartTotal() 오류 수정해줘";
+    await writeFile(join(cwd,"src/cart.ts"), "class A {cartTotal() {return 1}}\nclass B {cartTotal() {return 2}}");
+    expect(await set(ask)).toBeUndefined();
+    await writeFile(join(cwd,"src/cart.ts"), source+"const sample = "+JSON.stringify(fakeApiKey)+";\n");
+    expect(await set(ask,{turn_id:"secret"})).toBeUndefined();
+    await writeFile(join(cwd,"src/cart.ts"),source);
+    expect(await set(ask,{turn_id:"valid"})).toContain("return amount");
+    await disable(root,join(cwd,"src"));
+    expect(await set(ask,{turn_id:"disabled"})).toBeUndefined();
   });
 });

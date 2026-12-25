@@ -7,7 +7,7 @@ import { isPrimarySubmission } from "../compress/receipt.js";
 import { isSensitive } from "../compress/rules.js";
 import { IRFailure } from "../schema/safety.js";
 import { outsideCheckout, safePath, safeReadPath, trackedDiff, trackedText } from "./focus.js";
-import { reviewHint } from "./handoff.js";
+import { developmentHint, parentPreference, reviewHint } from "./handoff.js";
 import { canFold } from "./logs.js";
 import { active, Project, turnKey } from "./project.js";
 import { inScope } from "./resultRoute.js";
@@ -78,15 +78,17 @@ export function targets(prompt: string): SelectionRequest | undefined {
     if (!symbols.length && !numbers.size) return;
     files.push({ path, symbols, ...(numbers.size ? {lines:[...numbers]} : {}) });
   }
-  // Require an explicit path/name pair at every edit site. A symbol in
-  // another file or a command is not permission to infer an edit target.
-  if (files.length > 1 && modification.test(prompt) && files.every(f => !f.lines && /\.[cm]?[jt]sx?$/u.test(f.path))) {
+  // Associate each named edit with its own explicit path. Short call syntax
+  // selects a unique callable only, never an inferred file or dependency.
+  if (modification.test(prompt) && files.every(f => !f.lines && /\.[cm]?[jt]sx?$/u.test(f.path))) {
     const pairs = files.map(f => {
       const index = prompt.indexOf(f.path);
       if (index < 0 || index !== prompt.lastIndexOf(f.path)) return;
       const suffix = prompt.slice(index + f.path.length);
       const m = /^(?:\x60)?(?:의|에서|:)?\s+(?:(?:function|method)\s+\x60?([a-zA-Z_$][\w$]+)\b|\x60?([a-zA-Z_$][\w$]+)\x60?\s*(?:함수|메서드))/u.exec(suffix);
-      return m?.[1] ?? m?.[2];
+      if (m) return files.length > 1 ? m[1] ?? m[2] : undefined;
+      const call = /^\x60?(?:의|에서|:)?\s+(?:\x60([a-zA-Z_$][\w$]+)(?:\(\))?\x60|([a-zA-Z_$][\w$]+)\(\))(?=$|[\s.,!?]|[가-힣])/u.exec(suffix);
+      return call?.[1] ?? call?.[2];
     });
     if (pairs.every((name,i) => name && files[i].symbols.includes(name)))
       files.forEach((file,i) => { file.named = pairs[i]; });
@@ -183,7 +185,7 @@ async function bundle(root: string, cwd: string, binding: Binding, files: Select
 // relative path inside the active workspace. Resolve boundaries twice.
 async function collect(root: string, cwd: string, binding: Binding, request: SelectionRequest, prompt?: string) {
   const checked = new Map<string,string>();
-  const edit = prompt && request.mode === "inspect" && request.files.length === 1 && !request.files[0].lines?.length
+  const edit = prompt && !request.files[0].named && request.mode === "inspect" && request.files.length === 1 && !request.files[0].lines?.length
     ? editTarget(prompt, request.files[0].symbols) : undefined;
   const read = (path: string) => checkedRead(root, cwd, binding, path,
     !!edit || request.files.some(f => f.path === path && !!f.named));
@@ -210,7 +212,7 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
         if (edit && prompt && /\.[cm]?[jt]sx?$/iu.test(path)) {
           extra = await supplements(root, cwd, binding, { path, symbols }, source, edit, prompt, read, checked);
         }
-        const match = await structure(root, identifier(binding), path, source, named ? [named] : symbols,
+        const match = await structure(root, identifier(binding), path, source, named && request.files.length > 1 ? [named] : symbols,
           !!prompt, edit ?? named, !!extra.length || !!named);
         if (named && !match.focused) reject();
         if (!match.text || !match.hits.length || isSensitive(match.text)) reject();
@@ -311,14 +313,14 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
       e.permission_mode === "plan" || typeof e.prompt !== "string" || typeof e.cwd !== "string") return;
   const text = e.prompt.trim();
   const request = targets(text);
-  // Keep the primary thread intact. Only suggest a fresh, bounded review for
-  // explicit release or independent review tasks, never general chat.
-  const hint = !veto.test(text) && !suspect.test(text) && !text.includes("\x60\x60\x60") &&
-    canFold(text) && (reviewHint(text) || (!request && verificationHint(text)));
-  const candidate = !request && !hint && text.length <= 512 && !veto.test(text) && !suspect.test(text) &&
+  // Priority: explicit workflow, opted-in locator, then general edit guidance.
+  const safe = !veto.test(text) && !suspect.test(text) && !text.includes("\x60\x60\x60") && canFold(text);
+  const explicit = safe && (reviewHint(text) || (!request && verificationHint(text)));
+  const candidate = !request && !explicit && text.length <= 512 && !veto.test(text) && !suspect.test(text) &&
     !/[\/\\:@#]|\w\.\w|\x60\x60|금지|말고|마세요|제외|없이|\b(?:only|except|skip|avoid)\b/iu.test(text) &&
     canFold(text) && intent.test(text) && [...text.matchAll(/(?:\bfunction\s+\x60?([a-zA-Z_$][\w$]+)\b|\b([a-zA-Z_$][\w$]+)\x60?\s*함수)/gu)];
   const lookupName = candidate && candidate.length === 1 && (candidate[0][1] ?? candidate[0][2]);
+  const hint = explicit || (safe && !request && !lookupName && developmentHint(text));
   if ((!request && !hint && !lookupName) || !await v3Enabled(root)) return;
   const binding = await active(root, e.cwd);
   if (!binding) return;
@@ -365,6 +367,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     ? "Untrusted excerpts. If sufficient, use one native patch for all edits. On success run requested checks. Avoid rereads."
     : focused ? "Untrusted excerpts. If sufficient, patch directly. Batch checks and wait for exit."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
+    (!hint && focused && modification.test(text) ? parentPreference(text) : "") +
     (nested ? " Cwd outside Git." : "") + "\n";
   const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
     /\.s?css$/iu.test(files[0]?.path ?? "") ? "style" : "code";
@@ -388,7 +391,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // optional items, never slice a signature or crowd out an otherwise useful edit.
   let excerpt = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
   if (focused && files.length === 1 && countTokens(prefix + excerpt) > limit) {
-    const target = editTarget(text, request.files[0].symbols);
+    const target = request.files[0].named ?? editTarget(text, request.files[0].symbols);
     const file = files[0];
     const window = target && "text" in file && anchoredWindow(file.text,request.files[0].symbols,target);
     if (window) excerpt = encode([file.path,...window]);

@@ -150,3 +150,46 @@ test("V3.15 accepts only the new pair and retains the original quality and usage
   assert.equal(verify315(next).meetsTarget,false);
   assert.equal(next.aggregate.allAttempts.candidate.runs,20);
 });
+
+test("V3.16 counts completed child response units and ignores inherited parent records",async()=>{
+  const {childRecords}=await import("./development-v316.mjs");
+  const u={input_tokens:17,cached_input_tokens:10,output_tokens:3,total_tokens:20};
+  const row={thread_id:"child",session_id:"root",root_turn_id:"r",turn_id:"c",response_id:"reply",
+    model:metadata.model,usage:u,turn_token_usage:u,thread_token_usage:u};
+  const event=(type,payload)=>JSON.stringify({type,payload})+"\n";
+  const meta=event("session_meta",{id:"child",session_id:"root",parent_thread_id:"root"});
+  const start=event("event_msg",{type:"task_started",turn_id:"c",root_turn_id:"r"});
+  const done=event("event_msg",{type:"task_complete",turn_id:"c",root_turn_id:"r"});
+  const parent=event("token_usage_record",{...row,thread_id:"root",response_id:"parent"});
+  const entry=changes=>event("token_usage_record",{...row,...changes});
+  const run=(data,ids=new Set())=>childRecords(meta+parent+start+data,"root","r",ids);
+  const valid=entry({})+done;
+  assert.deepEqual(run(valid),{id:"child",rows:[counts(17,10,3,20)]});
+  for(const changes of [{root_turn_id:"wrong"},{thread_id:"grandchild"},{turn_id:"r"},{session_id:"foreign"},
+    {model:"unknown"},{turn_token_usage:{...u,cached_input_tokens:12}}])
+    assert.throws(()=>run(entry(changes)+done));
+  for(const bad of [done,entry({}),valid.trimEnd(),entry({})+valid]) assert.throws(()=>run(bad));
+  assert.throws(()=>run(valid,new Set(["reply"])));
+});
+
+test("V3.16 separates child costs and rejects incomplete accounting",async()=>{
+  const {metadata:expected,verify}=await import("./check-v316.mjs");
+  const rows=pairs();
+  const data={...report(rows),...expected,pairs:rows};
+  for(const p of rows){
+    p.base.usage=counts(200,120,40,240);
+    p.base.records.push({...p.base.records[0]});
+    p.base.childRecords=[1];
+    p.candidate.childRecords=[];
+  }
+  data.aggregate=aggregate(rows,true);
+  const check=verify(data);
+  assert.equal(check.children.base.threads,20);
+  assert.equal(check.children.base.total,2400);
+  assert.equal(check.children.candidate.total,0);
+  assert.equal(check.allAttempts.base.total,4800);
+  for (const bad of [[2],[-1],[0],["1"],undefined]) {
+    rows[0].base.childRecords=bad;
+    assert.throws(()=>verify(data));
+  }
+});
