@@ -119,7 +119,7 @@ function literal(lines: string[], wanted: Set<string>) {
 
 /** A numbered working set for a source already authorized and verified by trackedText. */
 export async function structure(root: string, projectKey: string, path: string, source: string, symbols: string[],
-  declarationsFirst = false, editName?: string): Promise<Result> {
+  declarationsFirst = false, editName?: string, hasContracts = false): Promise<Result> {
   const empty: Result = { text: "", partial: true, hits: [], cached: false, imports: [] };
   if (!safePath(path) || !source || Buffer.byteLength(source) > 192 * 1024 ||
     /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]|\r(?!\n)/u.test(source)) return empty;
@@ -172,7 +172,7 @@ export async function structure(root: string, projectKey: string, path: string, 
   // A single explicitly named edit in a larger typed file does not need
   // every use site, import or nearby declaration. Never select an overload,
   // a lexical fallback or an ambiguous property as a unique edit target.
-  if (editName && index && lines.length >= 40) {
+  if (editName && index && (hasContracts || lines.length >= 40)) {
     const decls = matches.filter(e => name(e) === editName && e[3] >= 0 && !e[5]);
     if (decls.length === 1 && decls[0][7]) {
       const [, , , start, end] = decls[0];

@@ -98,6 +98,15 @@ const state = metricsFields.extend({
     (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.delegatedAt) !== undefined))).max(48),
 }).strict().refine(validMatch);
 type State = z.infer<typeof state>;
+
+// Include potential cache misses. Tighten the cap when recent turns often
+// read again. Both optional enrichment and final admission use this rule.
+function contextLimit(s: State, now: number, budget: Pick<ContextBudget, "group" | "lookup">) {
+  const recent = s.permits.filter(r => r.settled && !r.denied && r.expires > now &&
+    r.context?.category === budget.group).slice(-8);
+  const costly = recent.length >= 3 && 2 * recent.filter(r => r.context?.readAgain).length >= recent.length;
+  return Math.min(costly ? 128 : 256, Math.floor(budget.lookup / (costly ? 3 : 2)) - 4);
+}
 // 48 receipts, 31 active dates and at most 4096 line digests per project.
 const maxStateBytes = 256 * 1024;
 const noWrite = Symbol("noWrite");
@@ -212,6 +221,9 @@ export class Project {
       }
     });
   }
+  async supplementLimit(group: ContextBudget["group"], lookup: number) {
+    return contextLimit(await this.load(), Date.now(), {group, lookup});
+  }
   // Only reuse previously delivered excerpts from a completed turn in
   // this session. A reference never becomes a new base or extends its TTL.
   async supply(key: string, files: number, hits: number, addedTokens: number,
@@ -228,15 +240,7 @@ export class Project {
           now - other.submittedAt < 10 * 60 * 1000 && other.expires > now));
       const a = s.assistance ??= { requests: 0, files: 0, hits: 0, addedTokens: 0 };
       if (!reuse && budget) {
-        // The hook suffix may still miss the cache in the second request.
-        // Tighten the budget when prior turns often read these targets again.
-        const recent = s.permits.filter(r => r.settled && !r.denied && r.expires > now &&
-          r.context?.category === budget.group).slice(-8);
-        const costly = recent.length >= 3 && 2 * recent.filter(r => r.context?.readAgain).length >= recent.length;
-        // Bound new input even for expensive estimated lookups. Reuse has
-        // already been checked, and a withheld excerpt cannot count as saved.
-        const cap = costly ? 128 : 256;
-        if (addedTokens > cap || (addedTokens + 4) * (costly ? 3 : 2) > budget.lookup) {
+        if (addedTokens > contextLimit(s, now, budget)) {
           p.withheld = true;
           a.withheld = (a.withheld ?? 0) + 1;
           return "withheld" as const;

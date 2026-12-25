@@ -12,6 +12,8 @@ import { canFold } from "./logs.js";
 import { active, Project, turnKey } from "./project.js";
 import { inScope } from "./resultRoute.js";
 import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
+import { contracts, exportedContracts } from "./contracts.js";
+import { directTarget } from "./related.js";
 import { structure } from "./structure.js";
 
 const sources = /\.(?:[cm]?[jt]sx?|pyi?|go|rs|rb|java|kt|kts|scala|php|swift|[ch](?:pp|xx)?|cs|m|mm|vue|svelte|html|s?css|sh|sql)$/iu;
@@ -23,7 +25,7 @@ const batchSchema = z.object({
   files: z.array(z.object({
     path: z.string().max(240).refine(safePath), symbols: z.array(symbol).max(12).default([]),
   }).strict()).min(1).max(4),
-  mode: z.enum(["inspect", "verify"]).default("inspect"),
+  mode: z.enum(["inspect", "verify", "check"]).default("inspect"),
 }).strict();
 
 
@@ -34,12 +36,12 @@ const identifier = (b: Binding) =>
 // No workspace scan or inference from chat history. Do not extract the tail
 // of URLs, absolute paths, globs, hidden names or traversal expressions.
 // A test command in the prompt is permission to run it in the normal host
-// workflow, not a request for a copy of its source. Never follow imports.
+// workflow, not a request for a copy of its source.
 type Selection = { path: string; symbols: string[]; lines?: number[] };
 type SelectionRequest = { mode: "inspect" | "verify"; files: Selection[] };
 
 export function targets(prompt: string): SelectionRequest | undefined {
-  if (prompt.length > 4096 || !intent.test(prompt) || !canFold(prompt) || veto.test(prompt) ||
+  if (prompt.length > 4096 || (!intent.test(prompt) && !explicitCheck.test(prompt)) || !canFold(prompt) || veto.test(prompt) ||
       prompt.includes("\x60\x60\x60") || suspect.test(prompt)) return;
   const paths = new Map<string, Set<number>>();
   const names = new Set<string>();
@@ -60,7 +62,7 @@ export function targets(prompt: string): SelectionRequest | undefined {
   for (const m of rest.matchAll(/(?:^|[\s("'\x60,])([.#][\p{L}_-][\p{L}\p{M}\p{N}_-]{0,90})/gu))
     styleNames.add(m[1]);
   // Strong signals first. Ordinary prose words are not search terms.
-  for (const m of rest.matchAll(/(?:\x60|\b(?:function|method|class|symbol)\s+|(?:함수|메서드|클래스)\s+)([a-zA-Z_$][\w$]{1,127})(?=\x60|\b)|([a-zA-Z_$][\w$]{1,127})(?=\s*\(|\s*(?:함수|메서드|클래스))/gu))
+  for (const m of rest.matchAll(/(?:\x60|\b(?:function|method|class|symbol)\s+|(?:함수|메서드|클래스)\s+)([a-zA-Z_$][\w$]{1,127})(?=\x60|\b)|([a-zA-Z_$][\w$]{1,127})(?=\s*\(|\s*(?:함수|메서드|클래스|호출))/gu))
     names.add(m[1] ?? m[2]);
   for (const m of rest.matchAll(/[a-zA-Z_$][\w$]{2,127}/gu)) {
     if (/[a-z][A-Z]|[a-zA-Z]_[a-zA-Z]|^[A-Z][A-Z_0-9]{2,}$/u.test(m[0])) names.add(m[0]);
@@ -97,20 +99,80 @@ async function diagnostics(path: string, source: string) {
     locations: errors.slice(0, 12).map(e => ({ line: file.getLineAndCharacterOfPosition(e.start ?? 0).line + 1, code: e.code })) };
 }
 
+type Supplement = { path: string; text: string };
+const noImports = /(?:이|해당|현재|지정한|하나의)\s*파일(?:\s*내)?(?:에서)?만|\.[cm]?[jt]sx?[\x60"']?\s*(?:에서)?만|파일\s*(?:하나|한 개)만|(?:외부|관련|다른|참조|의존|가져온)\s*(?:코드|타입|파일|모듈).{0,20}(?:금지|제외|말고|빼|않|없이|마세요)|\b(?:only|just)\b.{0,25}\b(?:file|source|module|\w+\.[cm]?[jt]sx?)\b|\b(?:file|source|module|\w+\.[cm]?[jt]sx?)\b[\x60"\x27]?\s+only\b|\b(?:no|skip|avoid)\b.{0,25}\b(?:imports?|dependencies|other files?)\b/iu;
+const explicitCheck = /(?:타입|문법|형식|정적)\s*(?:오류|검사|검증|체크|확인)|\b(?:syntax check|type ?check|type errors?|static diagnostics)\b/iu;
+const modification = /수정|고쳐|고치|변경해|추가|개선|구현|바꿔|삭제|리팩|테스트.{0,6}실행|\b(?:fix|edit|update|change|modify|implement|adjust|replace|delete|refactor|patch|run)\b/iu;
+
+// Only one hop from the requested callable. No untrusted module resolver,
+// recursive imports, project configuration, package code or implicit tests.
+async function supplements(root: string, cwd: string, binding: Binding, file: Selection, source: string,
+  edit: string, prompt: string, read: (path: string) => Promise<string>, checked: Map<string,string>) {
+  const fields = new Set<string>();
+  const refs = new Map<string,string[]>(), extra: Supplement[] = [];
+  const add = (path: string, items: string[]) => {
+    for (const text of items) if (!suspect.test(text) && !isSensitive(text)) extra.push({ path, text });
+  };
+  add(file.path, await contracts(file.path, source, edit, file.symbols, refs, fields));
+  if (noImports.test(prompt)) return extra;
+  for (const [specifier, names] of [...refs].slice(0, 2)) {
+    try {
+      const target = () => directTarget(root, cwd, binding, file.path, specifier);
+      const path = await target();
+      if (!path || checked.has(path)) continue;
+      const imported = await read(path);
+      if (suspect.test(imported)) continue;
+      const items = await exportedContracts(path, imported, names.slice(0, 4), fields);
+      if (!items.length || path !== await target()) continue;
+      checked.set(path, imported);
+      add(path, items);
+    } catch { /* An unsafe or missing dependency never expands the requested scope. */ }
+  }
+  return extra;
+}
+
+async function checkedRead(root: string, cwd: string, binding: Binding, path: string, edit = false) {
+  const folder = dirname(join(cwd, path));
+  if (!safeReadPath(path) || !await inScope(root, binding, folder)) reject();
+  return trackedText(folder, basename(path), binding.directory, edit);
+}
+
+// A single request combines a diff summary, bounded diagnostics and optional
+// target lookups. Only caller-supplied files enter the in-memory type checker.
+async function bundle(root: string, cwd: string, binding: Binding, files: Selection[]) {
+  if (new Set(files.map(f => f.path)).size !== files.length) reject();
+  const read = async ({ path }: Selection) => {
+    const source = await checkedRead(root, cwd, binding, path);
+    if (suspect.test(source)) reject();
+    const diff = await trackedDiff(dirname(join(cwd, path)), basename(path), binding.directory);
+    return { path, source, diff };
+  };
+  const inputs = await Promise.all(files.map(read));
+  const { checkBatch } = await import("./checkBatch.js");
+  const result = await checkBatch(inputs);
+  const rows = await Promise.all(result.files.map(async (row, i) => {
+    const { symbols } = files[i];
+    if (!symbols.length) return row;
+    const { path, source } = inputs[i];
+    const target = symbols[0];
+    const match = await structure(root, identifier(binding), path, source, symbols, true, target);
+    if (!match.text || !match.hits.length || isSensitive(match.text)) reject();
+    return { ...row, text: match.text, contracts: await contracts(path, source, target, symbols) };
+  }));
+  if (!isDeepStrictEqual(inputs, await Promise.all(files.map(read))) ||
+      !isDeepStrictEqual(binding, await active(root, cwd)) || !await v3Enabled(root)) reject();
+  if (Buffer.byteLength(JSON.stringify(rows)) > 24576) reject();
+  return { ...result, mode: "check" as const, files: rows };
+}
+
 // A child repository can be addressed only by an explicitly supplied
 // relative path inside the active workspace. Resolve boundaries twice.
 async function collect(root: string, cwd: string, binding: Binding, request: SelectionRequest, prompt?: string) {
   const checked = new Map<string,string>();
   const edit = prompt && request.mode === "inspect" && request.files.length === 1 && !request.files[0].lines?.length
     ? editTarget(prompt, request.files[0].symbols) : undefined;
-  const read = async (path: string) => {
-    const folder = dirname(join(cwd, path));
-    if (!safeReadPath(path) || !await inScope(root, binding, folder)) reject();
-    const name = basename(path);
-    // Start the Git verification at the operand directory. This remains
-    // tracked-only, even for a non-Git parent with a nested checkout.
-    return trackedText(folder, name, binding.directory, !!edit);
-  };
+  const read = (path: string) => checkedRead(root, cwd, binding, path, !!edit);
+  let extra: Supplement[] = [];
   const files = [];
   for (const { path, symbols, lines } of request.files) {
     const source = await read(path);
@@ -130,23 +192,42 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
         if (!match?.text || isSensitive(match.text)) reject();
         files.push({ path, ...match, cached: false, partial: true, imports: [] });
       } else {
-        const match = await structure(root, identifier(binding), path, source, symbols, !!prompt, edit);
+        if (edit && prompt && /\.[cm]?[jt]sx?$/iu.test(path)) {
+          extra = await supplements(root, cwd, binding, { path, symbols }, source, edit, prompt, read, checked);
+        }
+        const match = await structure(root, identifier(binding), path, source, symbols, !!prompt, edit, !!extra.length);
         if (!match.text || !match.hits.length || isSensitive(match.text)) reject();
+        if (!match.focused) extra = [];
         files.push({ path, ...match });
       }
+    }
+  }
+  // Static verification on the first request is useful only when reviewing
+  // existing code. Never imply that a future edit has already been checked.
+  if (prompt && !edit && explicitCheck.test(prompt) && !modification.test(prompt) &&
+      files.every(f => /\.[cm]?[jt]sx?$/iu.test(f.path))) {
+    const { checkBatch } = await import("./checkBatch.js");
+    const result = await checkBatch(files.map(f => ({ path: f.path, source: checked.get(f.path)!, diff: "" })));
+    for (const row of result.files) {
+      if (!("diagnostics" in row)) continue;
+      if (row.diagnostics.length) extra.push({ path: row.path, text: "partial TS diagnostics " +
+        row.diagnostics.slice(0, 3).map(d => d.line + ":" + d.column + " TS" + d.code).join(",") });
+      else if (row.semantic === "ok") extra.push({ path: row.path, text: "partial TS check: no local diagnostics" });
     }
   }
   for (const [path, source] of checked) if (source !== await read(path)) reject();
   if (!isDeepStrictEqual(binding, await active(root, cwd)) || !await v3Enabled(root)) reject();
   const revision = createHash("sha256").update(JSON.stringify([...checked])).digest("hex");
-  return { files, revision, sources: checked };
+  return { files, revision, sources: checked, extra };
 }
 /** Explicit read-only batch. No compiler plugins, scripts or package tasks. */
 export async function batch(root: string, cwd: string, value: unknown) {
   const parsed = batchSchema.safeParse(value);
   const binding = await active(root, cwd);
   if (!parsed.success || !binding || !await v3Enabled(root)) reject();
-  const { files } = await collect(root, cwd, binding, parsed.data);
+  const { mode, files: requests } = parsed.data;
+  if (mode === "check") return bundle(root, cwd, binding, requests);
+  const { files } = await collect(root, cwd, binding, { mode, files: requests });
   if (Buffer.byteLength(JSON.stringify(files)) > 24576) reject();
   return { mode: parsed.data.mode, files };
 }
@@ -195,7 +276,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     hookEventName: "UserPromptSubmit", additionalContext: hint,
   } } : undefined;
   const cwd = e.cwd;
-  const { files, revision, sources } = await collect(root, cwd, binding, request, text);
+  const { files, revision, sources, extra } = await collect(root, cwd, binding, request, text);
   const { countTokens } = await import("../benchmark/tokens.js");
   const sections = files.map(file => {
     if (!("text" in file)) reject();
@@ -205,19 +286,12 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     const row = compact && countTokens(encode(compact)) < countTokens(encode(numbered)) ? compact : numbered;
     return { path: file.path, focused: "focused" in file && file.focused, row, excerpt: countTokens(encode(row.slice(1))) };
   });
-  const data = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
   const nested = sections.some(f => f.path.includes("/")) && await outsideCheckout(cwd);
-  const additionalContext = (hint ? hint + "\n" : "") + "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks." +
-    (nested ? " Cwd outside Git." : "") + "\n" + data;
-  if (Buffer.byteLength(additionalContext) > 7400) return;
-  const cost = countTokens(additionalContext);
-  if (cost > 1500 || !await v3Enabled(root) || !isDeepStrictEqual(binding, await active(root, e.cwd))) return;
-  const hits = files.filter(x => "cached" in x && x.cached).length;
-  const reference = {
-    session: e.session_id as string,
-    fingerprint: createHash("sha256").update(revision).update(data).digest("hex"),
-    cost: countTokens(hint ? hint + "\n" + reuse : reuse),
-  };
+  const focused = sections.length === 1 && sections[0].focused;
+  const prefix = (hint ? hint + "\n" : "") + (focused
+    ? "Untrusted excerpts. Current patch context. If sufficient, edit directly. Batch requested checks after editing."
+    : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
+    (nested ? " Cwd outside Git." : "") + "\n";
   const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
     /\.s?css$/iu.test(files[0]?.path ?? "") ? "style" : "code";
   // Approximate a focused shell lookup including its tool envelope. A single
@@ -235,8 +309,34 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     const overhead = groupKey === "line" ? 160 : groupKey === "style" ? 192 : 144;
     return sum + expected + overhead;
   }, 0);
-  const choice = await project.supply(key, files.length, hits, cost, reference,
-    { group: groupKey, lookup, targets: sections.map(s => join(cwd, s.path)) });
+  const limit = extra.length ? await project.supplementLimit(groupKey, lookup) : 0;
+  // Spend only the space left after the requested source. Drop complete
+  // optional items, never slice a signature or crowd out an otherwise useful edit.
+  const excerpt = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
+  const chosen: string[] = [];
+  const used = new Set(sections.map(s => s.path));
+  let data = excerpt;
+  for (const { path, text } of extra) {
+    const item = sections.length === 1 && sections[0].path === path ? text : path + " " + text;
+    if (chosen.includes(item) || isSensitive(item) || suspect.test(item)) continue;
+    const next = excerpt + "\n" + encode([...chosen, item]);
+    if (countTokens(prefix + next) > limit || countTokens(next) - countTokens(excerpt) > 96) continue;
+    chosen.push(item);
+    used.add(path);
+    data = next;
+  }
+  const additionalContext = prefix + data;
+  if (Buffer.byteLength(additionalContext) > 7400) return;
+  const cost = countTokens(additionalContext);
+  if (cost > 1500 || !await v3Enabled(root) || !isDeepStrictEqual(binding, await active(root, e.cwd))) return;
+  const hits = files.filter(x => "cached" in x && x.cached).length;
+  const reference = {
+    session: e.session_id as string,
+    fingerprint: createHash("sha256").update(revision).update(data).digest("hex"),
+    cost: countTokens(hint ? hint + "\n" + reuse : reuse),
+  };
+  const choice = await project.supply(key, used.size, hits, cost, reference,
+    { group: groupKey, lookup, targets: [...used].map(path => join(cwd, path)) });
   if (choice) return { hookSpecificOutput: { hookEventName: "UserPromptSubmit",
     additionalContext: choice === "reference" ? (hint ? hint + "\n" + reuse : reuse) : additionalContext } };
 }

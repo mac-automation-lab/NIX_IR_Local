@@ -99,6 +99,13 @@ async function findProject(cwd: string) {
   }
 }
 
+// A relative import may cross a nested repository boundary even when
+// both files live inside one active workspace. Require the same checkout.
+export async function sameCheckout(left: string, right: string) {
+  const base = await findProject(left);
+  return !!base && (left === right || base === await findProject(right));
+}
+
 // Use the same marker checks before giving a nested-workspace Git hint.
 export async function outsideCheckout(cwd: string) {
   return (await findProject(cwd)) === undefined;

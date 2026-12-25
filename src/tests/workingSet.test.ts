@@ -207,3 +207,81 @@ describe("explicit function edits in larger TypeScript files", () => {
       expect(await set(text)).toBeUndefined();
     });
 });
+
+describe("bounded TypeScript context and checks", () => {
+  const prompt = "src/cart.ts의 cartTotal 함수를 관련 타입까지 확인해서 수정해줘";
+  const rates = "export interface Line { amount:number; units:number }\n" +
+    "export function applyRate(row: Line, scale?: number): number { return row.amount * 789; }\n";
+  const cart = 'import {Line, applyRate} from "./rates.js";\n' +
+    "export function cartTotal(row: Line) {\n  return applyRate(row);\n}\n";
+  beforeEach(async () => {
+    await writeFile(join(cwd, "src/cart.ts"), cart);
+    await writeFile(join(cwd, "src/rates.ts"), rates);
+    git("add", "--", "src");
+  });
+  it("sends only a direct shape and signature, invalidating reuse on a signature change", async () => {
+    const reply = await set(prompt);
+    expect(reply).toContain("src/rates.ts Line{amount:number");
+    expect(reply).toContain("applyRate(row:Line,scale?:number):number");
+    expect(reply).not.toContain("789");
+    const project = new Project(root,(await active(root,cwd))!);
+    await project.rememberModel(turnKey({session_id:"session",turn_id:"turn"})!,
+      {input:90,cached:70,uncached:20,output:10,total:100,at:Date.now(),responses:2});
+    expect(await set(prompt, {turn_id:"same"})).toContain("Source unchanged");
+    await writeFile(join(cwd,"src/rates.ts"), rates.replace("789","790"));
+    expect(await set(prompt, {turn_id:"body"})).toEqual(reply);
+    await writeFile(join(cwd,"src/rates.ts"), rates.replace("scale?", "scale"));
+    const newer = await set(prompt, { turn_id:"next" });
+    expect(newer).toContain("applyRate(row:Line,scale:number):number");
+  });
+  it.each(["이 파일에서만", "only this file", "Read this file only", "src/cart.ts only", "skip imports"])("respects %s", async (restriction) => {
+    const result = await set(prompt + ". " + restriction);
+    expect(result).toContain("cartTotal");
+    expect(result).not.toContain("src/rates.ts");
+    expect(result).not.toContain("scale?");
+  });
+  it.each(["untracked","ambiguous","sensitive","excluded","nested","symlink"])("does not follow an unsafe import (%s)", async kind => {
+    const file = join(cwd,"src/rates.ts");
+    if (kind === "untracked") git("rm","--cached","src/rates.ts");
+    if (kind === "ambiguous") await writeFile(join(cwd,"src/rates.js"),rates);
+    if (kind === "sensitive") await writeFile(file,rates + "// example@example.com\n");
+    if (kind === "symlink") {
+      await rm(file);
+      await symlink(join(cwd,"tax.ts"),file);
+    }
+    if (kind === "excluded" || kind === "nested") {
+      const lib = join(cwd,"lib");
+      await mkdir(lib);
+      await writeFile(join(lib,"rates.ts"), rates);
+      await writeFile(join(cwd,"src/cart.ts"),cart.replace("./rates","../lib/rates"));
+      git("add","--","lib/rates.ts");
+      if (kind === "excluded") await disable(root,lib);
+      else {
+        git("-C",lib,"init","--quiet","--template=");
+        git("-C",lib,"add","--","rates.ts");
+      }
+    }
+    const response = await set(prompt);
+    expect(response).toContain("cartTotal");
+    expect(response).not.toMatch(/scale\?|rates\.ts Line/);
+  });
+  it("reports a cross-file error and change counts together with the selected code", async () => {
+    await writeFile(join(cwd,"src/rates.ts"), rates.replace("scale?", "scale"));
+    const paths = [{path:"src/cart.ts", symbols:["cartTotal"]}, {path:"src/rates.ts"}];
+    const result = await batch(root,cwd,{mode:"check", files:paths});
+    expect(result).toMatchObject({mode:"check", partial:true, files:[
+      { text:expect.stringContaining("return applyRate(row)"), semantic:"error", diagnostics:[{code:2554}] },
+      { added:1, removed:1, hunks:1, syntax:"ok" },
+    ]});
+    expect(JSON.stringify(result)).not.toContain("789");
+    await expect(batch(root,cwd,{mode:"check",files:[paths[0],paths[0]]})).rejects.toThrow();
+    await disable(root,join(cwd,"src"));
+    await expect(batch(root,cwd,{mode:"check",files:paths})).rejects.toThrow();
+  });
+  it("reports a bounded static diagnostic only on a check of existing code", async () => {
+    await writeFile(join(cwd, "src/cart.ts"), "export function cartTotal(): number { return false; }\n");
+    expect(targets("Type check function cartTotal in src/cart.ts")).toBeDefined();
+    expect(await set("src/cart.ts의 cartTotal 함수 타입 검사해줘")).toContain("TS2322");
+    expect(await set("src/cart.ts의 cartTotal 함수 수정 후 타입 검사해줘", {turn_id:"new"})).not.toContain("TS2322");
+  });
+});
