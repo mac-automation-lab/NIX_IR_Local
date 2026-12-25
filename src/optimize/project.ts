@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { snapshotLock } from "../host/snapshotLock.js";
 import { z } from "zod";
 import { compressionEnabled, lookup, optimizationEnabled, type Binding } from "../auto/bindings.js";
 import { isSensitive } from "../compress/rules.js";
 import { IRFailure } from "../schema/safety.js";
+import { VERSION } from "../version.js";
 import { emptyCounters, report, skipReason, statsSchema, tally, type ReadKind, type SkipReason } from "./metrics.js";
 
 export type { SkipReason } from "./metrics.js";
@@ -134,11 +135,11 @@ async function location(root: string, project: Binding, create: boolean) {
   return join(dir, projectDigest(project)+".json");
 }
 
-async function readProfile(path: string): Promise<unknown> {
+async function readProfile(path: string, limit = maxStateBytes): Promise<unknown> {
   const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const s = await file.stat();
-    if (!s.isFile() || s.uid !== process.getuid!() || (s.mode & 0o077) || s.nlink !== 1 || s.size > maxStateBytes) invalid();
+    if (!s.isFile() || s.uid !== process.getuid!() || (s.mode & 0o077) || s.nlink !== 1 || s.size > limit) invalid();
     return JSON.parse(await file.readFile("utf8"));
   } finally {
     await file.close();
@@ -158,6 +159,23 @@ async function read(path: string): Promise<State> {
 
 export class Project {
   constructor(private root: string, private project: Binding) {}
+
+  // Keep one optional, bounded observation per event outside the strict
+  // profile schema. Older installed hooks can continue reading the profile.
+  // Neither permissions nor usage calculations ever consult these files.
+  async observeHook(event: "submit" | "post", key: string) {
+    try {
+      const path = await location(this.root, this.project, false);
+      if (dirname(path) !== join(this.root, liveName)) return;
+      const stamp = observation.parse({ event, key, profile: projectDigest(this.project),
+        version: VERSION, at: Date.now() });
+      const temp = path + "." + randomUUID();
+      try {
+        await writeFile(temp, JSON.stringify(stamp), { flag: "wx", mode: 0o600 });
+        await rename(temp, path + "." + event);
+      } finally { await rm(temp, { force: true }); }
+    } catch { /* Diagnostic failures cannot change a hook's decision. */ }
+  }
 
   private async load(): Promise<State> {
     const path = await location(this.root,this.project,true);
@@ -554,6 +572,15 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
   return result;
 }
 
+// An old receipt without its own delta can only prove a measured zero if it
+// observed a result and never folded one. Keep diagnostics and sync aligned.
+export function pendingSince(p: State["permits"][number]) {
+  const since = p.submittedAt ?? p.delegatedAt;
+  const zero = !p.folded && p.submittedAt && p.postAt && p.submittedAt <= p.postAt;
+  if (p.settled || !since || (p.autoSaved === undefined && !zero) || since > p.expires) return;
+  return since;
+}
+
 // Composer may discover several completions while the user is away. Match the
 // full profile digest and the turn receipt, never the selected menu row.
 export async function pendingUsage(root: string) {
@@ -568,9 +595,8 @@ export async function pendingUsage(root: string) {
     if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
     const data = await read(join(dir, name)).catch(() => undefined);
     for (const p of data?.permits ?? []) {
-      const since = p.submittedAt ?? p.delegatedAt;
-      const zero = !p.folded && p.submittedAt && p.postAt && p.submittedAt <= p.postAt;
-      if (p.settled || !since || (p.autoSaved === undefined && !zero) || since > p.expires) continue;
+      const since = pendingSince(p);
+      if (!since) continue;
       if (pending.has(p.key)) ambiguous.add(p.key);
       pending.set(p.key, { profile: name.slice(0, 64), since, expires: p.expires });
     }
@@ -584,12 +610,46 @@ export { projectDigest, readDashboard };
 // Existing profiles can contain both field and verification runs. Preserve the
 // old counters as an unclassified archive instead of guessing by project name.
 const liveName = ".live-v312";
+const observation = z.object({
+  event: z.enum(["submit", "post"]), key: digest, profile: digest,
+  version: z.string().regex(/^\d{1,6}\.\d{1,6}\.\d{1,6}$/u), at: count.positive(),
+}).strict();
+
+// A missing profile is not a measured zero. Never create one for an audit.
+export async function usageAudit(root: string, binding: Binding) {
+  const path = await location(root, binding, false);
+  const live = dirname(path) === join(root, liveName);
+  const { stats, permits, matched, lastModel } = state.parse(await readProfile(path));
+  const keys = new Set(permits.map(p => p.key));
+  if (keys.size !== permits.length) invalid();
+  async function stamp(event: "submit" | "post") {
+    if (!live) return;
+    const raw = await readProfile(path + "." + event, 256).catch(() => undefined);
+    const item = observation.safeParse(raw).data;
+    if (!item || item.event !== event || item.profile !== projectDigest(binding) || item.at > Date.now()) return;
+    const receipt = permits.find(p => p.key === item.key);
+    const since = event === "submit" ? receipt?.submittedAt : receipt?.postAt;
+    if (receipt && since && since <= item.at && item.at <= receipt.expires) return item;
+  }
+  const [submit, post] = await Promise.all([stamp("submit"), stamp("post")]);
+  return { live, stats: report(stats), matched, lastModel, submit, post,
+    receipts: permits.map(({ key, submittedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied }) =>
+      ({ key, submittedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied })) };
+}
+
 async function privateDir(path: string) {
   const stat = await lstat(path).catch(err => {
     if (err.code !== "ENOENT") invalid();
   });
   if (stat && (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)) invalid();
   return !!stat;
+}
+
+export async function archivedAudit(root: string, binding: Binding) {
+  const dir = join(root, ".v2");
+  if (!await privateDir(root) || !await privateDir(dir)) return;
+  const { data, stats } = await readDashboard(join(dir, projectDigest(binding) + ".json"));
+  return { stats, matched: data.matched, lastModel: data.lastModel };
 }
 
 export async function usageDirectory(root: string) {

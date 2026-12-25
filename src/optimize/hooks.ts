@@ -101,6 +101,7 @@ export async function submitted(root: string, e: Event) {
     const enabled = canFold(e.prompt);
     await project.permit(key, enabled, !enabled && isSensitive(e.prompt) ? "sensitive_detected" : "raw_requested",
       e.session_id as string);
+    if (e.hook_event_name === "UserPromptSubmit") await project.observeHook("submit", key);
   }
 }
 
@@ -135,6 +136,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
   if (!await valid()) return;
   const permission = await project.observeResult(key);
   if (permission === "missing_permit") return;
+  await project.observeHook("post", key);
   if (permission !== "allowed") {
     await project.skip(permission, key);
     return;

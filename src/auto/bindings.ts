@@ -362,3 +362,27 @@ export async function setDelegation(root: string, binding: Binding, receiver: st
     if (dir) await remove(join(dir, delegationFile(receiver)));
   }
 }
+
+// An explicit list of relative paths is a user setting, not a learned
+// transcript. This registry cannot be configured by files in a checkout.
+function locatorFile(binding: Binding, cwd: string) {
+  return key(JSON.stringify([binding.directory,binding.project,cwd])) + ".locations";
+}
+export async function locationPaths(root: string, binding: Binding, cwd: string) {
+  const dir = await registry(root);
+  if (!dir) return [];
+  const list = await read(join(dir, locatorFile(binding,cwd)), z.string().max(240));
+  return list ? list.split("\n") : [];
+}
+export async function saveLocationPaths(root: string, binding: Binding, cwd: string, paths: string[]) {
+  const name = locatorFile(binding,cwd);
+  if (!paths.length) {
+    const dir = await registry(root);
+    if (dir) await remove(join(dir, name));
+    return;
+  }
+  const data = paths.join("\n");
+  if (data.length > 240 || Buffer.byteLength(JSON.stringify(data)) > 256)
+    throw new IRFailure("INVALID_BINDING", "auto");
+  await write(root, name, data);
+}

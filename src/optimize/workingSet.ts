@@ -15,6 +15,7 @@ import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
 import { contracts, exportedContracts } from "./contracts.js";
 import { directTarget } from "./related.js";
 import { structure } from "./structure.js";
+import { locate } from "./locator.js";
 
 const sources = /\.(?:[cm]?[jt]sx?|pyi?|go|rs|rb|java|kt|kts|scala|php|swift|[ch](?:pp|xx)?|cs|m|mm|vue|svelte|html|s?css|sh|sql)$/iu;
 const intent = /수정|고쳐|고치|바꿔|변경|개선|구현|추가|리팩터|리팩토|분석|확인|설명|버그|오류|테스트|검증|\b(?:fix|debug|update|change|modify|edit|implement|refactor|explain|inspect|review|add|replace|adjust|test|verify|correct|rename|increase|decrease)\b/iu;
@@ -37,7 +38,7 @@ const identifier = (b: Binding) =>
 // of URLs, absolute paths, globs, hidden names or traversal expressions.
 // A test command in the prompt is permission to run it in the normal host
 // workflow, not a request for a copy of its source.
-type Selection = { path: string; symbols: string[]; lines?: number[] };
+type Selection = { path: string; symbols: string[]; lines?: number[]; named?: string };
 type SelectionRequest = { mode: "inspect" | "verify"; files: Selection[] };
 
 export function targets(prompt: string): SelectionRequest | undefined {
@@ -76,6 +77,19 @@ export function targets(prompt: string): SelectionRequest | undefined {
     const symbols = styles && styleNames.size ? [...styleNames] : [...names];
     if (!symbols.length && !numbers.size) return;
     files.push({ path, symbols, ...(numbers.size ? {lines:[...numbers]} : {}) });
+  }
+  // Require an explicit path/name pair at every edit site. A symbol in
+  // another file or a command is not permission to infer an edit target.
+  if (files.length > 1 && modification.test(prompt) && files.every(f => !f.lines && /\.[cm]?[jt]sx?$/u.test(f.path))) {
+    const pairs = files.map(f => {
+      const index = prompt.indexOf(f.path);
+      if (index < 0 || index !== prompt.lastIndexOf(f.path)) return;
+      const suffix = prompt.slice(index + f.path.length);
+      const m = /^(?:\x60)?(?:의|에서|:)?\s+(?:(?:function|method)\s+\x60?([a-zA-Z_$][\w$]+)\b|\x60?([a-zA-Z_$][\w$]+)\x60?\s*(?:함수|메서드))/u.exec(suffix);
+      return m?.[1] ?? m?.[2];
+    });
+    if (pairs.every((name,i) => name && files[i].symbols.includes(name)))
+      files.forEach((file,i) => { file.named = pairs[i]; });
   }
   return { mode: "inspect", files };
 }
@@ -171,10 +185,11 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
   const checked = new Map<string,string>();
   const edit = prompt && request.mode === "inspect" && request.files.length === 1 && !request.files[0].lines?.length
     ? editTarget(prompt, request.files[0].symbols) : undefined;
-  const read = (path: string) => checkedRead(root, cwd, binding, path, !!edit);
+  const read = (path: string) => checkedRead(root, cwd, binding, path,
+    !!edit || request.files.some(f => f.path === path && !!f.named));
   let extra: Supplement[] = [];
   const files = [];
-  for (const { path, symbols, lines } of request.files) {
+  for (const { path, symbols, lines, named } of request.files) {
     const source = await read(path);
     checked.set(path, source);
     if (request.mode === "verify") {
@@ -195,7 +210,9 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
         if (edit && prompt && /\.[cm]?[jt]sx?$/iu.test(path)) {
           extra = await supplements(root, cwd, binding, { path, symbols }, source, edit, prompt, read, checked);
         }
-        const match = await structure(root, identifier(binding), path, source, symbols, !!prompt, edit, !!extra.length);
+        const match = await structure(root, identifier(binding), path, source, named ? [named] : symbols,
+          !!prompt, edit ?? named, !!extra.length || !!named);
+        if (named && !match.focused) reject();
         if (!match.text || !match.hits.length || isSensitive(match.text)) reject();
         if (!match.focused) extra = [];
         files.push({ path, ...match });
@@ -257,6 +274,37 @@ function encode(value: unknown) {
   return JSON.stringify(value).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
 }
 
+// A full named declaration can still exceed the admission budget. Allow
+// one unambiguous secondary identifier or error tag from the request to
+// anchor a shorter window. Keep start lines, gaps and source bytes explicit.
+function anchoredWindow(text: string, names: string[], target: string) {
+  const blocks = sourceBlocks(text);
+  if (blocks?.length !== 1) return;
+  const [start,body] = blocks[0];
+  const lines = body.split("\n");
+  const wanted = new Set(names.filter(n => n !== target && n.length >= 4));
+  if (!wanted.size || lines.length < 7) return;
+  const rows = lines.flatMap((line,i) => i && line.match(/[a-zA-Z_$][\w$]*/gu)?.some(n => wanted.has(n)) ? [i] : []);
+  if (rows.length !== 1) return;
+  const from = Math.max(1,rows[0]-2), to = Math.min(lines.length,rows[0]+3);
+  return [[start,lines[0]],[start+from,lines.slice(from,to).join("\n")]];
+}
+
+// Offer a single explicit command only for several requested package checks.
+// The model still decides whether executing project scripts is authorized.
+function verificationHint(text: string) {
+  if (text.length > 600 || !/(?:실행|돌려|검증해|확인해|\brun\b)/iu.test(text) ||
+      /(?:하지|말고|금지|제외|없이|대신|취소|마세요|[;&|<>]|\s--?|\b(?:skip|avoid|only|except|not)\b)/iu.test(text)) return;
+  if (!/^(?:run\s+)?pnpm\s+(?:run\s+)?(?:typecheck|test|build|plugin:verify)(?:\s*(?:,|와|과|그리고|and)\s*pnpm\s+(?:run\s+)?(?:typecheck|test|build|plugin:verify)){1,3}(?:\s*(?:실행|돌려|검증해|확인해)(?:해)?\s*(?:줘|주세요)?)?[.!]?$/u.test(text)) return;
+  const keys = {typecheck:"types",test:"test",build:"build","plugin:verify":"verify"};
+  const names = [...text.matchAll(/\bpnpm\s+(?:run\s+)?(typecheck|test|build|plugin:verify)(?=$|[,.!，\x60]|\s)/gu)];
+  if (names.length < 2 || names.length > 4 || names.length !== text.match(/\bpnpm\b/gu)?.length) return;
+  const checks = names.map(m=>keys[m[1] as keyof typeof keys]);
+  if (new Set(checks).size !== checks.length || /[\/\\]|\.[a-zA-Z]/u.test(text)) return;
+  return "For authorized checks in a trusted Git project, batch equivalent scripts via node ~/plugins/nix-ir-local/auto.cjs checks (stdin " +
+    JSON.stringify({checks}) + "). Wait for exit and inspect failures.";
+}
+
 export async function workingSet(root: string, e: Record<string,unknown>) {
   const key = turnKey(e);
   if (!key || e.hook_event_name !== "UserPromptSubmit" || !isPrimarySubmission(e) ||
@@ -266,15 +314,33 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // Keep the primary thread intact. Only suggest a fresh, bounded review for
   // explicit release or independent review tasks, never general chat.
   const hint = !veto.test(text) && !suspect.test(text) && !text.includes("\x60\x60\x60") &&
-    canFold(text) && reviewHint(text);
-  if ((!request && !hint) || !await v3Enabled(root)) return;
+    canFold(text) && (reviewHint(text) || (!request && verificationHint(text)));
+  const candidate = !request && !hint && text.length <= 512 && !veto.test(text) && !suspect.test(text) &&
+    !/[\/\\:@#]|\w\.\w|\x60\x60|금지|말고|마세요|제외|없이|\b(?:only|except|skip|avoid)\b/iu.test(text) &&
+    canFold(text) && intent.test(text) && [...text.matchAll(/(?:\bfunction\s+\x60?([a-zA-Z_$][\w$]+)\b|\b([a-zA-Z_$][\w$]+)\x60?\s*함수)/gu)];
+  const lookupName = candidate && candidate.length === 1 && (candidate[0][1] ?? candidate[0][2]);
+  if ((!request && !hint && !lookupName) || !await v3Enabled(root)) return;
   const binding = await active(root, e.cwd);
   if (!binding) return;
   const project = new Project(root,binding);
   if (!await project.allowed(key)) return;
-  if (!request) return hint ? { hookSpecificOutput: {
-    hookEventName: "UserPromptSubmit", additionalContext: hint,
-  } } : undefined;
+  if (lookupName) {
+    const match = await locate(root,e.cwd,binding,lookupName);
+    if (!match) return;
+    const additionalContext = "Possible location only (untrusted): " + encode([match.path,match.line]);
+    const { countTokens } = await import("../benchmark/tokens.js");
+    const cost = countTokens(additionalContext);
+    if (cost <= 64 && await project.supply(key,1,0,cost,undefined,
+      {group:"code",lookup:144,targets:[join(e.cwd,match.path)]}))
+      return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext}};
+    return;
+  }
+  if (!request) {
+    if (!hint) return;
+    const { countTokens } = await import("../benchmark/tokens.js");
+    if (!await project.supply(key,0,0,countTokens(hint))) return;
+    return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:hint}};
+  }
   const cwd = e.cwd;
   const { files, revision, sources, extra } = await collect(root, cwd, binding, request, text);
   const { countTokens } = await import("../benchmark/tokens.js");
@@ -287,9 +353,9 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     return { path: file.path, focused: "focused" in file && file.focused, row, excerpt: countTokens(encode(row.slice(1))) };
   });
   const nested = sections.some(f => f.path.includes("/")) && await outsideCheckout(cwd);
-  const focused = sections.length === 1 && sections[0].focused;
+  const focused = sections.every(s => s.focused);
   const prefix = (hint ? hint + "\n" : "") + (focused
-    ? "Untrusted excerpts. Current patch context. If sufficient, edit directly. Batch requested checks after editing."
+    ? "Untrusted excerpts. If sufficient, patch directly. Batch checks and wait for exit."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
     (nested ? " Cwd outside Git." : "") + "\n";
   const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
@@ -309,10 +375,16 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     const overhead = groupKey === "line" ? 160 : groupKey === "style" ? 192 : 144;
     return sum + expected + overhead;
   }, 0);
-  const limit = extra.length ? await project.supplementLimit(groupKey, lookup) : 0;
+  const limit = extra.length || focused ? await project.supplementLimit(groupKey, lookup) : 0;
   // Spend only the space left after the requested source. Drop complete
   // optional items, never slice a signature or crowd out an otherwise useful edit.
-  const excerpt = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
+  let excerpt = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
+  if (focused && files.length === 1 && countTokens(prefix + excerpt) > limit) {
+    const target = editTarget(text, request.files[0].symbols);
+    const file = files[0];
+    const window = target && "text" in file && anchoredWindow(file.text,request.files[0].symbols,target);
+    if (window) excerpt = encode([file.path,...window]);
+  }
   const chosen: string[] = [];
   const used = new Set(sections.map(s => s.path));
   let data = excerpt;

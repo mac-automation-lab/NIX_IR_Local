@@ -1,0 +1,299 @@
+// A fresh Codex home per arm. Only --live copies authentication and starts
+// a thread. The --probe path ends after hooks/list, before thread/start.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { setTimeout as delay } from "node:timers/promises";
+import { codexHome, desktopCLI } from "./installed-hooks.mjs";
+import { versions, model, effort, counts, plus, empty } from "./check-v314.mjs";
+
+const privateFile = { mode:0o600, flag:"wx" };
+const hookFile = "hooks/hooks.json";
+const id = "nix-ir-local@personal";
+
+async function payload(path, version) {
+  const files = new Map();
+  async function walk(sub) {
+    for (const entry of await readdir(join(path,sub),{withFileTypes:true})) {
+      const key = join(sub,entry.name);
+      if (entry.isDirectory()) await walk(key);
+      else {
+        assert.ok(entry.isFile());
+        files.set(key,await readFile(join(path,key)));
+      }
+    }
+  }
+  await walk("");
+  for (const key of ["plugin.json",".codex-plugin/plugin.json"]) {
+    const data = JSON.parse(files.get(key));
+    assert.equal(data.name,"nix-ir-local");
+    assert.equal(data.version,version);
+  }
+  assert.ok(files.has("auto.cjs") && files.has("server.cjs"));
+  return files;
+}
+
+async function approved(path) {
+  const sections = (await readFile(path,"utf8")).split(/(?=^\[)/mu)
+    .filter(s=>s.startsWith('[plugins."'+id+'"]') || s.startsWith('[hooks.state."'+id+':hooks/hooks.json:'));
+  assert.equal(sections.length,4);
+  return sections.map(section=>section.split("\n").filter((line,i)=>
+    i===0 || /^(?:trusted_hash|trusted_content_hash|enabled)\s*=/u.test(line)).join("\n")).join("\n\n")+"\n";
+}
+
+// Capture only the installed baseline and the four scoped review sections.
+// Never overwrite an earlier snapshot, write a review, or invoke a hook.
+export async function saveBase(root,ctx) {
+  const dir=join(root,".deploy/v314");
+  const base=await payload(join(codexHome,"plugins/cache/personal/nix-ir-local",versions.base),versions.base);
+  const config=await approved(join(codexHome,"config.toml"));
+  await trial(ctx,"base",{base,config:{base:config}});
+  await mkdir(dir,{recursive:true,mode:0o700});
+  await mkdir(join(dir,"base"),{mode:0o700});
+  for (const [name,bytes] of base) {
+    const path=join(dir,"base",name);
+    await mkdir(dirname(path),{recursive:true,mode:0o700});
+    await writeFile(path,bytes,privateFile);
+  }
+  await writeFile(join(dir,"base-profile.toml"),config,privateFile);
+}
+
+export async function profiles(root) {
+  const host = execFileSync(desktopCLI,["--version"],{stdio:"pipe",encoding:"utf8"}).trim();
+  assert.match(host,/^codex-cli \d+\.\d+\.\d+(?:-alpha[.\d]+)?$/u);
+  const config = {
+    base:await approved(join(root,".deploy/v314/base-profile.toml")),
+    candidate:await approved(join(codexHome,"config.toml")),
+  };
+  const base = await payload(join(root,".deploy/v314/base"),versions.base);
+  const candidate = await payload(join(root,"dist/plugins/nix-ir-local"),versions.candidate);
+  // Reuse only the reviewed launcher paths, and only for otherwise identical
+  // hooks. No edits to hook approvals or to any user's plugin are made here.
+  const portable = JSON.parse(candidate.get(hookFile)), installed = JSON.parse(base.get(hookFile));
+  for (const [event,mode] of [["SessionStart","session"],["UserPromptSubmit","hook"],["PostToolUse","result"]]) {
+    const command = ' "$PLUGIN_ROOT/auto.cjs" '+mode;
+    const entry = portable.hooks[event][0].hooks[0];
+    assert.equal(entry.command,"node"+command);
+    entry.command = installed.hooks[event][0].hooks[0].command;
+    assert.ok(entry.command.endsWith(command));
+  }
+  assert.deepEqual(portable,installed);
+  candidate.set(hookFile,base.get(hookFile));
+  for (const key of ["mcp.json",".mcp.json"]) {
+    const launcher = JSON.parse(base.get(key)).mcpServers["nix-ir-local"];
+    assert.ok(["node",process.execPath].includes(launcher.command));
+    assert.deepEqual(launcher.args,["./server.cjs"]);
+    assert.equal(launcher.cwd,"./");
+    candidate.set(key,base.get(key));
+  }
+  const digest = files => {
+    const h = createHash("sha256");
+    for (const key of [...files.keys()].sort()) {
+      h.update(key+"\0"+files.get(key).length+"\0").update(files.get(key));
+    }
+    return h.digest("hex");
+  };
+  const protocol=new Map();
+  for (const name of ["host","tasks","verify","check"]) {
+    protocol.set(name,await readFile(join(root,"scripts",name+"-v314.mjs")));
+  }
+  return {host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
+}
+
+async function profile(ctx, key, data, live) {
+  const home = ctx.env.CODEX_HOME;
+  if (live) await writeFile(join(home,"auth.json"),await readFile(join(codexHome,"auth.json")),privateFile);
+  await writeFile(join(home,"config.toml"),data.config[key],privateFile);
+  const plugin = join(home,"plugins/cache/personal/nix-ir-local",versions[key]);
+  for (const [name,bytes] of data[key]) {
+    const path = join(plugin,name);
+    await mkdir(dirname(path),{recursive:true,mode:0o700});
+    await writeFile(path,bytes,privateFile);
+  }
+  return join(plugin,hookFile);
+}
+
+// Only native response units, never a sum of cumulative notifications. Check
+// them against BOTH native running totals and the terminal RPC counters.
+export function records(text, thread, turn) {
+  const seen = new Map();
+  let total = empty();
+  for (const line of text.split("\n")) {
+    if (!line.includes('"token_usage_record"')) continue;
+    const {type,payload:p} = JSON.parse(line);
+    if (type!=="token_usage_record") continue;
+    assert.ok(p.thread_id===thread && p.session_id===thread && p.turn_id===turn && p.model===model);
+    assert.ok(typeof p.response_id==="string" && p.response_id);
+    const normalize = u => counts(u.input_tokens,u.cached_input_tokens,u.output_tokens,u.total_tokens);
+    const row = normalize(p.usage);
+    if (seen.has(p.response_id)) {
+      assert.deepEqual(seen.get(p.response_id),row);
+      continue;
+    }
+    total = plus(total,row);
+    assert.deepEqual(normalize(p.thread_token_usage),total);
+    assert.deepEqual(normalize(p.turn_token_usage),total);
+    seen.set(p.response_id,row);
+  }
+  return {rows:[...seen.values()],total};
+}
+
+async function native(home,thread,turn,usage) {
+  // app-server can flush the file slightly after turn/completed.
+  const dir = join(home,"sessions");
+  for (let i=0;i<40;i++) {
+    const files = (await readdir(dir,{recursive:true}).catch(()=>[])).filter(p=>p.endsWith("-"+thread+".jsonl"));
+    if (files.length===1) {
+      const path = join(dir,files[0]);
+      const stat = await lstat(path);
+      assert.ok(stat.isFile() && stat.nlink===1 && stat.size<32*1024*1024 && await realpath(path)===path);
+      const raw = await readFile(path,"utf8");
+      const result = records(raw.slice(0,raw.lastIndexOf("\n")+1),thread,turn);
+      if (result.rows.length && result.total.total===usage.total) {
+        assert.deepEqual(result.total,usage);
+        return result.rows;
+      }
+    }
+    await delay(100);
+  }
+  throw Error("No matching native usage");
+}
+
+export function verifiedSuite(item, task) {
+  const command = String(item.command);
+  const requested = task.command;
+  if (command !== requested && !["/bin/zsh","/bin/bash","/bin/sh","zsh","bash","sh"].some(shell =>
+      ["-lc","-c"].some(mode=>["'",'"'].some(q=>command===shell+" "+mode+" "+q+requested+q)))) return false;
+  const text = String(item.aggregatedOutput).replaceAll("\r\n","\n");
+  const rows = [...text.matchAll(/^\s*✓ ([\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?) \((\d+) tests?\) \d+ms\s*$/gmu)];
+  return rows.length===1 && rows[0][1]==="src/tests/"+task.suite+".test.ts" &&
+    Number(rows[0][2])===task.tests && /Test Files\s+1 passed\s+\(1\)/u.test(text) &&
+    new RegExp("Tests\\s+"+task.tests+" passed\\s+\\("+task.tests+"\\)").test(text);
+}
+
+export async function trial(ctx, key, data, task, signal) {
+  const {cwd,env} = ctx;
+  const home = env.CODEX_HOME;
+  const hookPath = await profile(ctx,key,data,Boolean(task));
+  signal?.throwIfAborted();
+  const child = spawn(desktopCLI,["app-server","--disable","apps","--disable","memories","--disable","remote_plugin",
+    "--disable","multi_agent","--disable","multi_agent_v2","-c",'web_search="disabled"',
+    "-c",'model_reasoning_effort="'+effort+'"',"-c","sandbox_workspace_write.network_access=false",
+    "-c","sandbox_workspace_write.exclude_tmpdir_env_var=false","-c","sandbox_workspace_write.exclude_slash_tmp=true"],
+    {cwd,env,stdio:["pipe","pipe","ignore"]});
+  child.on("error",()=>child.stdout.destroy());
+  child.stdin.on("error",()=>child.stdout.destroy());
+  const closed = new Promise(resolve=>child.once("close",resolve));
+  const abort = () => child.kill("SIGTERM");
+  signal?.addEventListener("abort",abort);
+  const timeout = setTimeout(()=>child.kill("SIGKILL"),task?240000:20000);
+  const send = (method,params,id) => child.stdin.write(JSON.stringify({method,params,id})+"\n");
+  let stage = "initialize", thread, turn, submissions=0, answered=false, tested;
+  const arm = {usage:empty(),records:[],commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
+    commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"initialize"};
+  try {
+    send("initialize",{clientInfo:{name:"nix_ir_pair",version:"3.14.0"},capabilities:{experimentalApi:true}},1);
+    for await (const line of createInterface({input:child.stdout})) {
+      const {method,params,result,id:rpc,error} = JSON.parse(line);
+      if (error || (method==="error" && !params.willRetry)) throw Error("Codex RPC failure");
+      assert.ok(!method || rpc==null);
+      if (rpc===1) {
+        assert.equal(result.codexHome,home);
+        send("initialized",{});
+        send("hooks/list",{cwds:[cwd]},2);
+      } else if (rpc===2) {
+        stage="hooks";
+        const row = result.data[0];
+        assert.ok(!row.errors.length);
+        assert.deepEqual(row.hooks.map(h=>h.eventName).sort(),["postToolUse","sessionStart","userPromptSubmit"]);
+        assert.ok(row.hooks.every(h=>h.enabled && h.sourcePath===hookPath && h.pluginId===id && h.trustStatus==="trusted"));
+        if (!task) return;
+        const auto = (...args) => JSON.parse(execFileSync(process.execPath,[join(dirname(hookPath),"../auto.cjs"),...args],
+          {cwd,env,stdio:"pipe",timeout:15000}));
+        for (const k of ["all","compression","optimize","v3"]) assert.equal(auto(k,"on")[k],true);
+        assert.equal(auto("split-usage").initialized,true);
+        assert.equal(auto("stats").commands,0);
+        // Persist for the duration of this isolated arm only, to read the
+        // per-response records that --ephemeral intentionally omits.
+        send("thread/start",{cwd,model,ephemeral:false,sandbox:"workspace-write",approvalPolicy:"never"},3);
+      } else if (rpc===3) {
+        stage="sandbox";
+        const p = result.sandbox;
+        assert.ok(result.cwd===cwd && result.model===model && result.modelProvider==="openai" && !result.thread.ephemeral);
+        assert.equal(result.reasoningEffort,effort);
+        assert.ok(p.type==="workspaceWrite" && !p.networkAccess && p.excludeSlashTmp && !p.excludeTmpdirEnvVar &&
+          p.writableRoots.every(path=>path===cwd || path===env.TMPDIR));
+        thread=result.thread.id;
+        stage="turn";
+        send("turn/start",{threadId:thread,input:[{type:"text",text:task.prompt,text_elements:[]}]},4);
+      } else if (rpc===4) turn=result.turn.id;
+      else if (!thread || params?.threadId!==thread) continue;
+      else if (method==="error" && params.willRetry) arm.retries++;
+      else if (method==="thread/tokenUsage/updated" && params.turnId===turn) {
+        const u=params.tokenUsage.total;
+        if (u.totalTokens) arm.usage=counts(u.inputTokens,u.cachedInputTokens,u.outputTokens,u.totalTokens);
+      } else if (method==="hook/completed") {
+        const h=params.run;
+        assert.ok(h.sourcePath===hookPath && h.status!=="failed");
+        if (h.eventName==="userPromptSubmit") {
+          submissions++;
+          assert.equal(h.status,"completed");
+          arm.sourceBytes=Buffer.byteLength(h.entries.filter(e=>e.kind==="context").map(e=>e.text).join("\n"));
+        }
+      } else if (method==="item/completed") {
+        const item=params.item;
+        if (item.type==="agentMessage") answered=Boolean(item.text.trim()) &&
+          (item.phase==null || ["final_answer","finalAnswer"].includes(item.phase));
+        if (item.type==="fileChange") {
+          arm.edits++;
+          if (item.status!=="completed") arm.failures++;
+          else tested=undefined;
+        } else if (item.type==="commandExecution") {
+          arm.commands++;
+          if (item.status!=="completed" || item.exitCode!==0) arm.failures++;
+          else if (item.cwd===cwd && String(item.command).includes(task.command)) {
+            // This records an attempted command only. Count and suite name
+            // are checked independently on the accepted final patch below.
+            tested=await task.check();
+          }
+        } else if (item.type==="mcpToolCall") {
+          arm.mcp++;
+          if (item.status!=="completed") arm.failures++;
+        }
+      } else if (method==="turn/completed") {
+        assert.ok(params.turn.status==="completed" && params.turn.id===turn && submissions===1);
+        arm.answer=answered;
+        stage="records";
+        arm.records=await native(home,thread,turn,arm.usage);
+        stage="quality";
+        const final = await task.check();
+        arm.patch=Boolean(final);
+        const proof=final && await task.retest();
+        arm.commandSeen=Boolean(tested && tested===final);
+        arm.tests=Boolean(proof && proof.hash===final && await task.check()===final &&
+          verifiedSuite({command:task.command,aggregatedOutput:proof.report},task));
+        arm.valid=arm.answer && arm.tests && arm.patch && arm.commandSeen;
+        arm.stage=arm.valid?"complete":stage;
+        return arm;
+      }
+    }
+    throw Error("CLI closed");
+  } catch (error) {
+    if (!task) throw Error(key+" probe failed at "+stage);
+    console.error(JSON.stringify({stage,code:error?.code??"host_error",
+      line:error?.stack?.match(/host-v314\.mjs:(\d+)/u)?.[1]}));
+    arm.stage=stage;
+    return arm;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort",abort);
+    child.stdin.end();
+    child.kill();
+    const kill = setTimeout(()=>child.kill("SIGKILL"),3000);
+    await closed;
+    clearTimeout(kill);
+  }
+}

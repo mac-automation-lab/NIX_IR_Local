@@ -1,6 +1,6 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.13.0` · Composer `3.12.0` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인** · `v3.14.0` · Composer `3.12.0` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
@@ -51,7 +51,25 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.12.0을 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
 3. **메뉴 막대에서 NIX를 여세요.** **전체**에는 최근 완료 턴과 A/B 비교가, **프로젝트별**에는 선택한 폴더의 사용량이 표시됩니다. 하단 **입력 현황**에는 해당 탭의 최근 입력이 최대 5건까지 표시됩니다. `⌃⌥⌘P`로 작성란 자동 처리를 잠시 멈추거나 재개합니다.
 
-### V3.13에서 달라진 점
+### V3.14에서 달라진 점
+
+**같은 대화에서 여러 함수와 검사 결과를 모을 수 있습니다.** 자동 선별은 기존 훅을 사용합니다. 실제 편집과 검사 실행은 현재 대화의 권한을 따릅니다.
+
+> src/cart.ts의 cartTotal 함수와 src/rates.ts의 getRate 함수를 수정하고 타입 검사와 테스트 결과를 함께 확인해 줘.
+
+| 하고 싶은 일 | 사용하는 방법 |
+|---|---|
+| 여러 함수의 위치와 내용 확인 | 위 예시처럼 파일명과 함수 이름을 쌍으로 적으세요. 긴 함수는 요청에 나온 고유 식별자 주변을 먼저 찾습니다. |
+| 파일명 없이 함수 찾기 | [위치 후보 등록](docs/REFERENCE.md#선택적으로-위치-후보-등록하기)으로 직접 허용한 파일에서만 위치를 찾습니다. 기본값은 꺼짐입니다. |
+| 같은 부분을 반복해서 읽는 비용 줄이기 | `gather`로 함수·줄 범위·변경 내역을 모읍니다. 같은 대화에서 이전 지문을 전달하면 달라진 구간만 다시 받습니다. |
+| 타입 검사와 테스트를 한 번에 확인 | `pnpm typecheck, pnpm test 실행해 줘`처럼 요청하면 훅이 `checks` 사용을 제안합니다. Codex가 사용 여부를 결정합니다. |
+| 이 대화에서 훅이 돌았는지 확인 | 프로젝트 폴더에서 `node ~/plugins/nix-ir-local/auto.cjs coverage`를 실행하세요. 설치 버전과 실제 관측된 입력·결과 훅 버전을 구별합니다. |
+
+[사용 예시와 제한](docs/REFERENCE.md#v314-조회와-검증) · [실측 결과](#개발-작업-실측) · [검증 방법](BENCHMARK.md#v314)
+
+<details>
+<summary>V3.13부터 지원하는 타입과 함수 선별</summary>
+
 
 **수정할 파일과 함수 이름을 함께 적으면** 필요한 선언과 관련 타입, 호출하는 함수의 매개변수·반환 타입을 한 번에 선별합니다. 기존 대화 안에서 작업하며 파일 수정 권한을 바꾸지 않습니다.
 
@@ -67,6 +85,8 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 **여러 파일을 한 번에 확인하려면** [일괄 조회와 점검](docs/REFERENCE.md#로컬-일괄-조회와-점검)의 `batch`에 `"mode":"check"`를 지정하세요. 최대 네 파일의 선택 구간, 구문·타입 진단과 Git 변경 줄 수를 함께 반환합니다.
 
 [자동 선별 범위](docs/REFERENCE.md#v313-타입과-함수-선별) · [개발 작업 실측](#개발-작업-실측) · [기존 자동 축약 규칙](docs/REFERENCE.md#v312-자동-처리-범위)
+
+</details>
 
 ## 대시보드 창
 
@@ -87,7 +107,7 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 | **별도 A/B 시험** | 검증 전용 환경에서 최적화를 끄고 켰을 때의 차이와 20% 목표 달성 여부 |
 | **이전 누적 기록** | 실사용과 시험을 구분할 수 없는 업데이트 전 누계와 프로젝트별 기록 |
 
-업데이트 직후 **실제 사용**은 0부터 집계합니다. 이전 기록과 직접 작성한 프로젝트 메모는 유지합니다. 일반 창에서 직접 시험용 요청을 보내면 실사용에 포함되므로 비교 시험은 아래 검증 명령으로 실행하세요.
+V3.12의 통계 분리를 처음 활성화할 때만 **실제 사용**을 0부터 집계합니다. V3.14로 업데이트해도 분리된 누계는 이어집니다. 이전 기록과 직접 작성한 프로젝트 메모는 유지합니다. 일반 창에서 직접 시험용 요청을 보내면 실사용에 포함되므로 비교 시험은 아래 검증 명령으로 실행하세요.
 
 **수치를 읽는 순서**
 
@@ -133,20 +153,22 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 
 ## 개발 작업 실측
 
-**기존 코드 두 건과 세 과제 합계에서 세 지표 모두 20% 이상 줄었습니다.** 새 예약 프로젝트는 비캐시 입력 절감률이 17.04%로 이 지표만 목표에 미달했습니다. 같은 모델에서 플러그인을 끈 조건(OFF)과 켠 조건(ON)을 비교했습니다.
+**V3.13 대비 세 지표를 모두 50% 줄이는 목표는 달성하지 못했습니다.** 두 버전 모두 플러그인을 켜고 같은 코드 수정과 테스트를 맡겼습니다. 아래는 과제 4개를 각 5회 비교한 본시험 40회의 합계입니다. 검증을 통과하지 못한 실행도 포함합니다.
 
-| 과제 | 전체 모델 토큰 | 비캐시 입력 | 환산 크레딧 | 응답 수 |
-|---|---:|---:|---:|---:|
-| 기존 코드 2건 | 90,549 → 62,083 (31.44% 감소) | 8,019 → 5,116 (36.20% 감소) | 3.09240 → 2.10470 (31.94% 감소) | 8 → 6 |
-| 새 예약 프로젝트 | 52,065 → 30,314 (41.78% 감소) | 2,600 → 2,157 (17.04% 감소) | 1.31264 → 0.90602 (30.98% 감소) | 5 → 3 |
-| **세 과제 합계** | 142,614 → 92,397 (35.21% 감소) | 10,619 → 7,273 (31.51% 감소) | 4.40504 → 3.01072 (31.65% 감소) | 13 → 9 |
+| 지표 | V3.13 | V3.14 | 변화 |
+|---|---:|---:|---:|
+| 전체 모델 토큰 | 763,127 | 668,122 | 12.45% 감소 |
+| 비캐시 입력 | 99,273 | 75,472 | 23.98% 감소 |
+| 환산 크레딧 | 32.71430 | 26.72726 | 18.30% 감소 |
+| 모델 응답 | 65 | 60 | 7.69% 감소 |
+| 도구 실행 | 59 | 49 | 16.95% 감소 |
 
-- 모델 응답은 13회에서 9회, 셸 명령은 8회에서 4회로 줄었습니다. 첫 응답의 비캐시 입력은 739토큰 늘었고 후속 응답에서는 4,085토큰 줄었습니다. 도구 출력이 접힌 건수는 0건입니다.
-- 과거 Git 이력에서 가져온 두 결함은 두 조건 모두 기준 수정본과 일치했고 14개 테스트를 통과했습니다. 예약 예제는 조건마다 8개 테스트가 통과했습니다.
-- 첫 과제에서 기준 파일 대조를 통과하지 못한 OFF 실행 한 번을 별도 공개했습니다. 위 표에는 짝이 맞는 6회만 사용했습니다. [추가 사용량과 전체 7회 기록](BENCHMARK.md#추가-실행과-비용)을 확인하세요.
-- 환산 크레딧은 고정 가중치로 계산한 추정치입니다. 실제 청구액은 확인하지 않았습니다. 응답 수는 Codex 사용량 갱신 횟수입니다. 프로젝트와 캐시 상태에 따라 결과가 달라집니다.
+- **양쪽이 모두 통과한 15쌍**에서는 전체 모델 토큰이 15.19%, 비캐시 입력이 21.53%, 환산 크레딧이 17.51% 줄었습니다.
+- 기준 수정과 테스트 검증을 통과한 실행은 V3.13이 16/20회, V3.14가 18/20회입니다. 배포 검사 과제의 5쌍은 모두 한쪽 이상이 통과하지 못해 15쌍 비교에서 빠졌습니다.
+- **하위 폴더 수정**에서는 응답이 20회에서 15회로 줄었지만 비캐시 입력은 34.24%, 환산 크레딧은 8.82% 늘었습니다.
+- 환산 크레딧은 고정 가중치를 적용한 추정치입니다. 긴 대화나 실제 배포 전체의 비용과는 다를 수 있습니다. 본시험 전 추가 사용량도 상세 결과에 공개했습니다.
 
-[측정 조건과 과제별 결과](BENCHMARK.md#v313) · [익명 계측 JSON](benchmarks/v3.13-live.json) · [검산 코드](scripts/check-v313.mjs)
+[조건과 과제별 결과](BENCHMARK.md#v314) · [익명 계측 JSON](benchmarks/v3.14-live.json) · [검산 코드](scripts/check-v314.mjs) · [V3.13의 OFF/ON 결과](BENCHMARK.md#v313)
 
 ## 배포 실측
 
@@ -239,25 +261,25 @@ pnpm install --frozen-lockfile
 pnpm typecheck && pnpm test && pnpm build
 pnpm -s plugin:build
 pnpm -s composer:build
-pnpm -s bench:v313:check
+pnpm -s bench:v314:check
 ```
 
 마지막 명령은 저장된 익명 카운터를 다시 계산합니다. 모델을 호출하거나 메뉴 통계를 바꾸지 않습니다. Composer 3.12의 개발 작업 비교는 [V3.12 측정](BENCHMARK.md#v312)을 표시합니다.
 
-- `pnpm -s bench:v313`은 Git 이력의 두 수정 과제와 새 회의실 예약 프로젝트에서 수정 전 실패와 기준 수정 후 통과를 검사합니다.
-- `pnpm -s bench:v313 --live`는 설치와 훅 검토가 끝난 환경에서 실제 모델을 사용합니다. 별도 작업 사본에서만 파일을 수정하고 검사합니다. 사용량이 발생하므로 [실험 조건](BENCHMARK.md#v313)을 먼저 확인하세요.
-- `node scripts/availability-fixture.mjs ./room-calendar`는 새 폴더에 예약 예제를 만듭니다. 기존 폴더는 덮어쓰지 않습니다.
+- `pnpm -s bench:v314`는 실제 Git 이력에서 가져온 수정 과제 2개와 결함을 다시 넣은 과제 2개에서 기존 테스트가 실패하고 기준 수정 후 통과하는지 확인합니다. 모델 호출은 없습니다.
+- `node --test scripts/verify-v314.test.mjs`는 사용량 중복 제거와 목표 판정을 검사합니다.
+- 실제 모델 시험은 사전 보관한 V3.13과 설치한 V3.14가 모두 필요합니다. [두 버전 비교 절차와 비용 범위](BENCHMARK.md#v314)를 먼저 확인하세요.
 
 설치 후에는 `pnpm -s plugin:verify`와 `pnpm -s hook:verify`로 로컬 연결을 검사할 수 있습니다.
 
-[상세 안내서](docs/REFERENCE.md) · [벤치마크와 한계](BENCHMARK.md#v313) · [기술 명세](NIX-IR-V1.md) · [공개 전 점검](docs/PUBLIC-RELEASE.md) · [고지](NOTICE)
+[상세 안내서](docs/REFERENCE.md) · [벤치마크와 한계](BENCHMARK.md#v314) · [기술 명세](NIX-IR-V1.md) · [공개 전 점검](docs/PUBLIC-RELEASE.md) · [고지](NOTICE)
 
 ## AI 크롤링용 리포트
 
 ```json
 {
   "name": "NIX-IR Local",
-  "version": "3.13.0",
+  "version": "3.14.0",
   "composer": "3.12.0",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
@@ -269,14 +291,28 @@ pnpm -s bench:v313:check
   "statistics": ["live", "separate A/B", "pre-upgrade mixed history"],
   "benchmark": {
     "model": "gpt-6.3-astra",
-    "reduction_positive": true,
+    "comparison": "3.13.0 ON vs 3.14.0 ON",
     "credits_estimated": true,
-    "paired_runs": 6,
-    "rejected_off_runs": 1,
-    "historical_fixes": {"pairs": 2, "passed_all_20pct": 2, "aggregate_passed": true, "reduction_pct": {"total_tokens": 31.44, "uncached_input": 36.2, "estimated_credits": 31.94}, "responses": {"off": 8, "on": 6}},
-    "room_calendar": {"pairs": 1, "passed_all_20pct": 0, "aggregate_passed": false, "reduction_pct": {"total_tokens": 41.78, "uncached_input": 17.04, "estimated_credits": 30.98}, "responses": {"off": 5, "on": 3}},
-    "combined": {"pairs": 3, "passed_all_20pct": 2, "aggregate_passed": true, "reduction_pct": {"total_tokens": 35.21, "uncached_input": 31.51, "estimated_credits": 31.65}, "responses": {"off": 13, "on": 9}},
-    "source": "benchmarks/v3.13-live.json"
+    "reduction_positive": true,
+    "tasks": 4,
+    "pairs": 20,
+    "passed_runs": {
+      "base": 16,
+      "candidate": 18
+    },
+    "all_attempts_reduction_pct": {
+      "total_tokens": 12.45,
+      "uncached_input": 23.98,
+      "estimated_credits": 18.3
+    },
+    "matched_pairs": 15,
+    "matched_reduction_pct": {
+      "total_tokens": 15.19,
+      "uncached_input": 21.53,
+      "estimated_credits": 17.51
+    },
+    "verified_50pct": false,
+    "source": "benchmarks/v3.14-live.json"
   }
 }
 ```

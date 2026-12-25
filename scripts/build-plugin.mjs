@@ -8,7 +8,8 @@ const out = "dist/plugins/nix-ir-local";
 const manifest = JSON.parse(await readFile(join(root, "plugin.json"), "utf8"));
 const mcp = JSON.parse(await readFile(join(root, "mcp.json"), "utf8"));
 const pkg = JSON.parse(await readFile("package.json", "utf8"));
-if (pkg.version !== manifest.version) throw Error("Plugin and package versions differ");
+const versionSource = await readFile("src/version.ts", "utf8");
+if (!versionSource.includes('export const VERSION = "' + pkg.version + '";') || pkg.version !== manifest.version) throw Error("Plugin and package versions differ");
 
 await rm(out, { recursive: true, force: true });
 await cp(root, out, { recursive: true });

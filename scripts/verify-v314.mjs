@@ -1,0 +1,117 @@
+// Requires the saved 3.13 installed payload at .deploy/v314/base, the built
+// dist/plugins/nix-ir-local candidate, installed dependencies and reviewed hooks.
+//   node scripts/verify-v314.mjs                     offline Git regression checks
+//   node scripts/verify-v314.mjs --save-base         before upgrading from approved 3.13
+//   node scripts/verify-v314.mjs --probe             local hooks/list only
+//   node scripts/verify-v314.mjs --live --pilot      first 4 pairs (8 model turns)
+//   node scripts/verify-v314.mjs --live --resume     continue exactly that run to 20 pairs
+//   node scripts/verify-v314.mjs --live              new full run (40 model turns)
+//   node scripts/check-v314.mjs .deploy/v314/run.json
+import assert from "node:assert/strict";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { aggregate, checkReport, empty, metadata, plan, types } from "./check-v314.mjs";
+import { profiles, saveBase, trial } from "./host-v314.mjs";
+import { isolated, prepare, root, tasks } from "./tasks-v314.mjs";
+
+const args=process.argv.slice(2).join(" ");
+assert.ok(["","--save-base","--probe","--live","--live --resume","--live --pilot"].includes(args));
+const live=args.startsWith("--live");
+const shutdown=new AbortController();
+for (const signal of ["SIGINT","SIGTERM","SIGHUP"]) process.on(signal,()=>shutdown.abort());
+if (live) assert.notEqual(process.env.NIX_IR_LOCAL_ONLY,"1");
+assert.deepEqual(tasks.map(t=>t.type),types);
+const dir=join(root,".deploy/v314"), run=join(dir,"run.json");
+const interrupted=()=>({usage:empty(),records:[],commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
+  commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"interrupted"});
+
+async function measure(data) {
+  const limit=args.endsWith("--pilot")?4:20;
+  const profile={...metadata,host:data.host,digests:data.digests};
+  const lock=join(dir,".running");
+  await mkdir(lock,{mode:0o700});
+  try {
+    let pairs=[];
+    if (args.endsWith("--resume")) {
+      const prior=JSON.parse(await readFile(run,"utf8"));
+      const {pairs:previous,aggregate:summary,...header}=prior;
+      assert.deepEqual(header,profile);
+      assert.deepEqual(summary,aggregate(previous));
+      assert.ok(previous.every(p=>[p.base,p.candidate].every(a=>a.records.length)),
+        "Interrupted or unmeasured schedule cannot be resumed");
+      pairs=previous;
+    } else {
+      // Exclusive create prevents any implicit replacement of pilot results.
+      await writeFile(run,"", {flag:"wx",mode:0o600});
+    }
+    let serial=Promise.resolve();
+    const save=()=>{
+      const bytes=JSON.stringify({...profile,pairs,aggregate:aggregate(pairs)},null,2)+"\n";
+      serial=serial.then(async()=>{
+        const path=run+"."+randomUUID();
+        await writeFile(path,bytes,{flag:"wx",mode:0o600});
+        await rename(path,run);
+      });
+      return serial;
+    };
+    let halt=false;
+    async function worker() {
+      while (!shutdown.signal.aborted && !halt && pairs.length<limit) {
+        const spec=plan[pairs.length];
+        const pair={...spec,base:interrupted(),candidate:interrupted()};
+        pairs.push(pair);
+        await save();
+        const task=tasks.find(t=>t.type===pair.type);
+        for (const key of spec.order) {
+          if (halt || shutdown.signal.aborted) return;
+          await isolated(async ctx=>{
+            const workload = await prepare(ctx,task);
+            shutdown.signal.throwIfAborted();
+            pair[key]=await trial(ctx,key,data,workload,shutdown.signal);
+            await save();
+          });
+          const {stage,usage,records,commands,commandSeen,tests,patch}=pair[key];
+          console.error(JSON.stringify({pair:pair.number,type:pair.type,key,stage,usage,responses:records.length,commands,commandSeen,tests,patch}));
+          if (!pair[key].valid && stage!=="quality") halt=true;
+        }
+      }
+    }
+    const workers=await Promise.allSettled([worker(),worker()]);
+    for (const result of workers) if (result.status==="rejected") throw result.reason;
+    const report=JSON.parse(await readFile(run,"utf8"));
+    checkReport(report);
+    console.log(JSON.stringify(report,null,2));
+    if (halt || shutdown.signal.aborted) {
+      console.error("Stopped after a host error or cancellation. All observed attempts retained.");
+      process.exitCode=1;
+    }
+  } finally { await rm(lock,{recursive:true,force:true}); }
+}
+
+async function main() {
+  if (args==="--save-base") {
+    await isolated(ctx=>saveBase(root,ctx));
+    console.log(JSON.stringify({verified:true,mode:"save-base",version:metadata.versions.base}));
+    return;
+  }
+  if (args!=="--probe") {
+    for (const task of tasks) await isolated(ctx=>prepare(ctx,task,true));
+    if (!live) {
+      console.log(JSON.stringify({verified:true,mode:"offline",tests:tasks.map(t=>t.tests)}));
+      return;
+    }
+  }
+  const data=await profiles(root);
+  for (const key of ["base","candidate"]) await isolated(ctx=>trial(ctx,key,data));
+  if (!live) console.log(JSON.stringify({verified:true,mode:"probe",host:data.host,digests:data.digests}));
+  else await measure(data);
+}
+try { await main(); }
+catch (error) {
+  if (!live) throw error;
+  console.error(JSON.stringify({code:error?.code??"trial_failed",line:error?.stack?.match(/(?:host|tasks|check|verify)-v314[.]mjs:[0-9]+/u)?.[0]}));
+  // RPC messages, terminal text and paths can contain private data.
+  console.error("Live run incomplete. Check offline regressions, --probe, login and checkpoint status.");
+  process.exitCode=1;
+}

@@ -120,6 +120,9 @@ async function project(cwd: string) {
 // secret scan for literals, assignments, unrecognized metadata and output.
 export function safeEditIndex(source: string) {
   const scanned = source
+    // A compiler cancellation interface initialized with an object is not
+    // an API credential. Keep scanning the initializer and the actual excerpt.
+    .replace(/^([ \t]*const[ \t]+)token:[ \t]*(?:[a-zA-Z_$][\w$]*\.)?CancellationToken[ \t]*=[ \t]*\{[ \t]*$/gmu, "$1cancel = {")
     .replace(/\btypeof\s+[a-zA-Z_$][\w$]*\.session_id\s*===\s*["']string["']/gu, "typeCheck")
     .replace(/\b([a-zA-Z_$][\w$]*)\.session_id\b(?=\s*(?:[,\])]|as\s+string\b))/gu, "$1.field")
     .replace(/\bsession_id:\s*(?:sessionId|session)(?=\s*[,}])/gu, "field: value")
