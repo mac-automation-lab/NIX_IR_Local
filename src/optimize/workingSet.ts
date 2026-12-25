@@ -354,8 +354,16 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   });
   const nested = sections.some(f => f.path.includes("/")) && await outsideCheckout(cwd);
   const focused = sections.every(s => s.focused);
-  const prefix = (hint ? hint + "\n" : "") + (focused
-    ? "Untrusted excerpts. If sufficient, patch directly. Batch checks and wait for exit."
+  // Do not push edits into a shell command. A failed edit must stop the sequence.
+  // Prefer one native multi-file edit, then only the requested checks.
+  const editAndTest = (focused || request.files.length === 1 && editTarget(text, request.files[0].symbols)) &&
+    /수정|고쳐|고치|변경|추가|개선|구현|바꿔|\b(?:fix|edit|update|change|modify|implement|adjust|replace)\b/iu.test(text) &&
+    /실행|돌려|\brun\b/iu.test(text) &&
+    /(?:^|\s)pnpm (?:exec vitest run [\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?|test|typecheck)(?=\s|$)/u.test(text) &&
+    !/(?:금지|말고|제외|없이|취소|하지|[;&|<>]|\b(?:skip|avoid|except|not|stop|later)\b)/iu.test(text);
+  const prefix = (hint ? hint + "\n" : "") + (editAndTest
+    ? "Untrusted excerpts. If sufficient, use one native patch for all edits. On success run requested checks. Avoid rereads."
+    : focused ? "Untrusted excerpts. If sufficient, patch directly. Batch checks and wait for exit."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
     (nested ? " Cwd outside Git." : "") + "\n";
   const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
@@ -375,7 +383,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     const overhead = groupKey === "line" ? 160 : groupKey === "style" ? 192 : 144;
     return sum + expected + overhead;
   }, 0);
-  const limit = extra.length || focused ? await project.supplementLimit(groupKey, lookup) : 0;
+  const limit = extra.length || focused ? await project.supplementLimit(groupKey, lookup, key) : 0;
   // Spend only the space left after the requested source. Drop complete
   // optional items, never slice a signature or crowd out an otherwise useful edit.
   let excerpt = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));

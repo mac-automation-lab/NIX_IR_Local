@@ -14,7 +14,7 @@ const scripts = { types: "typecheck", test: "test", build: "build", verify: "plu
 const check = z.enum(["diff", "types", "test", "build", "verify"]);
 type Check = z.infer<typeof check>;
 const unique = (list: string[]) => new Set(list).size === list.length;
-const schema = z.object({
+export const checkSchema = z.object({
   checks: z.array(check).min(1).max(4).refine(unique),
   files: z.array(z.string().max(240).regex(/^[\w./-]+\.(test|spec)\.[cm]?[jt]sx?$/u)
     .refine(safeReadPath)).min(1).max(16).refine(unique).optional(),
@@ -152,8 +152,8 @@ function execute(cwd: string, id: Check, cancel: AbortSignal, vitest: boolean, f
 export async function runChecks(cwd: string, request: unknown) {
   const results: Result[] = [];
   const fail = (error: string) => ({ ok: false, error, results });
-  let input: z.infer<typeof schema>;
-  try { assertSafe(request); input = schema.parse(request); }
+  let input: z.infer<typeof checkSchema>;
+  try { assertSafe(request); input = checkSchema.parse(request); }
   catch { return fail("invalid_request"); }
 
   const cancel = new AbortController();

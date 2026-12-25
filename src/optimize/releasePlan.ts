@@ -35,7 +35,7 @@ export function releasePlan(value: unknown) {
 
 // UserPromptSubmit only supplies the plan. The original thread remains in
 // control, including the decision to stop, inspect more, or ask for approval.
-export const releaseHint = 'Batch inventory+compare, checks, then authorized publish. Keep parent and verify refs. ' +
-  'If delegating independent review use fork_turns="none" with scope and full patch. ' +
-  'Reuse only unchanged evidence. Wait for completion. For trusted projects, node ~/plugins/nix-ir-local/auto.cjs ' +
-  'accepts checks (stdin {"checks":["diff","types","test"]}), gather, release-diff (Git --full-index --no-renames) or release-tests (Vitest). Inspect failures.';
+export const releaseHint = 'Batch inventory+compare. Trusted Git: node ~/plugins/nix-ir-local/auto.cjs work ' +
+  '(stdin {"read":[{"path":"…","diff":true}],"verify":{"checks":["diff","types","test"]},"returnSource":"failure"}). ' +
+  'Only authorized checks. Wait for exit. Reuse unchanged evidence. Keep parent, verify published refs. ' +
+  'For necessary independent review use fork_turns="none", scope + local diff, blockers only.';

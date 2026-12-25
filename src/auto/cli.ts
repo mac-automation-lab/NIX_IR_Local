@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { once } from "node:events";
 import { isUtf8 } from "node:buffer";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { IRFailure } from "../converter/validate.js";
 import { publicError } from "../host/tools.js";
@@ -26,7 +26,7 @@ import { gather } from "../optimize/gather.js";
 import { coverage } from "../optimize/coverage.js";
 import { evaluateManual, maxLogLength } from "../optimize/logs.js";
 import { usage } from "../optimize/usage.js";
-import { focus, safeReadPath } from "../optimize/focus.js";
+import { focus } from "../optimize/focus.js";
 import { createTextStore } from "../host/textStore.js";
 import { runAuto, type AutoResult } from "./gateway.js";
 
@@ -174,20 +174,15 @@ async function main() {
     return gather(root, cwd, JSON.parse(await stdin(8192)));
   // Only an explicit invocation in the caller's execution environment can
   // run package scripts. Hook input can never select this command.
-  if (mode === "checks" && !args.length && !process.stdin.isTTY) {
-    const binding = await active(root,cwd);
-    if (!await v3Enabled(root) || !binding) throw new IRFailure("CHECKS_UNAVAILABLE","v3");
-    const input = JSON.parse(await stdin(8192));
-    const { inScope } = await import("../optimize/resultRoute.js");
-    if (Array.isArray(input?.files)) {
-      if (input.files.length > 16) throw new IRFailure("CHECKS_UNAVAILABLE","v3");
-      for (const path of input.files) {
-        if (typeof path !== "string" || !safeReadPath(path) ||
-            !await inScope(root,binding,dirname(join(cwd,path)))) throw new IRFailure("CHECKS_UNAVAILABLE","v3");
-      }
-    }
-    const { runChecks } = await import("../optimize/runChecks.js");
-    const result = await runChecks(cwd, input);
+  if ((mode === "checks" || mode === "work") && !args.length && !process.stdin.isTTY) {
+    const input = JSON.parse(await stdin(mode === "work" ? 16384 : 8192));
+    const { localWork, checkScope } = await import("../optimize/work.js");
+    const execute = async () => {
+      await checkScope(root, cwd, input?.files);
+      const { runChecks } = await import("../optimize/runChecks.js");
+      return runChecks(cwd, input);
+    };
+    const result = mode === "work" ? await localWork(root, cwd, input) : await execute();
     if (!result.ok) process.exitCode = 1;
     return result;
   }
@@ -291,7 +286,7 @@ async function main() {
       : await runAuto(root, cwd, text.trim()) ?? await runGeneral(root, cwd, text);
     return result ?? { kind: "pass", forwarded: false };
   }
-  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | split-usage | development312 | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | gather | checks | locations | coverage | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
+  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | split-usage | development312 | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | gather | work | checks | locations | coverage | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
 }
 
 main().then(result => {

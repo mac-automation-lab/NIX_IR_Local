@@ -11,18 +11,21 @@ import assert from "node:assert/strict";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { aggregate, checkReport, empty, metadata, plan, types } from "./check-v314.mjs";
+import { aggregate, checkReport, empty, metadata as prior, plan, types } from "./check-v314.mjs";
 import { profiles, saveBase, trial } from "./host-v314.mjs";
 import { isolated, prepare, root, tasks } from "./tasks-v314.mjs";
 
-const args=process.argv.slice(2).join(" ");
+// The same schedule, tasks, isolation, and quality checks are used for both comparisons.
+const series=process.argv[2]==="--v315" ? "v315" : "v314";
+const metadata=series==="v315" ? (await import("./check-v315.mjs")).metadata : prior;
+const args=process.argv.slice(series==="v315"?3:2).join(" ");
 assert.ok(["","--save-base","--probe","--live","--live --resume","--live --pilot"].includes(args));
 const live=args.startsWith("--live");
 const shutdown=new AbortController();
 for (const signal of ["SIGINT","SIGTERM","SIGHUP"]) process.on(signal,()=>shutdown.abort());
 if (live) assert.notEqual(process.env.NIX_IR_LOCAL_ONLY,"1");
 assert.deepEqual(tasks.map(t=>t.type),types);
-const dir=join(root,".deploy/v314"), run=join(dir,"run.json");
+const dir=join(root,".deploy",series), run=join(dir,"run.json");
 const interrupted=()=>({usage:empty(),records:[],commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
   commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"interrupted"});
 
@@ -80,7 +83,7 @@ async function measure(data) {
     const workers=await Promise.allSettled([worker(),worker()]);
     for (const result of workers) if (result.status==="rejected") throw result.reason;
     const report=JSON.parse(await readFile(run,"utf8"));
-    checkReport(report);
+    checkReport(report,metadata);
     console.log(JSON.stringify(report,null,2));
     if (halt || shutdown.signal.aborted) {
       console.error("Stopped after a host error or cancellation. All observed attempts retained.");
@@ -91,7 +94,7 @@ async function measure(data) {
 
 async function main() {
   if (args==="--save-base") {
-    await isolated(ctx=>saveBase(root,ctx));
+    await isolated(ctx=>saveBase(root,ctx,series,metadata.versions));
     console.log(JSON.stringify({verified:true,mode:"save-base",version:metadata.versions.base}));
     return;
   }
@@ -102,7 +105,7 @@ async function main() {
       return;
     }
   }
-  const data=await profiles(root);
+  const data=await profiles(root,series,metadata.versions);
   for (const key of ["base","candidate"]) await isolated(ctx=>trial(ctx,key,data));
   if (!live) console.log(JSON.stringify({verified:true,mode:"probe",host:data.host,digests:data.digests}));
   else await measure(data);

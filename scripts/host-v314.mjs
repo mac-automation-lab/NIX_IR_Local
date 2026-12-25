@@ -46,9 +46,9 @@ async function approved(path) {
 
 // Capture only the installed baseline and the four scoped review sections.
 // Never overwrite an earlier snapshot, write a review, or invoke a hook.
-export async function saveBase(root,ctx) {
-  const dir=join(root,".deploy/v314");
-  const base=await payload(join(codexHome,"plugins/cache/personal/nix-ir-local",versions.base),versions.base);
+export async function saveBase(root,ctx,series="v314",pair=versions) {
+  const dir=join(root,".deploy",series);
+  const base=await payload(join(codexHome,"plugins/cache/personal/nix-ir-local",pair.base),pair.base);
   const config=await approved(join(codexHome,"config.toml"));
   await trial(ctx,"base",{base,config:{base:config}});
   await mkdir(dir,{recursive:true,mode:0o700});
@@ -61,15 +61,15 @@ export async function saveBase(root,ctx) {
   await writeFile(join(dir,"base-profile.toml"),config,privateFile);
 }
 
-export async function profiles(root) {
+export async function profiles(root,series="v314",pair=versions) {
   const host = execFileSync(desktopCLI,["--version"],{stdio:"pipe",encoding:"utf8"}).trim();
   assert.match(host,/^codex-cli \d+\.\d+\.\d+(?:-alpha[.\d]+)?$/u);
   const config = {
-    base:await approved(join(root,".deploy/v314/base-profile.toml")),
+    base:await approved(join(root,".deploy",series,"base-profile.toml")),
     candidate:await approved(join(codexHome,"config.toml")),
   };
-  const base = await payload(join(root,".deploy/v314/base"),versions.base);
-  const candidate = await payload(join(root,"dist/plugins/nix-ir-local"),versions.candidate);
+  const base = await payload(join(root,".deploy",series,"base"),pair.base);
+  const candidate = await payload(join(root,"dist/plugins/nix-ir-local"),pair.candidate);
   // Reuse only the reviewed launcher paths, and only for otherwise identical
   // hooks. No edits to hook approvals or to any user's plugin are made here.
   const portable = JSON.parse(candidate.get(hookFile)), installed = JSON.parse(base.get(hookFile));
@@ -100,6 +100,7 @@ export async function profiles(root) {
   for (const name of ["host","tasks","verify","check"]) {
     protocol.set(name,await readFile(join(root,"scripts",name+"-v314.mjs")));
   }
+  if (series==="v315") protocol.set("comparison",await readFile(join(root,"scripts/check-v315.mjs")));
   return {host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
 }
 
@@ -107,7 +108,7 @@ async function profile(ctx, key, data, live) {
   const home = ctx.env.CODEX_HOME;
   if (live) await writeFile(join(home,"auth.json"),await readFile(join(codexHome,"auth.json")),privateFile);
   await writeFile(join(home,"config.toml"),data.config[key],privateFile);
-  const plugin = join(home,"plugins/cache/personal/nix-ir-local",versions[key]);
+  const plugin = join(home,"plugins/cache/personal/nix-ir-local",JSON.parse(data[key].get("plugin.json")).version);
   for (const [name,bytes] of data[key]) {
     const path = join(plugin,name);
     await mkdir(dirname(path),{recursive:true,mode:0o700});

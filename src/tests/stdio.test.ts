@@ -65,7 +65,7 @@ describe("local MCP stdio", () => {
       jsonrpc: "2.0", id: 0,
       result: {
         protocolVersion: "2025-06-18", capabilities: { tools: {} },
-        serverInfo: { name: "nix-ir-local", version: "3.14.0" },
+        serverInfo: { name: "nix-ir-local", version: "3.15.0" },
       },
     });
     expect(list.id).toBe("catalog");
@@ -106,7 +106,7 @@ describe("local MCP stdio", () => {
     for (const reply of replies) {
       expect(reply.result).toMatchObject({
         resultType: "complete",
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "nix-ir-local", version: "3.14.0" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "nix-ir-local", version: "3.15.0" } },
       });
     }
     const [discovery, list, answer, rejected] = replies;

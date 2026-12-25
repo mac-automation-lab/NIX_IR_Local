@@ -16,6 +16,9 @@ type Event = Record<string, unknown>;
 const requestStats = /^(?:NIX[-_]IR (?:stats|통계|최적화 상태)|(?:이|이번|현재) 대화(?:의)? (?:전체 )?토큰 사용량(?:을)?(?: 보여 ?줘| 알려 ?줘| 확인해 ?줘)?)[.?!]?$/iu;
 const requestMemo = /^NIX[-_]IR (?:메모|memo)(?: 보여 ?줘)?[.?!]?$/iu;
 const requestTrend = /^NIX[-_]IR (?:통계 추이|stats daily)[.?!]?$/iu;
+// Deliberate, turn-local opt-in only. A quoted example, command, or piece of
+// tool output containing the marker must not reclassify ordinary work.
+const verificationPrompt = /^\[NIX-IR verify\](?=\s|$)/u;
 
 function channel(name: string, c: Stats["auto"]) {
   const top = Object.entries(c.reasons)
@@ -74,8 +77,9 @@ export async function submitted(root: string, e: Event) {
     const text = u ? "대화 누적 " + u.total + "토큰 · 입력 " + u.input + " (캐시 " + u.cached +
       ", 비캐시 " + u.uncached + ") · 출력 " + u.output +
       (u.source ? " · 스레드 누계" : " · 구버전 기록 기준") : "대화 사용량 미제공";
-    const a = (await project.stats()).assistance;
-    return text + (last ? "\n직전 완료 작업 " + (children ? "(하위 포함) " : "") + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
+    const { assistance: a, verificationHooks: test } = await project.stats();
+    return text + (test ? " (대화 사용량은 검증 포함)" : "") +
+      (last ? "\n직전 완료 작업 " + (children ? "(하위 포함) " : "") + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
       + " · 비캐시 " + last.uncached + (last.input ? " · 캐시 " + (last.cached*100/last.input).toFixed(1) + "%" : "")
       + (responses ? " · 모델 응답 " + responses + "회" : "") : "")
       + (children ? "\n이 중 하위 에이전트 " + children.threads + "개 · 완료 " + children.turns + "턴 · " +
@@ -90,6 +94,9 @@ export async function submitted(root: string, e: Event) {
       + "\n반복 로그 " + stats.logs.saved + " · 중복 조회 " + stats.duplicate.saved +
         " · 변경 구간 " + stats.changed.saved + "토큰 절감"
       + (stats.legacy ? "\n이전 버전 미분류 · " + stats.legacy.folds + "회 · " + stats.legacy.saved + "토큰 절감" : "")
+      + (test ? "\n검증 전용 (프로젝트 집계 제외) · 도구 " + test.commands + "건 · 축약 " + test.folds +
+        "회 · " + test.saved + "토큰 절감 추정" + (test.matched ? " · 사용량 확인 " +
+          test.matched.turns + "턴 " + test.matched.total + "토큰" : " · 사용량 미확인") : "")
       + "\n일별 조회 · NIX-IR 통계 추이\n이번 입력 훅 확인 · 통계 조회 모델 호출 0회";
   }
   if (requestMemo.test(prompt)) {
@@ -100,7 +107,7 @@ export async function submitted(root: string, e: Event) {
   if (key && e.permission_mode !== "plan") {
     const enabled = canFold(e.prompt);
     await project.permit(key, enabled, !enabled && isSensitive(e.prompt) ? "sensitive_detected" : "raw_requested",
-      e.session_id as string);
+      e.session_id as string, false, verificationPrompt.test(e.prompt));
     if (e.hook_event_name === "UserPromptSubmit") await project.observeHook("submit", key);
   }
 }

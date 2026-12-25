@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aggregate, checkReport, counts, metadata, plan } from "./check-v314.mjs";
 import { records } from "./host-v314.mjs";
+import { verify as verify315, metadata as metadata315 } from "./check-v315.mjs";
 import { describe } from "./analyze-v314.mjs";
 import { solutions } from "./tasks-v314.mjs";
 
@@ -132,4 +133,20 @@ test("supplemental intervals include costly quality failures and reject missing 
   assert.ok(failed.estimates.credits.interval95Pct[0]<50);
   Object.assign(rows[0].candidate,{stage:"interrupted",records:[],usage:counts(0,0,0,0)});
   assert.throws(()=>describe(report(rows)));
+});
+
+
+test("V3.15 accepts only the new pair and retains the original quality and usage gates",()=>{
+  const old=report(pairs());
+  assert.throws(()=>verify315(old));
+  const next={...old,versions:metadata315.versions};
+  assert.throws(()=>checkReport(next));
+  assert.throws(()=>describe(next));
+  assert.deepEqual(describe(next,metadata315),describe(old));
+  assert.equal(verify315(next).meetsTarget,true);
+  Object.assign(next.pairs[1].candidate,{stage:"quality",answer:false,valid:false});
+  assert.throws(()=>verify315(next));
+  next.aggregate=aggregate(next.pairs);
+  assert.equal(verify315(next).meetsTarget,false);
+  assert.equal(next.aggregate.allAttempts.candidate.runs,20);
 });

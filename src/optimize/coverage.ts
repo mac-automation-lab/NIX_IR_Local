@@ -94,7 +94,7 @@ class CurrentThread extends Reader {
   }
 }
 
-async function currentThread(cwd: string, audit: Audit | undefined, now: number) {
+async function currentThread(cwd: string, audit: Audit | undefined, now: number, test?: Audit) {
   const id = process.env.CODEX_THREAD_ID?.toLowerCase();
   if (!id) return;
   const home = process.env.CODEX_HOME ?? join(homedir(), ".codex");
@@ -110,17 +110,21 @@ async function currentThread(cwd: string, audit: Audit | undefined, now: number)
     if (!await scan(file, size, deadline, reader) || (await file.stat()).size !== size) return;
     const tasks = [...reader.tasks.values()].filter(t => t.scoped && !t.conflict && !t.aborted);
     if (!tasks.length) return;
-    const receipt = (task: Task) => audit?.receipts.find(r => r.key === task.key &&
+    const receipt = (task: Task, source = audit) => source?.receipts.find(r => r.key === task.key &&
       (!task.completed || ((r.submittedAt ?? r.delegatedAt ?? 0) <= task.completed &&
         (r.postAt ?? 0) <= task.completed && task.completed <= r.expires)));
     const latestKey = turnKey({ session_id: id, turn_id: reader.lastStarted });
     const latest = tasks.find(t => t.key === latestKey);
-    const last = latest && receipt(latest);
+    const verifying = latest && test && receipt(latest, test);
+    const source = verifying ? test : audit;
+    const last = latest && receipt(latest, source);
+    let verificationTurns = 0;
     let measured = 0, primaryTokens = 0, unavailable = 0, incompleteResponses = 0;
     const counts = { settled: 0, pending: 0, expired: 0, unmatchable: 0, unconfirmed: 0 };
     let unconfirmedPrimaryTokens = 0, pendingPrimaryTokens = 0;
     for (const task of tasks) {
       if (!task.completed) continue;
+      if (test && receipt(task, test)) { verificationTurns++; continue; }
       if (!task.total) { unavailable++; continue; }
       measured++;
       primaryTokens += task.total;
@@ -135,13 +139,13 @@ async function currentThread(cwd: string, audit: Audit | undefined, now: number)
     return {
       scope: "current_thread_cwd", hours, limit, truncated: reader.truncated || size > tailLimit,
       latest: latest ? {
-        receipt: last ? settlement(last, now) : "unconfirmed",
-        submitVersion: last && audit?.submit?.key === latest.key ? audit.submit.version : null,
-        postVersion: last && audit?.post?.key === latest.key ? audit.post.version : null,
+        receipt: verifying ? "verification" : last ? settlement(last, now) : "unconfirmed",
+        submitVersion: last && source?.submit?.key === latest.key ? source.submit.version : null,
+        postVersion: last && source?.post?.key === latest.key ? source.post.version : null,
         bashObserved: last ? !!last.postAt : null,
       } : null,
       completed: {
-        measured, ...counts, unavailable, incompleteResponses, primaryTokens: measured ? primaryTokens : null,
+        measured, ...counts, unavailable, incompleteResponses, verificationTurns, primaryTokens: measured ? primaryTokens : null,
         pendingPrimaryTokens: measured ? pendingPrimaryTokens : null,
         unconfirmedPrimaryTokens: measured ? unconfirmedPrimaryTokens : null,
       },
@@ -183,9 +187,10 @@ export async function coverage(root: string, cwd: string) {
       reason = error.code === "ENOENT" ? "no_profile" : "invalid_profile";
       return undefined;
     });
+    const test = await usageAudit(root, binding, true).catch(() => undefined);
     const now = Date.now();
     const hooks = audit ? retained(audit, now) : null;
-    const thread = enabled && switches.v3 ? await currentThread(await realpath(cwd), audit, now) : undefined;
+    const thread = enabled && switches.v3 ? await currentThread(await realpath(cwd), audit, now, test) : undefined;
     const prior = audit && !audit.live ? audit : await archivedAudit(root, binding).catch(() => undefined);
     if (!isDeepStrictEqual(binding, await lookup(root, cwd)))
       return { ...base, status: "unavailable", reason: "binding_changed" };
@@ -202,6 +207,8 @@ export async function coverage(root: string, cwd: string) {
       hooks, currentThread: thread ?? null,
       production: audit?.live ? counters(audit) : null,
       unclassified: prior ? counters(prior) : null,
+      verificationHooks: test ? { ...counters(test), hooks: retained(test, now),
+        observed: { submit: observed(test.submit), post: observed(test.post) } } : null,
       verification: await verification(root),
     };
   } catch {

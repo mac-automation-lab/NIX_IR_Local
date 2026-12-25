@@ -1,3 +1,4 @@
+import { localWork } from "../optimize/work.js";
 import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -119,4 +120,54 @@ it("distinguishes an unrelated typed cancellation object from a credential assig
   expect(await prompt(request)).toContain("return value*2");
   await writeFile(join(cwd,a),sample+"const token: ts.CancellationToken = 'fixture';\n");
   expect(await prompt(request,"other")).toBeUndefined();
+});
+
+
+it("bundles a checked view with a bounded read-only brief, or omits successful source", async () => {
+  const query = { read: [{path:a,symbol:"cardTotal"},{path:a,start:1,end:1}],
+    verify:{checks:["diff"]}, review:{scope:"working",checks:["correctness"]} };
+  const result = await localWork(root,cwd,query);
+  expect(result).toMatchObject({ok:true,results:[{id:"diff",ok:true}],review:{fork_turns:"none"}});
+  expect(JSON.stringify(result)).toContain("value*2");
+  const lean = await localWork(root,cwd,{...query,returnSource:"failure"});
+  expect(lean).toMatchObject({ok:true,sourceOmitted:true});
+  expect(lean).not.toHaveProperty("files");
+  expect(JSON.stringify(lean)).not.toContain("value*2");
+  expect(JSON.stringify(lean).split(a)).toHaveLength(2);
+  await writeFile(join(cwd,a),card.replace("2}","3}   "));
+  const failed=await localWork(root,cwd,{...query,returnSource:"failure"});
+  expect(failed).toMatchObject({ok:false,results:[{id:"diff",ok:false}]});
+  expect(failed).not.toHaveProperty("review");
+  expect(JSON.stringify(failed)).toContain("value*3");
+});
+
+it("preflights all selectors, filters and review scope before invoking package scripts", async () => {
+  await writeFile(join(cwd,"package.json"),JSON.stringify({scripts:{build:"touch called"}}));
+  const verify={checks:["build"]}, read=[{path:a,start:1,end:1}];
+  for (const q of [{read,verify,command:"pwd"},{read:[...read,{path:"missing.ts",diff:true}],verify},
+    {read,verify,review:{files:[b],scope:"staged",checks:["tests"]}},
+    {read,verify:{checks:["test"],files:["../outside.test.ts"]}},
+    {read,verify:{checks:["build","build"]}}])
+    await expect(localWork(root,cwd,q)).rejects.toThrow();
+  const {access}=await import("node:fs/promises");
+  await expect(access(join(cwd,"called"))).rejects.toThrow();
+  await disable(root,cwd);
+  await expect(localWork(root,cwd,{read,verify})).rejects.toThrow();
+  await expect(access(join(cwd,"called"))).rejects.toThrow();
+});
+
+it("discards stale source when a project check mutates a tracked file", async () => {
+  await writeFile(join(cwd,"package.json"),JSON.stringify({scripts:{build:"echo changed >> src/card.ts"}}));
+  const result=await localWork(root,cwd,{read:[{path:a,start:1,end:1}],verify:{checks:["build"]}});
+  expect(result).toEqual({ok:false,error:"inputs_changed",attempted:["build"]});
+},15000);
+
+it("keeps edits in the native tool and never runs the requested test in a hook",async()=>{
+  const query="src/card.ts의 cardTotal 함수를 수정하고 pnpm test 실행해줘";
+  const advice = await prompt(query);
+  expect(advice).toContain("native patch");
+  expect(advice).toContain("On success run requested checks");
+  expect(advice).not.toContain("one host call");
+  expect(await prompt(query+" 취소","cancel") ?? "").not.toContain("native patch");
+  expect(await prompt(query,"plan","plan")).toBeUndefined();
 });

@@ -118,9 +118,9 @@ export function aggregate(pairs) {
     meets40Pct:meets(40),meets45Pct:meets(45),meetsTarget:meets(50)};
 }
 
-export function checkReport(data) {
+export function checkReport(data, expected = metadata) {
   const {host,digests,pairs,aggregate:result,...meta}=data;
-  assert.deepEqual(meta,metadata);
+  assert.deepEqual(meta,expected);
   assert.match(host,/^codex-cli \d+\.\d+\.\d+(?:-alpha[.\d]+)?$/u);
   exact(digests,["base","candidate","protocol"]);
   for (const digest of Object.values(digests)) assert.match(digest,/^[0-9a-f]{64}$/u);

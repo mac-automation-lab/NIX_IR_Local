@@ -18,8 +18,8 @@ const median = sorted => {
   return sorted.length % 2 ? sorted[center] : (sorted[center - 1] + sorted[center]) / 2;
 };
 
-export function describe(report) {
-  const checked = checkReport(report);
+export function describe(report, expected = metadata) {
+  const checked = checkReport(report, expected);
   assert.equal(checked.scheduled, metadata.plannedPairs);
   const { pairs } = report;
   const inputs = {};
@@ -64,7 +64,10 @@ export function describe(report) {
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
-  assert.ok(process.argv.length <= 3);
-  const source = process.argv[2] ?? new URL("../benchmarks/v3.14-live.json", import.meta.url);
-  console.log(JSON.stringify(describe(JSON.parse(await readFile(source, "utf8"))), null, 2));
+  const next = process.argv[2] === "--v315";
+  const expected = next ? (await import("./check-v315.mjs")).metadata : metadata;
+  const args = process.argv.slice(next ? 3 : 2);
+  assert.ok(args.length <= 1);
+  const source = args[0] ?? new URL(next ? "../benchmarks/v3.15-live.json" : "../benchmarks/v3.14-live.json", import.meta.url);
+  console.log(JSON.stringify(describe(JSON.parse(await readFile(source, "utf8")), expected), null, 2));
 }

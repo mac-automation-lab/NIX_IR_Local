@@ -157,6 +157,21 @@ async function read(path: string): Promise<State> {
   }
 }
 
+// The first submission selects a store for this turn. Follow-ups, including
+// denials, cannot switch stores. Both use the original project lock, but the
+// separate file keeps test receipts, read caches and context budgets out of
+// production, including in older dashboards that only enumerate *.json.
+const verificationSuffix = ".verify";
+async function profile(path: string, key?: string, verify = false) {
+  if (!key && verify) return { path: path + verificationSuffix, data: await read(path + verificationSuffix) };
+  const data = await read(path);
+  if (key && !data.permits.some(p => p.key === key)) {
+    const test = await read(path + verificationSuffix);
+    if (verify || test.permits.some(p => p.key === key)) return { path: path + verificationSuffix, data: test };
+  }
+  return { path, data };
+}
+
 export class Project {
   constructor(private root: string, private project: Binding) {}
 
@@ -165,8 +180,8 @@ export class Project {
   // Neither permissions nor usage calculations ever consult these files.
   async observeHook(event: "submit" | "post", key: string) {
     try {
-      const path = await location(this.root, this.project, false);
-      if (dirname(path) !== join(this.root, liveName)) return;
+      const { path, data } = await profile(await location(this.root, this.project, false), key);
+      if (dirname(path) !== join(this.root, liveName) || !data.permits.some(p => p.key === key)) return;
       const stamp = observation.parse({ event, key, profile: projectDigest(this.project),
         version: VERSION, at: Date.now() });
       const temp = path + "." + randomUUID();
@@ -177,19 +192,19 @@ export class Project {
     } catch { /* Diagnostic failures cannot change a hook's decision. */ }
   }
 
-  private async load(): Promise<State> {
+  private async load(key?: string, verify = false): Promise<State> {
     const path = await location(this.root,this.project,true);
-    return read(path);
+    return (await profile(path, key, verify)).data;
   }
 
-  private async edit<T>(fn: (data: State) => T) {
-    const path = await location(this.root,this.project,true);
+  private async edit<T>(fn: (data: State) => T, key?: string, verify = false) {
+    const base = await location(this.root,this.project,true);
     // A burst of 16 simultaneous callbacks must not run out of retries even
     // when each writer initially collides with all the others.
-    const release = await snapshotLock(path, { realpath:false, retries:{retries:32,minTimeout:6,maxTimeout:60,randomize:true} });
-    const temp = path + "." + randomUUID();
+    const release = await snapshotLock(base, { realpath:false, retries:{retries:32,minTimeout:6,maxTimeout:60,randomize:true} });
+    const temp = base + "." + randomUUID();
     try {
-      const data = await read(path);
+      const { path, data } = await profile(base, key, verify);
       if (data.reads) {
         const now = Date.now();
         data.reads = data.reads.filter(b => fresh(b, now));
@@ -209,7 +224,10 @@ export class Project {
 
   async stats() {
     const data = await this.load();
-    return { ...report(data.stats), ...(data.assistance && { assistance: data.assistance }) };
+    const test = await usageAudit(this.root, this.project, true).catch(() => undefined);
+    return { ...report(data.stats), ...(data.assistance && { assistance: data.assistance }),
+      ...(test && { verificationHooks: { ...test.stats, assistance: test.assistance,
+        matched: test.matched ?? null, lastModel: test.lastModel ?? null } }) };
   }
   async rememberModel(key: string, value: LastModel) {
     if (!model.safeParse(value).success || value.at > Date.now()) return;
@@ -218,7 +236,7 @@ export class Project {
     // replay with an evicted key cannot match a newly issued, later receipt.
     const find = (s: State) => s.permits.find(p => p.key === key && !p.settled &&
       (p.submittedAt ?? p.delegatedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
-    if (!find(await this.load())) return;
+    if (!find(await this.load(key))) return;
     await this.edit(s => {
       const receipt = find(s);
       if (!receipt) return noWrite;
@@ -237,10 +255,10 @@ export class Project {
         usage.saved += receipt.autoSaved;
         receipt.settled = true;
       }
-    });
+    }, key);
   }
-  async supplementLimit(group: ContextBudget["group"], lookup: number) {
-    return contextLimit(await this.load(), Date.now(), {group, lookup});
+  async supplementLimit(group: ContextBudget["group"], lookup: number, key?: string) {
+    return contextLimit(await this.load(key), Date.now(), {group, lookup});
   }
   // Only reuse previously delivered excerpts from a completed turn in
   // this session. A reference never becomes a new base or extends its TTL.
@@ -280,7 +298,7 @@ export class Project {
       a.hits += hits;
       a.addedTokens += addedTokens;
       return "full" as const;
-    });
+    }, key);
     return choice === noWrite || choice === "withheld" ? undefined : choice;
   }
   async query() { return this.edit(s => { s.stats.queries++; return report(s.stats); }); }
@@ -294,7 +312,7 @@ export class Project {
   }
   async readCandidates(turn: string, session: string): Promise<ReadBase[]> {
     const id = hash(session), now = Date.now();
-    return ((await this.load()).reads ?? []).filter(b => b.turn === turn && b.session === id && fresh(b, now))
+    return ((await this.load(turn)).reads ?? []).filter(b => b.turn === turn && b.session === id && fresh(b, now))
       .map(b => ({ id: b.id, file: b.file, ranges: b.ranges,
         snapshot: { digest: b.digest, lines: b.lines.match(/.{43}/gu)! } }));
   }
@@ -327,19 +345,21 @@ export class Project {
         }
       }
       tally(data.stats, "auto", status === "allowed" ? "read_baseline" : status, now);
-    });
+    }, turn);
   }
 
   // A resumed or compacted conversation may no longer contain the first read.
   async clearReads(session: unknown) {
     const id = typeof session === "string" && session ? hash(session) : undefined;
-    const snapshot = await this.load();
-    if (!snapshot.reads?.some(b => !id || b.session === id) &&
-        !snapshot.permits.some(p => p.context && (!id || p.context.session === id))) return;
-    await this.edit(data => {
-      data.reads = data.reads?.filter(b => id && b.session !== id);
-      for (const p of data.permits) if (p.context && (!id || p.context.session === id)) delete p.context;
-    });
+    for (const verify of [false, true]) {
+      const snapshot = await this.load(undefined, verify);
+      if (!snapshot.reads?.some(b => !id || b.session === id) &&
+          !snapshot.permits.some(p => p.context && (!id || p.context.session === id))) continue;
+      await this.edit(data => {
+        data.reads = data.reads?.filter(b => id && b.session !== id);
+        for (const p of data.permits) if (p.context && (!id || p.context.session === id)) delete p.context;
+      }, undefined, verify);
+    }
   }
 
   async recordRead(turn: string, baseId: string | string[], kind: ReadKind, before: number, after: number) {
@@ -374,7 +394,7 @@ export class Project {
       }
       tally(stats, key === undefined ? "manual" : "auto", result, now);
       return true;
-    });
+    }, key);
     return recorded === true;
   }
   async notes() { return (await this.load()).notes; }
@@ -386,7 +406,8 @@ export class Project {
 
   // An opt-in for a specific host turn, never reusable by a different turn.
   // No prompt, command, session id, tool output or plaintext directory stored.
-  async permit(key: string, enabled = true, reason: Denial = "raw_requested", session?: string, forwarded = false) {
+  async permit(key: string, enabled = true, reason: Denial = "raw_requested", session?: string, forwarded = false,
+    verify = false) {
     return this.edit(s => {
       const now = Date.now();
       s.permits = s.permits.filter(p => p.expires > now);
@@ -407,16 +428,16 @@ export class Project {
       if (s.permits.length >= 48) s.permits.shift();
       s.permits.push({ key, ...(forwarded ? { delegatedAt: now } : { submittedAt: now }), expires: now + 4*60*60*1000, autoSaved: 0,
         ...(enabled ? {} : { denied: true, reason }) });
-    });
+    }, key, verify);
   }
   async allowed(key: string) {
-    return (await this.load()).permits.some(p => p.key === key && !p.denied && !p.settled && p.expires > Date.now());
+    return (await this.load(key)).permits.some(p => p.key === key && !p.denied && !p.settled && p.expires > Date.now());
   }
 
   // Record the first actual Bash callback even if its output needs no reduction.
   // No CLI logs invocation can substitute for a per-turn hook receipt.
   async observeResult(key: string): Promise<"allowed" | "missing_permit" | Denial> {
-    const prior = (await this.load()).permits.find(p => p.key === key && p.expires > Date.now());
+    const prior = (await this.load(key)).permits.find(p => p.key === key && p.expires > Date.now());
     if (!prior || prior.settled) return "missing_permit";
     if (prior.postAt) return permission(prior);
     const status = await this.edit(({ permits }) => {
@@ -424,12 +445,12 @@ export class Project {
       if (!p || p.settled) return noWrite;
       p.postAt ??= Date.now();
       return permission(p);
-    });
+    }, key);
     return status === noWrite ? "missing_permit" : status;
   }
 
   async evidence(key: string) {
-    const receipt = (await this.load()).permits.find(p => p.key === key && p.expires > Date.now());
+    const receipt = (await this.load(key)).permits.find(p => p.key === key && p.expires > Date.now());
     if (!receipt?.submittedAt && !receipt?.delegatedAt) return { state: "unconfirmed" as const };
     return { state: "observed" as const, submittedAt: receipt.submittedAt,
       ...(receipt.delegatedAt && { delegatedAt: receipt.delegatedAt }), firstBashAt: receipt.postAt ?? null,
@@ -592,7 +613,7 @@ export async function pendingUsage(root: string) {
     if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077) invalid();
   }
   for (const name of await readdir(dir)) {
-    if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
+    if (!/^[a-f0-9]{64}\.json(?:\.verify)?$/u.test(name)) continue;
     const data = await read(join(dir, name)).catch(() => undefined);
     for (const p of data?.permits ?? []) {
       const since = pendingSince(p);
@@ -616,10 +637,10 @@ const observation = z.object({
 }).strict();
 
 // A missing profile is not a measured zero. Never create one for an audit.
-export async function usageAudit(root: string, binding: Binding) {
-  const path = await location(root, binding, false);
+export async function usageAudit(root: string, binding: Binding, verify = false) {
+  const path = await location(root, binding, false) + (verify ? verificationSuffix : "");
   const live = dirname(path) === join(root, liveName);
-  const { stats, permits, matched, lastModel } = state.parse(await readProfile(path));
+  const { stats, permits, matched, lastModel, assistance } = state.parse(await readProfile(path));
   const keys = new Set(permits.map(p => p.key));
   if (keys.size !== permits.length) invalid();
   async function stamp(event: "submit" | "post") {
@@ -632,7 +653,7 @@ export async function usageAudit(root: string, binding: Binding) {
     if (receipt && since && since <= item.at && item.at <= receipt.expires) return item;
   }
   const [submit, post] = await Promise.all([stamp("submit"), stamp("post")]);
-  return { live, stats: report(stats), matched, lastModel, submit, post,
+  return { live, stats: report(stats), matched, lastModel, assistance, submit, post,
     receipts: permits.map(({ key, submittedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied }) =>
       ({ key, submittedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied })) };
 }
