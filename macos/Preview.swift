@@ -122,6 +122,13 @@ import SwiftUI
     ]
     precondition(ProjectSelection.name(at: 0, in: rows) == "project-a")
     precondition(ProjectSelection.name(at: 1, in: rows) == "이름 없는 프로젝트 2")
+    var keyed = rows
+    keyed[0].inputKey = "0e3ffbf31db2e5b45f9fe42abf9ae60d"
+    keyed[0].label = "별칭"
+    precondition(ProjectRow.inputID("  PROJECT-A ", in: keyed) == rows[0].id)
+    precondition(ProjectRow.inputID("별칭", in: keyed) == nil)
+    keyed[1].inputKey = keyed[0].inputKey
+    precondition(ProjectRow.inputID("project-a", in: keyed) == nil)
     var named = rows
     named[1].label = named[1].id
     precondition(ProjectSelection.name(at: 1, in: named) == "이름 없는 프로젝트 2")
@@ -210,7 +217,20 @@ import SwiftUI
     noFolds.rows = [ProjectRow(id: rows[1].id, label: "project-b", metrics: recorded)]
     let checked = try JSONEncoder().encode(noFolds)
     precondition(ToolSavings.decode(checked) == noFolds)
-    let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals, recent: confirmed)
+    var projectA = InputHistory(), projectB = InputHistory()
+    var latest = confirmed
+    for i in latest.indices.reversed() {
+        let isA = i == 0 || i == 2
+        latest[i].projectID = rows[isA ? 0 : 1].id
+        if isA { projectA.insert(latest[i]); projectA.totals.add(latest[i]) }
+        else { projectB.insert(latest[i]); projectB.totals.add(latest[i]) }
+    }
+    for (i, reason) in ["ime_composition","unknown_attachment_risk","selected_text"].enumerated() {
+        projectA.recent.append(Entry(stage:.unchanged, time:clock.addingTimeInterval(-400 - Double(i)*31),
+                                     note:reason, projectID:rows[0].id))
+    }
+    let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals,
+                                   recent:latest, projects:[rows[0].id:projectA, rows[1].id:projectB])
     let dev = DashboardSnapshot(status: sample.status, tools: .ready(devOnly), totals: totals, recent: confirmed)
     let release = DashboardSnapshot(status: sample.status, tools: .ready(releaseOnly), totals: totals, recent: confirmed)
     let mixedGoal = DashboardSnapshot(status: sample.status, tools: .ready(increased), totals: totals, recent: confirmed)
@@ -228,6 +248,18 @@ import SwiftUI
     let fullHeight = report.item.view!.frame.height
     let choice = report.selection
     precondition(choice.report(sample.tools) == .ready(counters))
+    precondition(choice.inputs(sample) == InputHistory(recent:latest, totals:totals))
+    var stamped = counters
+    stamped.rows?[0].submissions = [at + 210, at - 100000]
+    stamped.rows?[1].submissions = [at + 6000]
+    func snapshot(_ tools: ToolSavings) -> DashboardSnapshot {
+        DashboardSnapshot(status: sample.status, tools: .ready(tools), totals: totals,
+                          recent: latest, projects: sample.projects)
+    }
+    let withHooks = snapshot(stamped)
+    let merged = choice.inputs(withHooks)
+    precondition(merged.recent.count == 5 && merged.totals == totals &&
+                 merged.recent.filter { $0.stage == .submitted }.count == 2)
     report.update(dev)
     precondition(report.item.view!.frame.height == fullHeight && choice.report(dev.tools).counters?.release == nil)
     report.update(release)
@@ -239,8 +271,13 @@ import SwiftUI
     report.update(sample)
     choice.select(true, in: rows)
     precondition(choice.report(sample.tools) == .ready(first))
+    precondition(choice.inputs(sample) == projectA && projectA.recent.count == 5 && projectA.totals.saved == 36)
+    precondition(choice.inputs(withHooks).recent.filter { $0.stage == .submitted }.count == 1)
     choice.advance(1, in: rows)
     precondition(choice.report(sample.tools) == .ready(second))
+    precondition(choice.inputs(sample) == projectB && projectB.recent.count == 3 && projectB.totals.saved == 18)
+    precondition(choice.inputs(withHooks).recent.first?.projectID == rows[1].id)
+    precondition(choice.inputs(zero) == InputHistory() && choice.inputs(other) == InputHistory())
     report.update(zero)
     precondition(choice.report(zero.tools) == .ready(recorded))
     precondition(report.item.view!.frame.height == fullHeight)
@@ -248,6 +285,7 @@ import SwiftUI
     reordered.rows = Array(rows.reversed())
     report.update(DashboardSnapshot(status: sample.status, tools: .ready(reordered), totals: totals, recent: confirmed))
     precondition(choice.report(.ready(reordered)) == .ready(second))
+    precondition(choice.inputs(snapshot(reordered)) == projectB)
     precondition(choice.report(empty.tools) == .unavailable)
     choice.advance(1, in: rows)
     precondition(choice.report(sample.tools) == .ready(first))

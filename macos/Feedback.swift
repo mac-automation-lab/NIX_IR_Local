@@ -106,6 +106,7 @@ struct Entry: Equatable {
         case confirmed = "압축문 접수 확인"
         case unknown = "작성란 압축 · 접수 미확인"
         case unchanged = "원문 유지"
+        case submitted = "훅 접수"
         case held = "전송 보류 · 작성란 확인"
     }
     var stage: Stage
@@ -113,6 +114,7 @@ struct Entry: Equatable {
     var before = 0
     var after = 0
     var note = ""
+    var projectID: String?
     var clockText: String { Self.clock.string(from: time) }
     private static let clock: DateFormatter = {
         let clock = DateFormatter()
@@ -133,18 +135,38 @@ struct Entry: Equatable {
         case .pending: return "NIX …"
         case .unknown: return "NIX ?"
         case .held: return "NIX !"
-        case .unchanged: return "NIX ="
+        case .unchanged, .submitted: return "NIX ="
         }
+    }
+}
+
+// A bounded history per identity. The summary is cumulative for this launch,
+// not just the last five entries. No draft, window title, or label is kept.
+struct InputHistory: Equatable {
+    var recent: [Entry] = []
+    var totals = ConfirmedTotals()
+
+    mutating func insert(_ entry: Entry) {
+        recent.insert(entry, at: 0)
+        if recent.count > 5 { recent.removeLast() }
+    }
+
+    mutating func settle(_ entry: Entry) {
+        // Only one receipt can be outstanding. It may have left this list.
+        if let i = recent.firstIndex(where: { $0.stage == .pending }) { recent[i] = entry }
+        totals.add(entry)
     }
 }
 
 final class Feedback {
     let root: URL
-    private(set) var recent: [Entry] = []
-    private var pending: Receipt?
+    private var all = InputHistory()
+    private(set) var projects: [String: InputHistory] = [:]
+    var recent: [Entry] { all.recent }
+    var totals: ConfirmedTotals { all.totals }
+    private var pending: (proof: Receipt, entry: Entry)?
     private var retired: [Receipt] = []
     private var nextSweep: TimeInterval = 0
-    private(set) var totals = ConfirmedTotals()
     var confirmed: Int { totals.count }
     var saved: Int { totals.saved }
     var changed: ((Entry) -> Void)?
@@ -153,12 +175,11 @@ final class Feedback {
     func settle(now: Int64 = Receipt.ms(), finish: Bool = false) {
         for old in retired { old.clear() }
         retired.removeAll()
-        if let proof = pending {
+        if let proof = pending?.proof {
             let ok = proof.confirmed()
             if ok || now >= proof.ticket.issued+15000 || finish {
                 proof.clear()
-                pending = nil
-                resolve(ok,notify:!finish)
+                resolve(ok, notify: !finish)
             }
         }
         if Date.timeIntervalSinceReferenceDate >= nextSweep {
@@ -166,27 +187,29 @@ final class Feedback {
             nextSweep = Date.timeIntervalSinceReferenceDate + 30
         }
     }
-    private func resolve(_ ok: Bool,notify: Bool) {
-        guard let i = recent.firstIndex(where:{ $0.stage == .pending }) else { return }
-        recent[i].stage = ok ? .confirmed : .unknown
-        if ok { totals.add(recent[i]) }
-        if notify && i == 0 { changed?(recent[i]) }
+    private func resolve(_ ok: Bool, notify: Bool) {
+        guard var entry = pending?.entry else { return }
+        pending = nil
+        let latest = recent.first?.stage == .pending
+        entry.stage = ok ? .confirmed : .unknown
+        all.settle(entry)
+        if let id = entry.projectID { projects[id]?.settle(entry) }
+        if notify && latest { changed?(entry) }
     }
-    func record(_ entry: Entry, replacement: String? = nil) {
-        // A non-compressed Enter need not cancel an in-flight receipt. Only a
-        // newer ticket or eviction from the history closes the previous one.
-        if let proof = pending, replacement != nil || (recent.count == 5 && recent.last?.stage == .pending) {
-            resolve(proof.confirmed(),notify:false)
-            retired.append(proof)
-            pending = nil
-        }
-        recent.insert(entry,at:0)
-        if recent.count > 5 { recent.removeLast() }
+
+    func record(_ input: Entry, replacement: String? = nil) {
+        var entry = input
         if let text = replacement {
-            pending = Receipt(root:root,text:text)
-            if pending == nil { recent[0].stage = .unknown }
+            if let old = pending?.proof {
+                resolve(old.confirmed(), notify: false)
+                retired.append(old)
+            }
+            if let proof = Receipt(root: root, text: text) { pending = (proof, entry) }
+            else { entry.stage = .unknown }
         }
-        changed?(recent[0])
+        all.insert(entry)
+        if let id = entry.projectID { projects[id, default: InputHistory()].insert(entry) }
+        changed?(entry)
     }
 }
 

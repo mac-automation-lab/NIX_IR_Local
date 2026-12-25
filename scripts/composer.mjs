@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { execFileSync, spawn } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,7 +20,7 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.7.0";
+const version = "3.9.1";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -38,6 +38,11 @@ async function build() {
   await bundleWorker({
     entryPoints: [join(root, "src/menu/entry.ts")],
     outfile: join(out, "Resources/dashboard.cjs"),
+    platform: "node", target: "node20", format: "cjs", bundle: true, plugins: [nodeResolution],
+  });
+  await bundleWorker({
+    entryPoints: [join(root, "src/menu/usageWatch.ts")],
+    outfile: join(out, "Resources/usage-watch.cjs"),
     platform: "node", target: "node20", format: "cjs", bundle: true, plugins: [nodeResolution],
   });
   await copyFile(auto, join(out, "Resources", "auto.cjs"));
@@ -164,6 +169,52 @@ function verifyProtected(path, env) {
   console.log("Protected pairs OK:", tails.length, "shorter drafts with identical UTF-8 reference spans");
 }
 
+// Exercise the packaged watcher with the same private pipes used by Swift.
+// No prompts, notifications or counters from this test reach the live app.
+async function verifyUsage(path, temp) {
+  const root = join(await realpath(temp), "sync");
+  const cwd = join(root, "project-a"), home = join(root, "codex");
+  const env = { ...process.env, NIX_IR_HOME: root, CODEX_HOME: home, NIX_IR_LOCAL_ONLY: "1", NIX_IR_CHILD: "", NIX_IR_V3: "1" };
+  const day = new Date().toISOString().slice(0,10);
+  const dir = join(home, "sessions", ...day.split("-"));
+  for (const folder of [cwd, dir]) await mkdir(folder, { recursive: true, mode: 0o700 });
+  const resource = name => join(path, "Contents/Resources", name + ".cjs");
+  const auto = (args, data) => execFileSync(process.execPath, [resource("auto"), ...args],
+    { cwd, env, timeout: 5000, input: data && JSON.stringify(data) });
+  for (const mode of ["all", "compression", "optimize"]) auto([mode, "on"]);
+  const session_id = randomUUID(), turn_id = randomUUID();
+  auto(["hook"], { hook_event_name: "UserPromptSubmit", cwd, session_id, turn_id, prompt: "Review this change." });
+  const child = spawn(process.execPath, [resource("usage-watch")], { env, cwd, stdio: ["pipe","pipe","ignore"] });
+  const timer = setTimeout(() => child.kill(), 10000);
+  let message = "";
+  try {
+    const exited = new Promise(resolve => child.once("exit", resolve));
+    for await (const bytes of child.stdout) {
+      message += bytes;
+      if (!message.endsWith("\n")) continue;
+      if (message === "ready\n") {
+        const row = (type,payload) => JSON.stringify({ timestamp:new Date().toISOString(),type,payload })+"\n";
+        const usage = { input_tokens:90, cached_input_tokens:55, output_tokens:10, total_tokens:100 };
+        await writeFile(join(dir, "rollout-"+day+"T01-02-03-"+session_id+".jsonl"),
+          row("session_meta",{id:session_id,session_id,cwd,thread_source:"user"}) +
+          row("event_msg",{type:"task_started",turn_id}) + row("turn_context",{turn_id,cwd}) +
+          row("token_usage_record",{thread_id:session_id,session_id,turn_id,response_id:"r1",usage,
+            turn_token_usage:usage,thread_token_usage:usage}) + row("event_msg",{type:"task_complete",turn_id}),
+          {flag:"wx",mode:0o600});
+      } else {
+        assert.equal(message, "ready\nupdated\n");
+        child.stdin.end();
+      }
+    }
+    assert.equal(await exited, 0);
+    assert.equal(message, "ready\nupdated\n");
+    const report = JSON.parse(execFileSync(join(path,binary), ["--dashboard"], {env,timeout:5000}));
+    assert.deepEqual(report.matched, {turns:1,total:100,saved:0});
+    assert.deepEqual(report.rows[0].metrics.matched,report.matched);
+    console.log("Automatic settlement OK: no follow-up, both menu scopes, EOF shutdown");
+  } finally { clearTimeout(timer); child.kill(); }
+}
+
 async function verify(path, draft) {
   const temp = await mkdtemp(join(tmpdir(), "nix-composer-"));
   const env = { ...process.env, NIX_IR_HOME: temp, NIX_IR_LOCAL_ONLY: "1" };
@@ -174,6 +225,7 @@ async function verify(path, draft) {
     run(join(path, binary), ["--verify", ...(draft ? ["--draft"] : [])], env);
     verifyProtected(path, env);
     await verifyDashboard(path, temp, env);
+    await verifyUsage(path, temp);
     run(join(path, binary), ["--render-menu", temp], env);
   } finally {
     await rm(temp, { recursive: true, force: true });

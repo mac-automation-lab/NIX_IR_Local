@@ -1,6 +1,6 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.9.0` · Composer `3.7.0` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인** · `v3.9.0` · Composer `3.9.1` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
@@ -48,8 +48,18 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 ## 빠른 시작
 
 1. **기존 프로젝트에서 평소처럼 요청하세요.** 로컬 Codex에서 `이 테스트가 실패하는 이유를 찾고 관련 코드만 수정해 줘`처럼 입력합니다. 일반 코딩 요청에는 접두어가 필요 없습니다.
-2. **같은 대화에서 `NIX-IR 통계`를 단독으로 보내세요.** 입력 훅이 처리하면 모델 호출 없이 자동·수동 처리 횟수와 축약하지 않은 이유가 표시됩니다.
-3. **메뉴 막대에서 NIX를 여세요.** **전체**에는 최근 완료 턴과 A/B 비교가, **프로젝트별**에는 선택한 폴더의 사용량이 표시됩니다. `⌃⌥⌘P`로 작성란 자동 처리를 잠시 멈추거나 재개합니다.
+2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.9.1을 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
+3. **메뉴 막대에서 NIX를 여세요.** **전체**에는 최근 완료 턴과 A/B 비교가, **프로젝트별**에는 선택한 폴더의 사용량이 표시됩니다. 하단 **입력 현황**에는 해당 탭의 최근 입력이 최대 5건까지 표시됩니다. `⌃⌥⌘P`로 작성란 자동 처리를 잠시 멈추거나 재개합니다.
+
+### 완료 후 자동 동기화
+
+**전체** 탭은 연결된 모든 프로젝트를 합산합니다. **프로젝트별** 탭에서는 선택한 프로젝트의 완료 턴과 누적 수치를 확인할 수 있습니다. 여러 대화가 동시에 끝나도 같은 작업은 한 번만 합산합니다.
+
+- **모델 사용량**은 Codex가 기록한 완료 턴의 입력과 출력입니다. 캐시 적중분은 입력에 포함됩니다.
+- **자동 절감량**은 같은 턴의 도구 본문에서 줄인 토큰 추정치입니다. 축약이 없으면 사용량만 늘고 절감량은 0입니다. 실제 전체 비용 변화는 별도 A/B 시험으로 비교하세요.
+- **갱신 확인**은 NIX 아이콘에 마우스를 올려 ‘사용량 자동 동기화 연결됨’을 확인한 뒤, 작업 완료 후 메뉴의 최근 완료 시각과 누계를 보면 됩니다. 파일 변경 알림을 놓치면 약 20초마다 다시 검사합니다.
+
+동기화는 로컬에서 수행하며 추가 모델 호출이 없습니다. 자동·수동 처리 횟수와 미축약 사유가 필요할 때는 같은 대화에서 `NIX-IR 통계`만 보내세요. [동기화 조건과 누락 점검](docs/REFERENCE.md#composer-391-메뉴)
 
 | 사용 중인 기능 | 언제 동작하나요? | 어디에서 확인하나요? |
 |---|---|---|
@@ -157,7 +167,7 @@ NO_COLOR=1 CI=1 pnpm -s test | node "$nix_ir" release-tests
 |---|---|
 | `NIX-IR 통계`가 일반 채팅으로 전송됨 | 저장소에서 `pnpm -s hook:status`를 실행해 `trustedHooks`와 현재 폴더의 활성 상태를 확인합니다. |
 | 처리 건수는 늘지만 절감량이 0 | 짧은 출력, 민감한 내용, 명시한 출력 보존 요청 등 [미발동 사유](docs/REFERENCE.md#사용량-확인)를 확인합니다. |
-| 메뉴가 이전 수치를 표시함 | 최근 완료 턴, 누적 도구 본문, 배포 A/B는 서로 다른 집계입니다. [메뉴 읽는 법](docs/REFERENCE.md#composer-370-메뉴)을 확인합니다. |
+| 메뉴가 이전 수치를 표시함 | Composer 실행 상태와 훅 활성화 여부를 확인합니다. 진행 중·취소된 턴이나 사용량 기록이 없는 임시 대화는 완료 집계에서 빠집니다. [메뉴 읽는 법](docs/REFERENCE.md#composer-391-메뉴)을 확인합니다. |
 
 ## 개발 및 검증
 
@@ -165,6 +175,7 @@ NO_COLOR=1 CI=1 pnpm -s test | node "$nix_ir" release-tests
 pnpm install --frozen-lockfile
 pnpm typecheck && pnpm test && pnpm build
 pnpm -s plugin:build
+pnpm -s composer:build
 pnpm -s bench:v39:check
 ```
 
@@ -176,11 +187,12 @@ pnpm -s bench:v39:check
 
 ```json
 {
-  "name": "NIX-IR Local", "version": "3.9.0", "composer": "3.7.0",
+  "name": "NIX-IR Local", "version": "3.9.0", "composer": "3.9.1",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex", "storage": "local text",
   "install": "README.md#ai로-자동-설치",
   "hooks": ["UserPromptSubmit", "PostToolUse", "SessionStart"],
+  "usage_sync": {"trigger": "task_complete", "scope": "enabled local projects", "requires_running_composer": true, "extra_model_calls": 0},
   "benchmark": {
     "scope": "3.6.1 release replay, local writes, GitHub dry-run",
     "model": "gpt-6.3-astra", "pairs": 2, "passed_all_20pct": 2,

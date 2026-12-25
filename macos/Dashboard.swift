@@ -6,6 +6,7 @@ struct DashboardSnapshot: Equatable {
     let tools: ToolReport
     let totals: ConfirmedTotals
     let recent: [Entry]
+    var projects: [String: InputHistory] = [:]
 }
 
 private func countText(_ value: Int) -> String {
@@ -95,6 +96,35 @@ private func measurementTime(_ milliseconds: Int) -> String {
         guard byProject, case .ready(let data) = all else { return all }
         guard let rows = data.rows, let i = index(rows) else { return .unavailable }
         return .ready(rows[i].metrics)
+    }
+
+    func inputs(_ data: DashboardSnapshot) -> InputHistory {
+        var rows = data.tools.counters?.rows ?? []
+        var history = InputHistory(recent: data.recent, totals: data.totals)
+        if byProject {
+            guard let i = index(rows) else { return InputHistory() }
+            let row = rows[i]
+            history = data.projects[row.id] ?? InputHistory()
+            rows = [row]
+        }
+        // Hook-only records (e.g. before a restart) prove a submission, not
+        // compression. Never infer a project or a receipt from a nearby time.
+        // Suppress one redundant timestamp per Enter in this view only.
+        var unmatched = history.recent.filter { $0.stage != .held }
+        let times = rows.flatMap { row in (row.submissions ?? []).map { (row.id, $0) } }
+            .sorted { $0.1 > $1.1 }
+        for (id, ms) in times.prefix(5) {
+            let time = Date(timeIntervalSince1970: Double(ms) / 1000)
+            if let match = unmatched.firstIndex(where: {
+                ($0.projectID == id || $0.projectID == nil) && (-0.001...2).contains(time.timeIntervalSince($0.time))
+            }) {
+                unmatched.remove(at: match)
+            } else {
+                history.recent.append(Entry(stage: .submitted, time: time, note: "작성란 결과 미확인", projectID: id))
+            }
+        }
+        history.recent = Array(history.recent.sorted { $0.time > $1.time }.prefix(5))
+        return history
     }
 }
 
@@ -565,11 +595,16 @@ struct Dashboard: View {
             category("변경 구간", "text.badge.checkmark", tools?.changed ?? .zero, plum)
         }
     }
-    private var composer: some View {
-        let confirmed = data.totals
+    private var inputTitle: String {
+        guard selection.byProject else { return "전체 입력 현황" }
+        guard let index = selection.index(rows) else { return "프로젝트 입력 현황" }
+        return ProjectSelection.name(at: index, in: rows) + " 입력 현황"
+    }
+    private func composer(_ inputs: InputHistory) -> some View {
+        let confirmed = inputs.totals
         return VStack(spacing: 4) {
             HStack(spacing: 4) {
-                Text("작성란 · 전체 프로젝트").fontWeight(.semibold)
+                Text(verbatim: inputTitle).fontWeight(.semibold).truncationMode(.middle).help(inputTitle)
                 Spacer(minLength: 3)
                 if let rate = confirmed.ratio {
                     Text("−\(countText(confirmed.saved))토큰 · \(String(format: "%.1f", rate * 100))%")
@@ -577,18 +612,19 @@ struct Dashboard: View {
                 }
             }.font(.system(size: 13))
             HStack(spacing: 4) {
-                Text("이번 실행 · 접수 확인 \(countText(confirmed.count))건")
+                Text("이번 실행 · 압축 확인 \(countText(confirmed.count))건")
                 if confirmed.count > 0 {
                     Text("· \(countText(confirmed.before)) → \(countText(confirmed.after))토큰").monospacedDigit()
                 }
                 Spacer(minLength: 3)
-                Text("최근 \(data.recent.count)건")
+                Text("최근 \(inputs.recent.count)건")
             }.font(.system(size: 11)).foregroundStyle(.secondary)
         }.minimumScaleFactor(0.78).lineLimit(1)
-            .help("이번 앱 실행 중 제출이 확인된 작성란의 본문 추정치입니다. 도구 본문 누계와 별도로 표시합니다.")
+            .help("선택 범위의 최근 입력 5건입니다. 이번 실행에서 압축문 접수가 확인된 경우만 절감량에 합산합니다. 훅 접수만으로는 작성란 처리 결과를 알 수 없습니다.")
     }
     private func label(_ entry: Entry) -> (String, Color, String) {
         switch entry.stage {
+        case .submitted: return ("tray.and.arrow.down", ink, "훅 접수")
         case .confirmed: return ("arrow.down.right", teal, "접수 확인")
         case .pending: return ("clock", ink, "접수 대기")
         case .unknown: return ("questionmark", .orange, "접수 미확인")
@@ -626,7 +662,7 @@ struct Dashboard: View {
                 Text("−" + countText(entry.before - entry.after)).fontWeight(.semibold).monospacedDigit()
                     .foregroundStyle(teal).frame(minWidth: 36, alignment: .trailing)
             } else {
-                Text(entry.stage == .unchanged ? reason(entry) :
+                Text(entry.stage == .submitted ? entry.note : entry.stage == .unchanged ? reason(entry) :
                      entry.before > entry.after ? "\(countText(entry.before)) → \(countText(entry.after))" : "작성란 확인")
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
@@ -636,19 +672,28 @@ struct Dashboard: View {
             .help(entry.summary).accessibilityElement(children: .ignore).accessibilityLabel(entry.summary)
     }
     private var history: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            composer.padding(.bottom, 3)
-            if data.recent.isEmpty {
+        let inputs = selection.inputs(data)
+        return VStack(alignment: .leading, spacing: 0) {
+            composer(inputs).padding(.bottom, 3)
+            if inputs.recent.isEmpty {
                 HStack(spacing: 9) {
                     Image(systemName: "return").font(.system(size: 13, weight: .medium))
                         .frame(width: 26, height: 21).background(Color.primary.opacity(0.065), in: RoundedRectangle(cornerRadius: 5))
-                    Text("Codex에서 Enter로 보내면 여기에 표시됩니다.")
+                    Text(selection.byProject ? "이 프로젝트에서 확인된 입력이 없습니다." : "Codex에서 Enter로 보내면 여기에 표시됩니다.")
                         .font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.88)
                 }.foregroundStyle(.secondary).frame(height: 38)
             } else {
-                ForEach(data.recent.indices, id: \.self) { i in record(data.recent[i]) }
+                ForEach(inputs.recent.indices, id: \.self) { i in record(inputs.recent[i]) }
             }
         }
+        // NSMenu does not resize its hosting view on tab/arrow clicks.
+        // Reserve the largest history in this snapshot across all tabs.
+        .frame(minHeight: historyHeight, alignment: .top)
+    }
+    private var historyHeight: CGFloat {
+        let n = min(5, max(data.recent.count, data.projects.values.map { $0.recent.count }.max() ?? 0))
+        let hasHooks = rows.contains { !($0.submissions ?? []).isEmpty }
+        return 38 + max(38, CGFloat(hasHooks ? 5 : n) * 21)
     }
     var body: some View {
         VStack(spacing: 6) {

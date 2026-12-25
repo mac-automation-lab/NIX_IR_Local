@@ -491,12 +491,14 @@ export async function dashboardDetails(root: string) {
   return { ...await collect(root, rows), rows };
 }
 
-// Composer-only diagnostics for the otherwise empty graph. Read by the full
+// Composer-only diagnostics and input times. Read by the full
 // validated filename, never a path supplied by the UI or its short display ID.
 export async function menuActivity(root: string, rows: DashboardRow[]) {
-  const result = new Map<string, { commands: number; reason?: string; count: number }>();
-  const zero = new Set(rows.filter(row => !row.metrics.folds).map(row => row.id));
-  if (!zero.size) return result;
+  type Activity = { commands: number; reason?: string; count: number };
+  const result = new Map<string, { activity?: Activity; submissions?: number[] }>();
+  const ids = new Set(rows.map(row => row.id));
+  if (!ids.size) return result;
+  const now = Date.now();
   const dir = join(root, ".v2");
   for (const path of [root, dir]) {
     const info = await lstat(path);
@@ -505,14 +507,54 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
   const files = (await readdir(dir)).filter(name => /^[a-f0-9]{64}\.json$/u.test(name)).sort();
   for (const [index, file] of files.entries()) {
     const id = file.slice(0, 12);
-    if (!zero.has(id) || files[index - 1]?.startsWith(id) || files[index + 1]?.startsWith(id)) continue;
-    const item = await readDashboard(join(dir, file)).catch(() => undefined);
-    if (!item || item.stats.folds) continue;
-    const { commands, reasons } = item.stats.auto;
+    if (!ids.has(id) || files[index - 1]?.startsWith(id) || files[index + 1]?.startsWith(id)) continue;
+    const raw = await readProfile(join(dir, file)).catch(() => undefined);
+    const item = dashboardState.safeParse(raw);
+    if (!item.success) continue;
+    // No attribution by last activity, and no delegated or expired permits.
+    // Parse only the metadata needed here so new hook fields cannot hide rows.
+    const stamps = z.object({ permits: z.array(z.object({
+      submittedAt: count.optional(), expires: count, delegatedAt: count.optional(),
+    })).max(48) }).safeParse(raw);
+    const submissions = stamps.data?.permits.flatMap(p =>
+      p.submittedAt && !p.delegatedAt && p.submittedAt <= now && p.expires > now &&
+      p.expires <= p.submittedAt + 14_400_000 ? [p.submittedAt] : []
+    ).sort((a, b) => b - a).slice(0, 5);
+    const inputs = submissions?.length ? { submissions } : {};
+    const stats = report(item.data.stats);
+    if (stats.folds) { result.set(id, inputs); continue; }
+    const { commands, reasons } = stats.auto;
     const top = Object.entries(reasons)
       .filter(([, count]) => count > 0)
       .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0];
-    result.set(id, { commands, reason: top?.[0], count: top?.[1] ?? 0 });
+    result.set(id, { ...inputs, activity: { commands, reason: top?.[0], count: top?.[1] ?? 0 } });
   }
   return result;
 }
+
+// Composer may discover several completions while the user is away. Match the
+// full profile digest and the turn receipt, never the selected menu row.
+export async function pendingUsage(root: string) {
+  const pending = new Map<string, { profile: string; since: number; expires: number }>();
+  const ambiguous = new Set<string>();
+  const dir = join(root, ".v2");
+  for (const path of [root, dir]) {
+    const info = await lstat(path);
+    if (!info.isDirectory() || info.uid !== process.getuid?.() || info.mode & 0o077) invalid();
+  }
+  for (const name of await readdir(dir)) {
+    if (!/^[a-f0-9]{64}\.json$/u.test(name)) continue;
+    const data = await read(join(dir, name)).catch(() => undefined);
+    for (const p of data?.permits ?? []) {
+      const since = p.submittedAt ?? p.delegatedAt;
+      const zero = !p.folded && p.submittedAt && p.postAt && p.submittedAt <= p.postAt;
+      if (p.settled || !since || (p.autoSaved === undefined && !zero) || since > p.expires) continue;
+      if (pending.has(p.key)) ambiguous.add(p.key);
+      pending.set(p.key, { profile: name.slice(0, 64), since, expires: p.expires });
+    }
+  }
+  for (const key of ambiguous) pending.delete(key);
+  return pending;
+}
+
+export { projectDigest };

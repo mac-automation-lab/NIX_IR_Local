@@ -9,6 +9,12 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 const reviewedImages = new Set([
+  // Composer 3.9 synthetic project input history and empty state.
+  "70090f109bca2ec23d96c20d8a2fd3081b2541decf7773e8c3a049c30aac1bcb",
+  "3adcbdb5ea8e5365a3c228b2077dfc9dc38ddd381ebf5e6f0c01fc801bfdc45c",
+  "fc375e45959f8385661ac7fa10111d3833f302f511a644355319a2e87b7586f4",
+  "0ccac1f4931a22d0e983868f84b26ee019d13a9a169a22bac3edb64b1da43d38",
+  "2c0c0ccd001a3ce9c8b02a0c786b625ae418f41c49dc931c5275fa6bbb1c01dd",
   // Composer 3.7 synthetic menu examples reviewed for publication.
   "0189610cc0632bdb196fb8eb3d3b911b5732fa7dcaccccd67fbee6f3d359f518",
   "7eb8563c2026be7b0eeef2235bcda31264c972bad2eb3c6af656ce3acac5e741",

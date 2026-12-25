@@ -155,6 +155,20 @@ private final class Composer {
     private var source: CFRunLoopSource?
     private var suspended = false
     let feedback = Feedback(root)
+    var inputRows: [ProjectRow] = []
+
+    // Only inspect the same window's sidebar on Return. A protected draft
+    // never enters the worker just to classify an event.
+    private func inputID(_ app: AXUIElement, window: AXUIElement, title: String,
+                         label: String?, until: Double) -> String? {
+        guard !inputRows.isEmpty, !title.isEmpty else { return nil }
+        if let label { return ProjectRow.inputID(label, in: inputRows) }
+        guard stamp() < until else { return nil }
+        let candidate = project(window, until: until)
+        guard !candidate.isEmpty, stamp() < until, let current = element(app,"AXFocusedWindow"),
+              CFEqual(current, window), string(current,"AXTitle").utf8.elementsEqual(title.utf8) else { return nil }
+        return ProjectRow.inputID(candidate, in: inputRows)
+    }
     var pause = false
     var status: String {
         if pause { return "일시 정지" }
@@ -219,12 +233,15 @@ private final class Composer {
               let original = attr(f,"AXValue") as? String else {
             if !probe, let input = element(app,"AXFocusedUIElement"),
                ["AXTextArea","AXTextField"].contains(string(input,"AXRole")), classes(input).contains("ProseMirror") {
-                feedback.record(Entry(stage:.unchanged,note:"unknown_attachment_risk"))
+                let id = element(app,"AXFocusedWindow").flatMap {
+                    inputID(app, window: $0, title: string($0,"AXTitle"), label: nil, until: start+0.035)
+                }
+                feedback.record(Entry(stage:.unchanged,note:"unknown_attachment_risk",projectID:id))
             }
             return true
         }
         let title = string(win,"AXTitle")
-        var label = ""
+        var label: String?
         let outcome = DraftGuard.submit(original, inspect: { phase, expected in
             let until = start + (phase == .afterWrite ? 0.38 : phase == .beforeWrite ? 0.28 : 0.14)
             guard !pause, !suspended, stamp() < until,
@@ -235,19 +252,110 @@ private final class Composer {
             guard active(), equals(f,expected), stamp() < until else { return "작성란 변경 또는 시간 초과" }
             return nil
         }, transform: {
-            label = project(win,until:start+0.145)
-            return worker.transform(original,label:label,preview:probe,until:start+0.23)
+            let group = project(win,until:start+0.145)
+            label = group
+            return worker.transform(original,label:group,preview:probe,until:start+0.23)
         }, write: { replace(f,$0) }, matches: { equals(f,$0) })
+        let id = probe ? nil : inputID(app, window: win, title: title, label: label, until: start+0.060)
         switch outcome {
         case .unchanged(let note):
-            if !probe { feedback.record(Entry(stage:.unchanged,note:note)) }
+            if !probe { feedback.record(Entry(stage:.unchanged,note:note,projectID:id)) }
         case .held:
-            if !probe { feedback.record(Entry(stage:.held,note:"교체 결과를 확인할 수 없습니다")) }
+            if !probe { feedback.record(Entry(stage:.held,note:"교체 결과를 확인할 수 없습니다",projectID:id)) }
         case .changed(let replacement, let before, let after):
-            if !probe { feedback.record(Entry(stage:.pending,before:before,after:after),replacement:replacement) }
-            if probe { diagnostic = "before=\(before) after=\(after) labelMatched=\(!label.isEmpty) ms=\(Int((stamp()-start)*1000))" }
+            if !probe { feedback.record(Entry(stage:.pending,before:before,after:after,projectID:id),replacement:replacement) }
+            if probe { diagnostic = "before=\(before) after=\(after) labelMatched=\(label?.isEmpty == false) ms=\(Int((stamp()-start)*1000))" }
         }
         return outcome.forward
+    }
+}
+
+// One watcher for all projects. The child gets EOF on stdin even if the
+// app exits without running its quit action. All mutable state and process
+// operations are confined to the serial utility queue, away from the tap.
+private final class UsageWatcher: @unchecked Sendable {
+    enum Event { case ready, updated, disconnected }
+    private let notify: @MainActor @Sendable (Event) -> Void
+    private let queue = DispatchQueue(label: "nix-ir.usage-watch", qos: .utility)
+    private var process: Process?
+    private var stopped = false
+    private var retryDelay = 2.0
+    private var pending = Data()
+
+    init(_ notify: @escaping @MainActor @Sendable (Event) -> Void) {
+        self.notify = notify
+        queue.async { self.launch() }
+    }
+    func stop() {
+        queue.async {
+            self.stopped = true
+            try? (self.process?.standardInput as? Pipe)?.fileHandleForWriting.close()
+        }
+    }
+    private func send(_ event: Event) {
+        RunLoop.main.perform(inModes: [.common]) { [notify] in
+            MainActor.assumeIsolated { notify(event) }
+        }
+    }
+    private func launch() {
+        guard !stopped, process == nil,
+              let node = Bundle.main.object(forInfoDictionaryKey: "NixNode") as? String, node.hasPrefix("/"),
+              let script = Bundle.main.url(forResource: "usage-watch", withExtension: "cjs") else { return }
+        let task = Process(), output = Pipe(), started = stamp()
+        task.executableURL = URL(fileURLWithPath: node)
+        task.currentDirectoryURL = Bundle.main.resourceURL
+        task.arguments = [script.path]
+        task.environment = ["HOME": fm.homeDirectoryForCurrentUser.path, "PATH": "/usr/bin:/bin",
+                            "NIX_IR_HOME": root.path, "NIX_IR_LOCAL_ONLY": "1"]
+        if let home = ProcessInfo.processInfo.environment["CODEX_HOME"], home.hasPrefix("/") {
+            task.environment?["CODEX_HOME"] = home
+        }
+        if ProcessInfo.processInfo.environment["NIX_IR_V3"] == "0" {
+            task.environment?["NIX_IR_V3"] = "0"
+        }
+        task.standardInput = Pipe()
+        task.standardOutput = output
+        task.standardError = FileHandle.nullDevice
+        process = task
+        task.terminationHandler = { [weak self] task in
+            self?.queue.async { [weak self] in self?.ended(task, started: started) }
+        }
+        do { try task.run() }
+        catch { ended(task, started: started); return }
+        output.fileHandleForReading.readabilityHandler = { [weak self, weak task] handle in
+            let bytes = handle.availableData
+            if bytes.isEmpty { handle.readabilityHandler = nil; return }
+            self?.queue.async { [weak self, weak task] in
+                guard let self, let task, self.process === task, !self.stopped else { return }
+                self.receive(bytes)
+            }
+        }
+    }
+    private func ended(_ task: Process, started: Double) {
+        guard process === task else { return }
+        (task.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        process = nil
+        pending.removeAll()
+        guard !stopped else { return }
+        send(.disconnected)
+        if stamp() - started >= 60 { retryDelay = 2 }
+        queue.asyncAfter(deadline: .now() + retryDelay) { [weak self] in self?.launch() }
+        retryDelay = min(60, retryDelay * 2)
+    }
+    private func receive(_ bytes: Data) {
+        // A pipe read can split a line or contain several notifications.
+        pending.append(bytes)
+        var updated = false
+        while let end = pending.firstIndex(of: 10) {
+            switch String(decoding: pending[..<end], as: UTF8.self) {
+            case "ready": send(.ready)
+            case "updated": updated = true
+            default: break
+            }
+            pending.removeSubrange(...end)
+        }
+        if pending.count > 7 { pending.removeAll() }
+        if updated { send(.updated) }
     }
 }
 
@@ -262,16 +370,23 @@ private final class Composer {
     private var isOpen = false
     private var tools = ToolReport.loading
     private var loadingTools = false
+    private var reloadTools = false
+    private var watcher: UsageWatcher?
+    private var watcherReady = false
     private var nextToolRefresh = 0.0
     private var snapshot: DashboardSnapshot {
-        let screen = item.button?.window?.screen ?? NSScreen.main
-        let limit = (screen?.visibleFrame.height ?? 800) < 760 ? 2 : 5
         return DashboardSnapshot(status: composer.status, tools: tools, totals: composer.feedback.totals,
-                                 recent: Array(composer.feedback.recent.prefix(limit)))
+                                 recent: composer.feedback.recent, projects: composer.feedback.projects)
     }
-    private func loadTools() {
-        guard !loadingTools else { return }
+    private func loadTools(settled: Bool = false) {
+        // A settlement may land after an in-flight read took its snapshot.
+        // Coalesce these events, but never enqueue retries for timer ticks.
+        if loadingTools {
+            if settled { reloadTools = true }
+            return
+        }
         loadingTools = true
+        reloadTools = false
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let value = ToolSavings.read(root).map(ToolReport.ready) ?? .unavailable
             // NSMenu tracks mouse events in its own run-loop mode.
@@ -279,9 +394,11 @@ private final class Composer {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.tools = value
+                    self.composer.inputRows = value.counters?.rows ?? []
                     self.loadingTools = false
                     self.nextToolRefresh = stamp() + 5
                     if self.isOpen { self.report.update(self.snapshot) }
+                    if self.reloadTools { self.loadTools() }
                 }
             }
         }
@@ -308,6 +425,16 @@ private final class Composer {
             }
         }
         refresh()
+        watcher = UsageWatcher { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case .ready: self.watcherReady = true
+            case .disconnected: self.watcherReady = false
+            case .updated: self.loadTools(settled: true); return
+            }
+            self.display()
+        }
+        loadTools()
         let timer = Timer(timeInterval:0.4,target:self,selector:#selector(tick),userInfo:nil,repeats:true)
         timer.tolerance = 0.08
         RunLoop.main.add(timer,forMode:.common)
@@ -331,7 +458,9 @@ private final class Composer {
     }
     private func display() {
         let last = composer.feedback.recent.first
-        item.button?.toolTip = "NIX-IR Composer · " + composer.status + " · " + shortcut.status + (last.map { "\n" + $0.summary } ?? "")
+        let sync = watcherReady ? "사용량 자동 동기화 연결됨" : "사용량 자동 동기화 대기 중"
+        item.button?.toolTip = "NIX-IR Composer · " + composer.status + " · " + shortcut.status + " · " + sync
+            + (last.map { "\n" + $0.summary } ?? "")
         if composer.pause { item.button?.title = "NIX Ⅱ" }
         else if let last, last.stage == .pending || badgeUntil > stamp() { item.button?.title = last.badge }
         else { item.button?.title = "NIX" }
@@ -398,6 +527,7 @@ private final class Composer {
         }
     }
     @objc func quit() {
+        watcher?.stop()
         shortcut.unregister()
         composer.feedback.settle(finish:true)
         composer.detach(); composer.worker.stop(); NSApplication.shared.terminate(nil)
@@ -440,7 +570,8 @@ private func verifyFeedback(_ original: String, _ replacement: String, _ before:
         return p.terminationStatus == 0 && response.isEmpty
     }
     let f = Feedback(dir)
-    let entry = Entry(stage:.pending,before:before,after:after)
+    let a = "aaaaaaaaaaaa", b = "bbbbbbbbbbbb"
+    let entry = Entry(stage:.pending,before:before,after:after,projectID:a)
     f.record(entry,replacement:replacement)
     guard try submit(original) else { return false }
     f.settle()
@@ -450,16 +581,32 @@ private func verifyFeedback(_ original: String, _ replacement: String, _ before:
           try fm.contentsOfDirectory(atPath:dir.appendingPathComponent(".composer").path).isEmpty else { return false }
     print(f.recent[0].badge, f.recent[0].summary)
     f.record(entry,replacement:replacement)
-    f.record(Entry(stage:.unchanged))
+    f.record(Entry(stage:.unchanged, note:"ime_composition", projectID:b))
     guard try submit(replacement) else { return false }
     f.settle()
-    guard f.recent[0].stage == .unchanged, f.recent[1].stage == .confirmed else { return false }
+    guard f.recent[0].stage == .unchanged, f.recent[1].stage == .confirmed,
+          f.projects[a]?.totals == f.totals, f.projects[b]?.totals.count == 0 else { return false }
     f.record(entry,replacement:replacement)
     f.record(entry,replacement:replacement)
     guard f.recent[1].stage == .unknown else { return false }
     f.settle(now:Receipt.ms()+16000)
     guard f.recent.first?.stage == .unknown else { return false }
-    for _ in 0..<6 { f.record(Entry(stage:.unchanged)) }
+    let previous = f.projects[a]
+    for _ in 0..<6 { f.record(Entry(stage:.unchanged, note:"unknown_attachment_risk", projectID:b)) }
+    guard f.projects[a] == previous, f.projects[a]?.recent.first?.stage == .unknown,
+          f.projects[b]?.recent.count == 5, f.projects[b]?.recent.allSatisfy({$0.note == "unknown_attachment_risk"}) == true
+          else { return false }
+    // Expiring from the global top five cannot cancel a valid receipt.
+    let delayed = Feedback(dir)
+    delayed.record(entry,replacement:replacement)
+    for _ in 0..<6 { delayed.record(Entry(stage:.unchanged,projectID:b)) }
+    guard try submit(replacement) else { return false }
+    delayed.settle()
+    delayed.settle()
+    guard delayed.projects[a]?.recent.first?.stage == .confirmed,
+          delayed.projects[a]?.totals.count == 1, delayed.confirmed == 1,
+          delayed.recent.allSatisfy({$0.projectID == b}), delayed.projects[b]?.totals.count == 0 else { return false }
+    print("Isolated input history, delayed receipt and project totals OK")
     return f.recent.count == 5 && f.saved == 2*(before-after) && f.confirmed == 2 &&
         f.totals.before == before*2 && f.totals.after == after*2 &&
         f.totals.ratio == Double(before-after) / Double(before)

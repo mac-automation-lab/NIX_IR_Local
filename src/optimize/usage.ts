@@ -469,3 +469,8 @@ export async function delegatedRequest(sessionId: string, turn: string,
 export async function usage(sessionId: string, codexHome?: string): Promise<Usage | undefined> {
   return (await sessionSnapshot(sessionId, codexHome))?.usage;
 }
+
+// Share the same file validation, bounded parser and child attribution with
+// the menu worker. The worker is not imported into the reviewed hook bundle.
+export { Reader, scan, withRollout, childUsage, sum, uuid, trusted, tailLimit, envelope };
+export type { ParentTurn, Model };

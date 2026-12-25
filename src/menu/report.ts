@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open, lstat } from "node:fs/promises";
 import { isAbsolute, basename, join, normalize } from "node:path";
-import { getMenuName, menuBindings } from "../auto/bindings.js";
+import { composerScope, getMenuName, menuBindings } from "../auto/bindings.js";
 import { readComparison, readDevelopment, readRelease } from "../optimize/comparison.js";
 import { dashboardDetails, menuActivity, projectId } from "../optimize/project.js";
 
@@ -42,29 +43,40 @@ function displayName(dir: string) {
   return name;
 }
 
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+
 export async function menuReport(root: string, codexHome: string) {
   const data = await dashboardDetails(root);
   const names = new Map<string, string | undefined>();
-  const missing = new Set<string>();
+  const current = new Map<string, string>();
+  const ids = new Set(data.rows.map(r => r.id));
   for (const row of data.rows) {
     const label = await getMenuName(root, row.id).catch(() => undefined);
     if (label) row.label = label;
-    else missing.add(row.id);
   }
-  if (missing.size) {
-    for (const dir of await roots(codexHome).catch(() => [])) {
-      const name = displayName(dir);
-      if (!name) continue;
-      for (const binding of await menuBindings(root, dir).catch(() => [])) {
-        const id = projectId(binding);
-        if (missing.has(id)) names.set(id, names.has(id) && names.get(id) !== name ? undefined : name);
-      }
+  // Match the registered sidebar label, never a display alias. Historical
+  // automatic rows can coexist with a live manual binding for one directory.
+  const dirs = ids.size ? [...await roots(codexHome).catch(() => [])] : [];
+  const keys = dirs.map(dir => hash(basename(dir).trim().normalize("NFC").toLowerCase()).slice(0, 32));
+  for (const [i, dir] of dirs.entries()) {
+    const name = displayName(dir);
+    if (!name) continue;
+    const bindings = await menuBindings(root, dir).catch(() => []);
+    for (const binding of bindings) {
+      const id = projectId(binding);
+      if (ids.has(id)) names.set(id, names.has(id) && names.get(id) !== name ? undefined : name);
+    }
+    const binding = bindings.at(-1);
+    if (!binding || !ids.has(projectId(binding)) || keys.indexOf(keys[i]) !== keys.lastIndexOf(keys[i])) continue;
+    if (await composerScope(root, name).catch(() => undefined) === hash(dir)) {
+      current.set(projectId(binding), keys[i]);
     }
   }
   const activity = await menuActivity(root, data.rows).catch(() => undefined);
   const rows = data.rows.map(row => ({
     id: row.id, label: row.label ?? names.get(row.id),
-    metrics: { ...row.metrics, activity: activity?.get(row.id) },
+    inputKey: current.get(row.id), submissions: activity?.get(row.id)?.submissions,
+    metrics: { ...row.metrics, activity: row.metrics.folds ? undefined : activity?.get(row.id)?.activity },
   }));
   return { ...data, rows, comparison: await readComparison(root), development: await readDevelopment(root),
     release: await readRelease(root) };

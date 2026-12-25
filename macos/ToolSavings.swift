@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import CryptoKit
 
 // The dashboard gets counters from the same bundled processor as the composer.
 // No project path, file content or chat text is needed by the view.
@@ -116,6 +117,17 @@ struct ProjectRow: Codable, Equatable, Sendable, Identifiable {
     let id: String
     var label: String?
     let metrics: ToolSavings
+    var inputKey: String?
+    var submissions: [Int]?
+
+    static func inputID(_ label: String, in rows: [ProjectRow]) -> String? {
+        let value = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping.lowercased()
+        guard !value.isEmpty, value.utf8.count <= 256 else { return nil }
+        let key = SHA256.hash(data: Data(value.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
+        let candidates = rows.filter { $0.inputKey == key }
+        return candidates.count == 1 ? candidates[0].id : nil
+    }
 }
 
 struct ToolSavings: Codable, Equatable, Sendable {
@@ -161,6 +173,10 @@ struct ToolSavings: Codable, Equatable, Sendable {
                   valid(row.metrics) else { return nil }
             if let label = row.label, label.count > 48 || label.contains("/") ||
                 label.rangeOfCharacter(from: .controlCharacters) != nil { return nil }
+            if let key = row.inputKey, key.utf8.count != 32 ||
+                key.range(of: "^[a-f0-9]{32}$", options: .regularExpression) == nil { return nil }
+            if let times = row.submissions, times.count > 5 ||
+                !times.allSatisfy({ (1...253_402_300_799_999).contains($0) }) { return nil }
         }
         return s
     }

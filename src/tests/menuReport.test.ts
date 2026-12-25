@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { setAll, setMenuName } from "../auto/bindings.js";
+import { registerLabel, setAll, setComposer, setCompression, setMenuName } from "../auto/bindings.js";
 import { Project, projectId, turnKey } from "../optimize/project.js";
 import { menuReport } from "../menu/report.js";
 
@@ -77,4 +77,53 @@ it("does not print a token-shaped project basename or an unsafe directory", asyn
   await new Project(state,a).memo({});
   await writeFile(join(home,"config.toml"),'[projects."'+a.directory+'"]',{mode:0o600});
   expect((await menuReport(state,home)).rows[0].label).toBeUndefined();
+});
+
+it("links only the current registered workspace even when menu aliases and historical rows exist", async () => {
+  const a = auto(join(dir, "project-a"));
+  const b = { directory: a.directory, project: "current" };
+  const other = auto(join(dir, "another", "PROJECT-A"));
+  await setComposer(state, true);
+  await setCompression(state, true);
+  await writeFile(join(state, ".bindings", hash(b.directory) + ".json"), JSON.stringify({ p: b.project }), { mode: 0o600 });
+  await registerLabel(state, b);
+  await new Project(state, a).memo({});
+  await new Project(state, b).memo({});
+  await setMenuName(state, projectId(b), "별칭");
+  const config = join(home, "config.toml");
+  await writeFile(config, '[projects."' + b.directory + '"]', {mode: 0o600});
+  const rows = (await menuReport(state, home)).rows;
+  expect(rows.find(r => r.id === projectId(a))?.inputKey).toBeUndefined();
+  expect(rows.find(r => r.id === projectId(b))).toMatchObject({
+    label: "별칭", inputKey: "0e3ffbf31db2e5b45f9fe42abf9ae60d",
+  });
+  await writeFile(config, [a, other].map(r => '[projects."' + r.directory + '"]').join("\n"));
+  expect((await menuReport(state, home)).rows.every(r => !r.inputKey)).toBe(true);
+  await writeFile(config, '[projects."' + b.directory + '"]');
+  await registerLabel(state, other);
+  expect((await menuReport(state, home)).rows.every(r => !r.inputKey)).toBe(true);
+});
+
+it("only exposes the latest five live user submission times per project, never permit or delegated data", async () => {
+  const a = new Project(state, auto(join(dir, "a")));
+  await a.record(750, 30, 4);
+  const folder = join(state, ".v2");
+  const path = join(folder, (await readdir(folder)).find(n => n.endsWith(".json"))!);
+  const data = JSON.parse(await readFile(path,"utf8"));
+  const now = Date.now();
+  const times = Array.from({length: 7}, (_, i) => now - 1000 * (9-i));
+  const permits = times.map(submittedAt => ({submittedAt, expires: now + 60000, key: hash("private-id")}));
+  Object.assign(data, {permits: [
+    ...permits, { delegatedAt: now, expires: now + 1e5 }, {submittedAt: now - 50, expires: now - 5},
+    {submittedAt: now + 1e5, expires: now + 2e5}, {submittedAt: now - 1, expires: now + 2e7},
+  ]});
+  await writeFile(path, JSON.stringify(data));
+  const b = new Project(state, auto(join(dir, "b")));
+  await b.memo({});
+  const report = await menuReport(state,home);
+  expect(report.rows.find(r => r.metrics.folds)?.submissions).toEqual(times.slice(-5).reverse());
+  expect(report.rows.find(r => !r.metrics.folds)?.submissions).toBeUndefined();
+  expect(JSON.stringify(report)).not.toMatch(/permits|delegatedAt|[a-f0-9]{64}/u);
+  await writeFile(path, JSON.stringify({...data, permits: [{}]}));
+  expect((await menuReport(state,home)).rows.find(r => r.metrics.folds)?.submissions).toBeUndefined();
 });
