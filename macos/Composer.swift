@@ -359,7 +359,7 @@ private final class UsageWatcher: @unchecked Sendable {
     }
 }
 
-@MainActor private final class Menu: NSObject, NSMenuDelegate {
+@MainActor private final class Menu: NSObject, NSMenuDelegate, NSApplicationDelegate {
     let composer: Composer
     let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
     let menu = NSMenu()
@@ -367,6 +367,7 @@ private final class UsageWatcher: @unchecked Sendable {
     private let shortcut = PauseShortcut()
     private let runner: Runner
     private lazy var report = MenuReport(snapshot)
+    private var window: InsightsWindow?
     private var isOpen = false
     private var tools = ToolReport.loading
     private var loadingTools = false
@@ -398,6 +399,7 @@ private final class UsageWatcher: @unchecked Sendable {
                     self.loadingTools = false
                     self.nextToolRefresh = stamp() + 5
                     if self.isOpen { self.report.update(self.snapshot) }
+                    self.window?.refresh(self.snapshot, connected: self.watcherReady, readDetails: true)
                     if self.reloadTools { self.loadTools() }
                 }
             }
@@ -410,6 +412,7 @@ private final class UsageWatcher: @unchecked Sendable {
         runner = Runner(item.button)
         super.init()
         item.button?.title = "NIX"
+        NSApplication.shared.delegate = self
         menu.delegate = self
         item.menu = menu
         composer.feedback.changed = { [weak self] entry in
@@ -443,8 +446,9 @@ private final class UsageWatcher: @unchecked Sendable {
     @objc func tick() {
         composer.sampleStructure()
         composer.feedback.settle()
-        if isOpen {
-            report.update(snapshot)
+        if isOpen { report.update(snapshot) }
+        if window?.isVisible == true { window?.refresh(snapshot, connected: watcherReady) }
+        if isOpen || window?.isVisible == true {
             if stamp() >= nextToolRefresh { loadTools() }
         }
         if badgeUntil > 0 && stamp() >= badgeUntil { badgeUntil = 0; display() }
@@ -474,14 +478,17 @@ private final class UsageWatcher: @unchecked Sendable {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         report.update(snapshot)
-        menu.addItem(report.item)
-        menu.addItem(.separator())
         func action(_ name: String, _ symbol: String, _ selector: Selector?, _ key: String = "") -> NSMenuItem {
             let entry = menu.addItem(withTitle:name,action:selector,keyEquivalent:key)
             entry.image = NSImage(systemSymbolName:symbol, accessibilityDescription:nil)
             entry.target = self
             return entry
         }
+        // Keep the window action reachable on smaller displays.
+        _ = action("대시보드 열기", "macwindow", #selector(openDashboard), "d")
+        menu.addItem(.separator())
+        menu.addItem(report.item)
+        menu.addItem(.separator())
         if !AXIsProcessTrusted() {
             _ = action("손쉬운 사용 설정 열기", "hand.raised", #selector(permission))
         }
@@ -502,6 +509,21 @@ private final class UsageWatcher: @unchecked Sendable {
         menu.addItem(.separator())
         _ = action("NIX-IR Composer 종료","power",#selector(quit),"q")
     }
+    @objc func openDashboard() {
+        if window == nil {
+            window = InsightsWindow(root: root, data: snapshot, selection: report.selection) { [weak self] in
+                self?.loadTools(settled: true)
+            }
+        }
+        window?.show(snapshot, connected: watcherReady)
+        loadTools(settled: true)
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openDashboard()
+        return false
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     @objc func toggleMotion() { runner.enabled.toggle() }
     @objc func toggleBanner() {
         showBanner.toggle()
@@ -740,6 +762,9 @@ private enum NixApplication {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
         }
         let menu = Menu(Composer())
+        if CommandLine.arguments.contains("--open-dashboard") {
+            DispatchQueue.main.async { menu.openDashboard() }
+        }
         withExtendedLifetime(menu) { application.run() }
     }
 }

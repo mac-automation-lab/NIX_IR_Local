@@ -286,6 +286,11 @@ import SwiftUI
     report.update(DashboardSnapshot(status: sample.status, tools: .ready(reordered), totals: totals, recent: confirmed))
     precondition(choice.report(.ready(reordered)) == .ready(second))
     precondition(choice.inputs(snapshot(reordered)) == projectB)
+    var missing = counters
+    missing.rows = [rows[0]]
+    precondition(choice.report(.ready(missing)) == .unavailable)
+    precondition(choice.inputs(snapshot(missing)) == InputHistory())
+    precondition(comparisonAmount(-0.19999) == "19.99…%" && comparisonAmount(-0.2) == "20.00%")
     precondition(choice.report(empty.tools) == .unavailable)
     choice.advance(1, in: rows)
     precondition(choice.report(sample.tools) == .ready(first))
@@ -323,5 +328,75 @@ import SwiftUI
         }
         try png.write(to: directory.appendingPathComponent("nix-\(name).png"), options: .atomic)
     }
+    try renderInsights(sample,clock,directory)
     print("Dashboard development/release A/B, Astra reference, child usage, project switching and eleven previews OK · \(fullHeight) pt")
+}
+
+// A real hosting view also exercises clipped/scrollable content and native
+// controls, which ImageRenderer alone cannot render for this window.
+@MainActor private func renderInsights(_ data: DashboardSnapshot, _ clock: Date, _ directory: URL) throws {
+    let selection = ProjectSelection()
+    var demo = data.tools.counters!
+    demo.rows?[1].label = "project-b"
+    let snapshot = DashboardSnapshot(status:data.status, tools:.ready(demo), totals:data.totals,
+                                     recent:data.recent, projects:data.projects)
+    let model = InsightsState(root:nil,data:snapshot,selection:selection,reload:{})
+    model.connected = true
+    model.refreshed = clock
+    let rows = model.rows
+    model.choose(rows[0].id)
+    precondition(selection.inputs(data).totals.saved == 36)
+    model.choose(rows[1].id)
+    precondition(selection.report(data.tools).counters?.matched?.turns == 5)
+    model.choose(nil)
+    precondition(selection.report(data.tools).counters?.matched?.turns == 14)
+    let f = DateFormatter()
+    f.locale = Locale(identifier:"en_US_POSIX")
+    f.calendar = Calendar(identifier:.gregorian)
+    f.dateFormat = "yyyy-MM-dd"
+    let values = [1120, 2030, 1340, 2840, 1680, 2400, 1730]
+    let days = values.enumerated().map { i, saved in
+        ActivityDetail.Day(date:f.string(from:f.calendar.date(byAdding:.day,value:i-6,to:clock)!),
+            commands: 14, folds:4, saved:saved, before:saved+590+(i == 6 ? 10 : 0), after:590+(i == 6 ? 10 : 0))
+    }
+    let detail = ActivityDetail(auto:.init(commands:96,reasons:["unsupported_command":40,"sensitive_detected":18,"read_baseline":12]),
+        manual:.init(commands:2,reasons:[:]), daily:days, skipped:0, projects:2)
+    let encoded = try JSONEncoder().encode(detail)
+    precondition(ActivityDetail.decode(encoded) == detail)
+    let invalid = String(decoding:encoded,as:UTF8.self).replacingOccurrences(of:"read_baseline",with:"unknown_reason")
+    precondition(ActivityDetail.decode(Data(invalid.utf8)) == nil)
+    model.detail = detail
+    model.choose(rows[0].id)
+    precondition(model.scopedDetail == nil)
+    model.choose(nil)
+    precondition(model.scopedDetail == detail)
+    model.detail = ActivityDetail(auto:detail.auto,manual:detail.manual,daily:[],skipped:2,projects:0)
+    precondition(model.scopedDetail == nil)
+    model.detail = detail
+    let rect = NSRect(x:0,y:0,width:1140,height:810)
+    let window = NSWindow(contentRect:rect,styleMask:.borderless,backing:.buffered,defer:false)
+    window.isReleasedWhenClosed = false
+    window.ignoresMouseEvents = true
+    window.alphaValue = 0
+    window.setFrameOrigin(NSPoint(x:-30000,y:-30000))
+    defer { window.orderOut(nil) }
+    for page in InsightsPage.allCases {
+        model.page = page
+        let dark = page != .model && page != .input
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        let view = NSHostingView(rootView: InsightsView(state:model,selection:selection))
+        view.sizingOptions = []
+        window.contentView = view
+        window.setContentSize(page == .model ? NSSize(width:920,height:680) : rect.size)
+        window.orderFront(nil)
+        window.display()
+        RunLoop.current.run(until:Date(timeIntervalSinceNow:0.12))
+        view.layoutSubtreeIfNeeded()
+        guard let image = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { throw CocoaError(.coderInvalidValue) }
+        view.cacheDisplay(in:view.bounds,to:image)
+        guard let png = image.representation(using:.png,properties:[:]), png.count > 12000 else { throw CocoaError(.coderInvalidValue) }
+        let suffix = page == .overview ? "dashboard" : "dashboard-" + page.symbol
+        try png.write(to:directory.appendingPathComponent("nix-" + suffix + ".png"),options:.atomic)
+    }
+    print("Dashboard window OK · five pages, both scopes, narrow layout and detail validation")
 }

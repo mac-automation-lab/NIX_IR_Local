@@ -557,4 +557,4 @@ export async function pendingUsage(root: string) {
   return pending;
 }
 
-export { projectDigest };
+export { projectDigest, readDashboard };

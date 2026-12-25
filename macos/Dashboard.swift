@@ -22,6 +22,11 @@ private func percentage(_ ratio: Double) -> String {
     return String(format: "%.2f%%", ratio * 100)
 }
 
+// Keep the window and menu consistent near the A/B goal.
+func comparisonAmount(_ rate: Double) -> String {
+    rate > -0.20 && rate <= -0.19995 ? "19.99…%" : percentage(abs(rate))
+}
+
 private func referenceCredits(_ amount: Double) -> String {
     if amount > 0 && amount < 0.01 { return "<0.01" }
     return amount.formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "ko_KR")))
@@ -65,7 +70,8 @@ private func measurementTime(_ milliseconds: Int) -> String {
     @Published private(set) var id: String?
 
     func index(_ rows: [ProjectRow]) -> Int? {
-        rows.firstIndex { $0.id == id } ?? rows.indices.first
+        guard let id else { return nil }
+        return rows.firstIndex { $0.id == id }
     }
 
     // Identity stays opaque. Two workspaces with the same displayed name
@@ -83,8 +89,15 @@ private func measurementTime(_ milliseconds: Int) -> String {
     }
 
     func select(_ project: Bool, in rows: [ProjectRow]) {
-        if project, let i = index(rows) { id = rows[i].id }
+        if project, index(rows) == nil { id = rows.first?.id }
         byProject = project
+    }
+
+    func choose(_ value: String?, in rows: [ProjectRow]) {
+        guard let value else { byProject = false; return }
+        guard rows.contains(where: { $0.id == value }) else { return }
+        id = value
+        byProject = true
     }
 
     func advance(_ offset: Int, in rows: [ProjectRow]) {
@@ -130,7 +143,7 @@ private func measurementTime(_ milliseconds: Int) -> String {
 
 extension ToolActivity {
     // Only translate known categories. Never show a raw code or command.
-    var skipSummary: String {
+    var reasonLabel: String? {
         let title: String
         switch reason {
         case "unsupported_command": title = "지원 범위 밖 명령"
@@ -150,8 +163,12 @@ extension ToolActivity {
         case "read_unverified": title = "파일 조회 검증 실패"
         case "read_baseline": title = "첫 파일 조회"
         case "read_reset": title = "파일 조회 기준 초기화"
-        default: return "축약된 도구 본문이 없습니다."
+        default: return nil
         }
+        return title
+    }
+    var skipSummary: String {
+        guard let title = reasonLabel else { return "축약된 도구 본문이 없습니다." }
         return title + " " + countText(count) + "건"
     }
 }
@@ -362,6 +379,8 @@ struct Dashboard: View {
                         .foregroundStyle(.secondary).font(.system(size: 10, design: .monospaced))
                 }.frame(minWidth: 0, maxWidth: .infinity)
                 arrow(1)
+            } else if !rows.isEmpty {
+                Button("프로젝트 다시 선택") { selection.select(true, in: rows) }
             } else {
                 Text("표시할 프로젝트가 없습니다.").foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
@@ -372,8 +391,7 @@ struct Dashboard: View {
         if let rate {
             let sign = rate == 0 ? "" : (rate < 0 ? "−" : "+")
             let tint: Color = rate == 0 ? .primary : (rate < 0 ? teal : .orange)
-            // A reduction just below the goal must not round up to 20.00%.
-            let amount = rate > -0.20 && rate <= -0.19995 ? "19.99…%" : percentage(abs(rate))
+            let amount = comparisonAmount(rate)
             let change = rate == 0 ? "변화 없음" : amount + (rate < 0 ? " 감소" : " 증가")
             Text(sign + amount).fontWeight(.bold).foregroundStyle(tint)
                 .accessibilityLabel(title + " " + change)

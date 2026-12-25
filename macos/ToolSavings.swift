@@ -184,13 +184,17 @@ struct ToolSavings: Codable, Equatable, Sendable {
     // Called from a utility queue, never from the event tap or the UI.
     // This short-lived process has no connection to the prompt worker.
     static func read(_ root: URL) -> ToolSavings? {
+        readPayload(root, arguments: []).flatMap(decode)
+    }
+
+    static func readPayload(_ root: URL, arguments: [String]) -> Data? {
         guard let node = Bundle.main.object(forInfoDictionaryKey: "NixNode") as? String,
               node.hasPrefix("/"), let script = Bundle.main.url(forResource: "dashboard", withExtension: "cjs")
         else { return nil }
         let task = Process(), output = Pipe(), finished = DispatchSemaphore(value: 0)
         task.executableURL = URL(fileURLWithPath: node)
         task.currentDirectoryURL = Bundle.main.resourceURL
-        task.arguments = [script.path]
+        task.arguments = [script.path] + arguments
         task.environment = ["HOME": FileManager.default.homeDirectoryForCurrentUser.path,
                             "PATH": "/usr/bin:/bin", "NIX_IR_HOME": root.path, "NIX_IR_LOCAL_ONLY": "1"]
         if let home = ProcessInfo.processInfo.environment["CODEX_HOME"], home.hasPrefix("/") {
@@ -221,7 +225,7 @@ struct ToolSavings: Codable, Equatable, Sendable {
                 bytes.append(contentsOf: buf.prefix(count))
             }
             guard finished.wait(timeout: deadline) == .success, task.terminationStatus == 0 else { return nil }
-            return decode(bytes)
+            return bytes
         } catch { return nil }
     }
 }

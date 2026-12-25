@@ -1,0 +1,183 @@
+import SwiftUI
+
+// Only aggregate counters cross this boundary. A new scope has no data until
+// its own response arrives, even when a slower read is still pending.
+struct ActivityDetail: Codable, Equatable, Sendable {
+    struct Channel: Codable, Equatable, Sendable {
+        let commands: Int
+        let reasons: [String: Int]
+        var valid: Bool {
+            guard (0...9_007_199_254_740_991).contains(commands), reasons.count <= 32 else { return false }
+            return reasons.allSatisfy { key, n in
+                n > 0 && n <= commands && ToolActivity(commands: commands, reason: key, count: n).reasonLabel != nil
+            } && reasons.values.reduce(0, +) <= commands
+        }
+    }
+    struct Day: Codable, Equatable, Identifiable, Sendable {
+        let date: String
+        let commands, folds, saved, before, after: Int
+        var id: String { date }
+        var valid: Bool {
+            (1...9_007_199_254_740_991).contains(commands) && folds <= commands &&
+            ToolVolume(before: before, after: after, saved: saved, folds: folds).valid &&
+            date.range(of: #"^\d{4}-\d\d-\d\d$"#, options: .regularExpression) != nil
+        }
+    }
+    let auto, manual: Channel
+    let daily: [Day]
+    let skipped, projects: Int
+    static func decode(_ bytes: Data) -> Self? {
+        guard let d = try? JSONDecoder().decode(Self.self, from: bytes),
+              d.auto.valid, d.manual.valid, d.projects >= 0, d.skipped >= 0,
+              d.daily.count <= 31, d.daily.allSatisfy(\.valid),
+              zip(d.daily, d.daily.dropFirst()).allSatisfy({ $0.date < $1.date }) else { return nil }
+        return d
+    }
+    static func read(_ root: URL, id: String?) -> Self? {
+        let args = ["--details"] + (id.map { [$0] } ?? [])
+        return ToolSavings.readPayload(root, arguments: args).flatMap(decode)
+    }
+}
+
+enum InsightsPage: String, CaseIterable {
+    case overview = "개요", model = "모델 사용량", tools = "도구 축약", input = "작성란 입력", tests = "A/B 비교"
+    var symbol: String {
+        switch self {
+        case .overview: return "square.grid.2x2"
+        case .model: return "cpu"
+        case .tools: return "arrow.down.right.and.arrow.up.left"
+        case .input: return "keyboard"
+        case .tests: return "chart.bar.xaxis"
+        }
+    }
+}
+
+@MainActor final class InsightsState: ObservableObject {
+    @Published var snapshot: DashboardSnapshot
+    @Published var connected = false
+    @Published var page = InsightsPage.overview
+    @Published var detail: ActivityDetail?
+    @Published var pending = false
+    @Published var refreshed: Date?
+    let selection: ProjectSelection
+    let reload: () -> Void
+    private let root: URL?
+    private var currentID: String?
+    private var ticket = 0
+    private let queue = DispatchQueue(label: "nix-ir.activity", qos: .utility)
+    private var scheduled: DispatchWorkItem?
+
+    init(root: URL?, data: DashboardSnapshot, selection: ProjectSelection, reload: @escaping () -> Void) {
+        self.root = root
+        self.snapshot = data
+        self.selection = selection
+        self.reload = reload
+    }
+    var rows: [ProjectRow] { snapshot.tools.counters?.rows ?? [] }
+    var scope: String? {
+        guard selection.byProject, let i = selection.index(rows) else { return nil }
+        return rows[i].id
+    }
+    var scopedDetail: ActivityDetail? {
+        guard currentID == scope, let detail else { return nil }
+        if selection.byProject {
+            guard scope != nil, detail.projects == 1, detail.skipped == 0 else { return nil }
+        } else if detail.projects == 0 && (detail.skipped > 0 || (snapshot.tools.counters?.projects ?? 0) > 0) {
+            return nil
+        }
+        return detail
+    }
+    func update(_ data: DashboardSnapshot, connected: Bool, readDetails: Bool) {
+        if data != snapshot { snapshot = data }
+        if self.connected != connected { self.connected = connected }
+        if readDetails, data.tools.counters != nil { refreshed = Date() }
+        if readDetails || currentID != scope { requestDetails() }
+    }
+    func choose(_ id: String?) {
+        selection.choose(id, in: rows)
+        if page == .tests { page = .overview }
+        if currentID != scope { requestDetails() }
+    }
+    func requestDetails() {
+        guard let root else { return } // synthetic previews never touch a live profile
+        cancelRead()
+        let id = scope
+        if currentID != id { detail = nil }
+        currentID = id
+        guard !selection.byProject || id != nil else { detail = nil; return }
+        pending = true
+        let generation = ticket
+        let work = DispatchWorkItem { [weak self] in
+            let result = ActivityDetail.read(root, id: id)
+            DispatchQueue.main.async {
+                guard let self, generation == self.ticket, self.scope == id else { return }
+                self.pending = false
+                self.detail = result
+            }
+        }
+        scheduled = work
+        queue.async(execute: work)
+    }
+    func cancelRead() {
+        ticket += 1
+        scheduled?.cancel()
+        scheduled = nil
+        pending = false
+    }
+}
+
+// Accessory apps have no standard application menu to route Cmd-W/Cmd-R.
+private final class ReportWindow: NSWindow {
+    var reload: (() -> Void)?
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+            switch event.charactersIgnoringModifiers {
+            case "w": performClose(nil); return true
+            case "r": reload?(); return true
+            case "m": performMiniaturize(nil); return true
+            default: break
+            }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
+@MainActor final class InsightsWindow: NSObject, NSWindowDelegate {
+    private let panel: ReportWindow
+    private let state: InsightsState
+    var isVisible: Bool { panel.isVisible && !panel.isMiniaturized }
+    init(root: URL, data: DashboardSnapshot, selection: ProjectSelection, reload: @escaping () -> Void) {
+        state = InsightsState(root: root, data: data, selection: selection, reload: reload)
+        let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1200, height: 800)
+        let size = NSSize(width: min(1150, screen.width - 36), height: min(810, screen.height - 44))
+        panel = ReportWindow(contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered, defer: false)
+        super.init()
+        panel.title = "NIX 대시보드"
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.fullScreenPrimary, .moveToActiveSpace]
+        panel.reload = reload
+        panel.delegate = self
+        panel.minSize = NSSize(width: 920, height: 560)
+        let content = NSHostingView(rootView: InsightsView(state: state, selection: selection).ignoresSafeArea())
+        content.sizingOptions = []
+        panel.contentView = content
+        panel.center()
+        panel.setFrameAutosaveName("NIX-IR Insights")
+    }
+    func show(_ data: DashboardSnapshot, connected: Bool) {
+        if panel.isMiniaturized { panel.deminiaturize(nil) }
+        state.update(data, connected: connected, readDetails: false)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+    }
+    func refresh(_ data: DashboardSnapshot, connected: Bool, readDetails: Bool = false) {
+        guard isVisible else { return }
+        state.update(data, connected: connected, readDetails: readDetails)
+    }
+    func windowDidDeminiaturize(_ notification: Notification) { state.reload() }
+    func windowWillClose(_ notification: Notification) { state.cancelRead() }
+}

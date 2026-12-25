@@ -20,7 +20,7 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.9.1";
+const version = "3.10.0";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -58,7 +58,7 @@ async function build() {
     "<key>LSUIElement</key><true/></dict></plist>\n");
   run("/usr/bin/swiftc", ["-O", "-parse-as-library", "macos/Composer.swift", "macos/Feedback.swift",
     "macos/ComposerGuard.swift", "macos/PauseShortcut.swift", "macos/DraftGuard.swift",
-    "macos/Dashboard.swift", "macos/ToolSavings.swift", "macos/Runner.swift", "macos/Preview.swift", "-o", join(app, binary)]);
+    "macos/Dashboard.swift", "macos/InsightsWindow.swift", "macos/InsightsView.swift", "macos/ToolSavings.swift", "macos/Runner.swift", "macos/Preview.swift", "-o", join(app, binary)]);
   run("/usr/bin/codesign", ["--force", "--sign", "-", app]);
   run("/usr/bin/codesign", ["--verify", "--strict", app]);
 }
@@ -100,6 +100,13 @@ async function verifyDashboard(path, temp, env) {
   assert.deepEqual(report.rows[0].metrics.matched, report.matched);
   assert.equal(report.rows[1].metrics.matched, undefined);
   assert.equal(report.comparison, undefined);
+  const details = (...args) => JSON.parse(execFileSync(process.execPath,
+    [join(path,"Contents/Resources/dashboard.cjs"), "--details", ...args], {env,timeout:10000}));
+  const all = details(), scoped = details(report.rows[0].id);
+  assert.deepEqual([all.projects, all.skipped, all.auto.commands, all.manual.commands], [2,1,3,1]);
+  assert.deepEqual([scoped.projects, scoped.skipped, scoped.auto.commands], [1,0,3]);
+  assert.deepEqual(Object.keys(scoped).sort(), ["auto","daily","manual","projects","skipped"]);
+  console.log("Dashboard aggregate and project detail queries OK");
   const newer = { input: 300, cached: 250, uncached: 50, output: 90, total: 390, at: Date.now(), responses: 3,
     children: { threads: 1, turns: 2, input: 120, cached: 90, uncached: 30, output: 10, total: 130, responses: 2 } };
   await profile("d", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 }, newer,
