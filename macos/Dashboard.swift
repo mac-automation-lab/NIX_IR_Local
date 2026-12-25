@@ -146,12 +146,12 @@ extension ToolActivity {
     var reasonLabel: String? {
         let title: String
         switch reason {
-        case "unsupported_command": title = "지원 범위 밖 명령"
+        case "unsupported_command": title = "미지원 명령"
         case "short_log": title = "짧은 로그"
         case "no_exact_repeat": title = "반복 없는 로그"
         case "below_threshold": title = "절감 기준 미달"
         case "non_zero_exit": title = "지원 범위 밖 종료 코드"
-        case "raw_requested": title = "원문 유지 요청"
+        case "raw_requested": title = "원문 보호 규칙"
         case "sensitive_detected": title = "민감 정보 보호"
         case "truncated": title = "잘린 출력"
         case "conflicting_output_fields": title = "출력 필드 불일치"
@@ -465,11 +465,11 @@ struct Dashboard: View {
                         .font(.system(size: 14, weight: .bold, design: .rounded)).foregroundStyle(ink)
                 }
                 HStack(spacing: 4) {
-                    Text("자동 축약 추정")
+                    Text("줄인 본문 추정")
                     Text(countText(usage.saved) + "토큰").fontWeight(.semibold)
                     Spacer(minLength: 3)
-                    Text("모델 사용량 대비").foregroundStyle(.secondary)
-                    Text(percentage(ratio)).fontWeight(.bold).foregroundStyle(plum)
+                    Text("사용량 대비 비중").foregroundStyle(.secondary)
+                    Text(ratio > 0 && ratio < 0.001 ? String(format:"%.4f%%",ratio*100) : percentage(ratio)).fontWeight(.bold).foregroundStyle(plum)
                 }
             } else {
                 Text("모델 사용량 대비 자동 축약").fontWeight(.semibold)
@@ -510,7 +510,7 @@ struct Dashboard: View {
                         Text(String(format: "%.1f", ratio * 100)).font(.system(size: 18, weight: .bold, design: .rounded))
                         Text("%").font(.system(size: 12, weight: .semibold))
                     }.monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
-                    Text("본문 절감률").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                    Text("본문 감소율").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 } else if let tools {
                     if tools.activity?.commands == 0 || tools.projects == 0 {
                         Image(systemName: "tray").font(.system(size: 17))
@@ -521,7 +521,7 @@ struct Dashboard: View {
                     }
                 } else {
                     Text("—").font(.system(size: 21, weight: .semibold)).foregroundStyle(.secondary)
-                    Text("본문 절감률").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                    Text("본문 감소율").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
                 }
             }.frame(width: 60)
         }.frame(width: 74, height: 74).padding(4)
@@ -540,7 +540,7 @@ struct Dashboard: View {
             dial
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
-                    Text("도구 본문 누적").fontWeight(.semibold)
+                    Text("축약한 결과만 합산").fontWeight(.semibold)
                     Spacer(minLength: 2)
                     if let tools {
                         if tools.skipped > 0 {

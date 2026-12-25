@@ -17,10 +17,10 @@ const installed = join(homedir(), "Applications", name);
 const app = join(root, "dist", name);
 const auto = join(root, "dist", "plugins", "nix-ir-local", "auto.cjs");
 const binary = "Contents/MacOS/NixComposer";
-const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: 60000 });
+const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: cmd === "/usr/bin/swiftc" ? 180000 : 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.10.0";
+const version = "3.11.0";
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 async function build() {
@@ -104,8 +104,13 @@ async function verifyDashboard(path, temp, env) {
     [join(path,"Contents/Resources/dashboard.cjs"), "--details", ...args], {env,timeout:10000}));
   const all = details(), scoped = details(report.rows[0].id);
   assert.deepEqual([all.projects, all.skipped, all.auto.commands, all.manual.commands], [2,1,3,1]);
+  assert.deepEqual(all.breakdown, {
+    [report.rows[0].id]: { commands: 3, folds: 3, saved: 1960, count: 0 },
+    [report.rows[1].id]: { commands: 0, folds: 0, saved: 0, count: 0 },
+  });
   assert.deepEqual([scoped.projects, scoped.skipped, scoped.auto.commands], [1,0,3]);
-  assert.deepEqual(Object.keys(scoped).sort(), ["auto","daily","manual","projects","skipped"]);
+  assert.deepEqual(scoped.breakdown, {});
+  assert.deepEqual(Object.keys(scoped).sort(), ["auto","breakdown","daily","manual","projects","skipped"]);
   console.log("Dashboard aggregate and project detail queries OK");
   const newer = { input: 300, cached: 250, uncached: 50, output: 90, total: 390, at: Date.now(), responses: 3,
     children: { threads: 1, turns: 2, input: 120, cached: 90, uncached: 30, output: 10, total: 130, responses: 2 } };

@@ -69,6 +69,7 @@ private struct Slice: Identifiable {
     @State private var highlighted: String?
     @State private var query = ""
     @State private var sortBySavings = false
+    @State private var sortByCommands = true
     private var ink: Palette { Palette(dark: scheme == .dark) }
     private var rows: [ProjectRow] { state.rows }
     private var data: ToolSavings? { selection.report(state.snapshot.tools).counters }
@@ -157,7 +158,7 @@ private struct Slice: Identifiable {
             VStack(alignment:.leading, spacing: 5) {
                 Text(verbatim: name).font(.system(size: 12,weight:.medium)).foregroundStyle(ink.soft)
                     .lineLimit(1).truncationMode(.middle)
-                Text(state.page == .overview ? "사용량 개요" : state.page.rawValue).font(.system(size: 25,weight:.bold))
+                Text(state.page == .overview ? "자동 축약 현황" : state.page.rawValue).font(.system(size: 25,weight:.bold))
             }
             Spacer(minLength: 8)
             if let at = state.refreshed {
@@ -198,16 +199,172 @@ private struct Slice: Identifiable {
             Text(verbatim:caption).font(.system(size:12)).foregroundStyle(ink.soft).minimumScaleFactor(0.75)
         }.lineLimit(1).modifier(Panel(ink:ink))
     }
-    private func totals(_ s: ToolSavings) -> some View {
-        HStack(spacing:13) {
-            metricCard("모델 사용 토큰",s.matched.map { num($0.total) } ?? "—",
-                       s.matched.map { "완료 " + num($0.turns) + "턴 누적" } ?? "완료 기록 대기","cpu",ink.blue)
-            metricCard("자동 절감 추정",s.matched.map { num($0.saved) } ?? "—",
-                       s.matched.map { "모델 사용량 대비 " + pct($0.ratio) } ?? "같은 턴에서 집계","arrow.down.right",ink.green)
-            metricCard("도구 본문 절감률",pct(s.total.ratio),
-                       "자동 " + num(s.auto.folds) + "회  ·  수동 " + num(s.manual.folds) + "회","slider.horizontal.3",ink.purple)
+    private func automatic(_ s: ToolSavings) -> some View {
+        let channel = detail.flatMap { $0.matches(s) ? $0.auto : nil }
+        return HStack(spacing:22) {
+            VStack(alignment:.leading,spacing:11) {
+                Label("확인한 명령 결과 · 누적",systemImage:"bolt.fill")
+                    .font(.system(size:13,weight:.medium)).foregroundStyle(ink.soft)
+                if let c = channel, let rate = c.coverage {
+                    HStack(alignment:.firstTextBaseline,spacing:6) {
+                        Text(num(c.commands)+"건 중")
+                        Text(num(c.folded)+"건").foregroundStyle(ink.green)
+                        Text("축약")
+                    }.font(.system(size:24,weight:.bold,design:.rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.59)
+                    GeometryReader { g in
+                        Capsule().fill(ink.line).overlay(alignment:.leading) {
+                            Capsule().fill(ink.teal).frame(width:g.size.width * CGFloat(rate))
+                        }
+                    }.frame(height:8).accessibilityHidden(true)
+                    HStack {
+                        Text("적용률 "+pct(rate)).foregroundStyle(ink.green)
+                        Spacer()
+                        Text("원문 유지 "+num(c.kept)+"건").foregroundStyle(ink.soft)
+                    }.font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)
+                } else if channel != nil {
+                    Text("아직 처리한 명령이 없습니다").font(.system(size:18,weight:.semibold))
+                    note("Codex에서 실행한 명령의 결과가 NIX에 전달되면 집계가 시작됩니다.")
+                } else {
+                    note(state.pending ? "처리 내역을 불러오는 중입니다." : "같은 범위의 명령 수를 확인할 수 없습니다. 새로고침해 주세요.")
+                }
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            Rectangle().fill(ink.line).frame(width:1,height:94)
+            VStack(alignment:.leading,spacing:10) {
+                title("자동으로 줄인 본문 · 추정",target:.tools)
+                HStack(alignment:.firstTextBaseline,spacing:6) {
+                    Text(num(s.auto.saved)).font(.system(size:28,weight:.bold,design:.rounded)).monospacedDigit()
+                        .foregroundStyle(ink.green).textSelection(.enabled)
+                    Text("토큰").fontWeight(.medium).foregroundStyle(ink.soft)
+                }.lineLimit(1).minimumScaleFactor(0.65)
+                note(s.auto.folds == 0 ? "자동으로 축약한 결과가 없습니다." :
+                    "축약한 "+num(s.auto.folds)+"건만 합산  ·  "+num(s.auto.before)+" → "+num(s.auto.after)+" 토큰")
+            }.frame(maxWidth:.infinity,alignment:.leading)
+        }.modifier(Panel(ink:ink))
+    }
+
+    private func guidance(_ reason: String?) -> String {
+        switch reason {
+        case "unsupported_command":
+            return "명령 형식을 인식하지 못했습니다. 파일 전체보다 필요한 줄이나 함수만 조회해 보세요."
+        case "raw_requested":
+            return "원문 보호 문구가 있는 요청은 해당 작업의 출력 전체를 유지할 수 있습니다."
+        case "sensitive_detected":
+            return "민감 정보로 판단한 입력이나 출력은 보호를 위해 그대로 둡니다."
+        case "read_baseline", "read_reset":
+            return "처음 읽는 파일은 그대로 보여 줍니다. 같은 작업에서 다시 읽을 때 비교합니다."
+        case "short_log", "no_exact_repeat", "below_threshold":
+            return "출력이 짧거나 반복이 적어서 줄일 수 있는 내용이 적습니다."
+        case "truncated", "oversized":
+            return "출력이 너무 길거나 잘렸습니다. 필요한 줄이나 오류 구간만 조회해 보세요."
+        default: return "원문을 안전하게 복원할 수 있는 결과만 줄입니다."
         }
     }
+    private var skipPanel: some View {
+        VStack(alignment:.leading,spacing:12) {
+            title("왜 원문을 유지했나요?",target:.tools)
+            if let c = detail?.auto, let first = c.ranked.first {
+                ForEach(Array(c.ranked.prefix(3)),id:\.self) { code in
+                    let n = c.reasons[code] ?? 0
+                    let row = ToolActivity(commands:c.commands,reason:code,count:n)
+                    HStack(spacing:9) {
+                        Text(row.reasonLabel ?? "기타").frame(width:117,alignment:.leading)
+                        GeometryReader { g in
+                            Capsule().fill(ink.line).overlay(alignment:.leading) {
+                                Capsule().fill(code == first ? ink.blue : ink.blue.opacity(0.55))
+                                    .frame(width:g.size.width * CGFloat(n) / CGFloat(max(1,c.kept)))
+                            }
+                        }.frame(height:7)
+                        Text(num(n)+"건").monospacedDigit().frame(minWidth:50,alignment:.trailing)
+                    }.font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                note(guidance(first))
+            } else if let c = detail?.auto {
+                note(c.commands == 0 ? "검사한 도구 결과가 없어 유지 사유도 없습니다." : "확인한 명령을 모두 자동 축약했습니다.")
+            } else { note(state.pending ? "사유를 불러오고 있습니다." : "원문 유지 사유를 읽을 수 없습니다.") }
+            Spacer(minLength:0)
+        }.frame(maxWidth:.infinity,alignment:.leading).modifier(Panel(ink:ink))
+    }
+    private func pairedLine(_ label:String, _ value:String) -> some View {
+        HStack(spacing:5) {
+            Text(label).foregroundStyle(ink.soft)
+            Spacer(minLength:4)
+            Text(value).fontWeight(.semibold).monospacedDigit()
+        }.lineLimit(1).minimumScaleFactor(0.74)
+    }
+    private func modelPanel(_ s: ToolSavings) -> some View {
+        VStack(alignment:.leading,spacing:11) {
+            title("모델 사용량",target:.model)
+            if let m = s.matched {
+                pairedLine("완료 "+num(m.turns)+"턴 합계",num(m.total)+" 토큰")
+                pairedLine("같은 턴에서 줄인 본문",num(m.saved)+" 토큰")
+                pairedLine("사용량 대비 비중",pct(m.ratio))
+            } else { note("모델 사용량과 연결된 완료 기록이 없습니다.") }
+            divider
+            note("완료된 작업에 연결된 본문만 비교합니다. 비용 변화는 같은 작업의 켜기·끄기 시험이 필요합니다.")
+        }.frame(maxWidth:.infinity,alignment:.leading).modifier(Panel(ink:ink))
+    }
+    private func tableLine(_ name:String, _ count:String, _ folds:String, _ saved:String, _ why:String, heading:Bool = false) -> some View {
+        HStack(spacing:8) {
+            Text(verbatim:name).truncationMode(.middle).frame(maxWidth:.infinity,alignment:.leading).help(name)
+            Text(count).frame(width:75,alignment:.trailing)
+            Text(folds).frame(width:65,alignment:.trailing)
+            Text(saved).frame(width:104,alignment:.trailing).foregroundStyle(heading ? ink.soft : ink.green)
+            Text(why).frame(width:157,alignment:.leading).padding(.leading,12).foregroundStyle(ink.soft)
+            Image(systemName:"chevron.right").font(.caption2).foregroundStyle(ink.soft).opacity(heading ? 0 : 1)
+        }.font(.system(size:heading ? 12 : 13,weight:heading ? .regular : .medium))
+            .lineLimit(1).minimumScaleFactor(0.68).monospacedDigit().foregroundStyle(heading ? ink.soft : ink.text)
+            .frame(height:heading ? 30 : 35).padding(.horizontal,4).contentShape(Rectangle())
+    }
+    private var projectActivity: some View {
+        VStack(alignment:.leading,spacing:3) {
+            HStack {
+                title("프로젝트별 자동 축약")
+                Picker("정렬",selection:$sortByCommands) {
+                    Text("처리 건수순").tag(true); Text("줄인 토큰순").tag(false)
+                }.labelsHidden().fixedSize().controlSize(.small)
+            }.padding(.bottom,5)
+            tableLine("프로젝트","처리 명령","축약","줄인 토큰 추정","주요 원문 유지 사유",heading:true)
+            divider
+            let ordered = rows.indices.sorted { a, b in
+                let x = sortByCommands ? (detail?.summary(rows[a])?.commands ?? -1) : rows[a].metrics.auto.saved
+                let y = sortByCommands ? (detail?.summary(rows[b])?.commands ?? -1) : rows[b].metrics.auto.saved
+                return x == y ? a < b : x > y
+            }
+            ForEach(ordered,id:\.self) { i in
+                let row = rows[i]
+                let entry = detail?.summary(row)
+                Button { state.choose(row.id) } label: {
+                    tableLine(ProjectSelection.name(at:i,in:rows),entry.map { num($0.commands) } ?? "—",
+                        num(row.metrics.auto.folds),num(row.metrics.auto.saved),
+                        entry?.explanation ?? (state.pending ? "집계 중" : "사유 확인 불가"))
+                }.buttonStyle(Hover(color:ink.green))
+            }
+            if rows.isEmpty { note("아직 집계된 프로젝트가 없습니다.").padding(.top,10) }
+            if let n = data?.projects, n > rows.count {
+                note("개별 표시 가능한 프로젝트 \(rows.count)개를 보여줍니다. 전체는 \(n)개 기준입니다.")
+            }
+        }.modifier(Panel(ink:ink))
+    }
+
+    private func totals(_ s: ToolSavings) -> some View {
+        VStack(alignment:.leading,spacing:12) {
+            title("완료된 작업만 비교")
+            if let m = s.matched {
+                HStack(spacing:12) {
+                    field("① 모델 사용량 · "+num(m.turns)+"턴",num(m.total)+" 토큰")
+                    field("② 같은 턴의 본문 축약 추정",num(m.saved)+" 토큰",ink.green)
+                    field("사용량 대비 비중 · ② ÷ ①",pct(m.ratio))
+                }
+                divider
+                let other = s.auto.saved - m.saved
+                note("자동으로 줄인 "+num(s.auto.saved)+"토큰 중 완료 턴과 연결된 "+num(m.saved)+"토큰을 비교합니다." +
+                    (other > 0 ? " 나머지 "+num(other)+"토큰은 진행 중이거나 완료 기록과 연결되지 않았습니다." : ""))
+                note("모델 사용량에는 캐시된 대화 문맥과 출력도 포함됩니다. 이 비중으로 실제 요금이나 전체 토큰 절감률을 측정할 수 없습니다.")
+            } else { note("모델 사용량과 연결된 완료 기록이 없습니다.") }
+        }.modifier(Panel(ink:ink))
+    }
+
     private var days: [ActivityDetail.Day] {
         let iso = DateFormatter()
         iso.locale = Locale(identifier:"en_US_POSIX")
@@ -254,7 +411,7 @@ private struct Slice: Identifiable {
     private func distribution(_ s: ToolSavings) -> some View {
         let slices = cut(s)
         return VStack(alignment:.leading,spacing:8) {
-            title("유형별 누적 절감량", target: state.page == .overview ? .tools : nil)
+            title("줄인 토큰 · 유형별 누적")
             HStack(spacing:16) {
                 ZStack {
                     Circle().stroke(ink.line,lineWidth:12)
@@ -293,18 +450,12 @@ private struct Slice: Identifiable {
                 .monospacedDigit().foregroundStyle(color ?? ink.text).textSelection(.enabled)
         }.frame(maxWidth:.infinity,alignment:.leading).lineLimit(1).minimumScaleFactor(0.65)
     }
-    private func latest(_ s: ToolSavings, full: Bool = false) -> some View {
+    private func latest(_ s: ToolSavings) -> some View {
         VStack(alignment:.leading,spacing:15) {
             HStack(spacing:10) {
-                Text("최근 완료 턴").font(.system(size:15,weight:.semibold))
+                Text("최근 완료 작업").font(.system(size:15,weight:.semibold))
                 if let m = s.lastModel { Text(timeLabel(m.at)).foregroundStyle(ink.soft).font(.caption) }
                 Spacer()
-                if !full {
-                    Button { state.page = .model } label: {
-                        HStack(spacing: 4) { Text("상세"); Image(systemName:"chevron.right").font(.system(size:10,weight:.semibold)) }
-                            .foregroundStyle(ink.soft).font(.system(size:12)).padding(4)
-                    }.buttonStyle(Hover(color:ink.text))
-                }
             }
             if let m = s.lastModel {
                 HStack(spacing:10) {
@@ -314,22 +465,20 @@ private struct Slice: Identifiable {
                     field("모델 응답",m.responses.map { num($0)+"회" } ?? "—")
                     field("환산 크레딧",credits(m.referenceCredits))
                 }
-                if full {
-                    divider
-                    HStack {
-                        field("전체 입력",num(m.input)); field("캐시 입력",num(m.cached)); field("출력",num(m.output))
-                    }
-                    if let c = m.children {
-                        divider
-                        Text("합계에 포함된 하위 에이전트").fontWeight(.semibold)
-                        HStack {
-                            field("에이전트",num(c.threads)+"개"); field("완료 턴",num(c.turns))
-                            field("전체 토큰",num(c.total)); field("비캐시 입력",num(c.uncached))
-                            field("환산 크레딧",credits(c.referenceCredits))
-                        }
-                    }
-                    note("환산 크레딧은 GPT-6.2 Astra 표준 단가를 적용한 참고값입니다. 실제 청구액과 다를 수 있습니다.")
+                divider
+                HStack {
+                    field("전체 입력",num(m.input)); field("캐시 입력",num(m.cached)); field("출력",num(m.output))
                 }
+                if let c = m.children {
+                    divider
+                    Text("합계에 포함된 하위 에이전트").fontWeight(.semibold)
+                    HStack {
+                        field("에이전트",num(c.threads)+"개"); field("완료 턴",num(c.turns))
+                        field("전체 토큰",num(c.total)); field("비캐시 입력",num(c.uncached))
+                        field("환산 크레딧",credits(c.referenceCredits))
+                    }
+                }
+                note("환산 크레딧은 GPT-6.2 Astra 표준 단가를 적용한 참고값입니다. 실제 청구액과 다를 수 있습니다.")
             } else { note("사용량이 확인된 작업이 끝나면 여기에 표시됩니다.") }
         }.modifier(Panel(ink:ink))
     }
@@ -353,7 +502,7 @@ private struct Slice: Identifiable {
                     Text("사용량순").tag(false); Text("절감량순").tag(true)
                 }.labelsHidden().controlSize(.small).fixedSize()
             }.padding(.bottom,5)
-            line("프로젝트","완료 턴","모델 토큰","절감 추정","사용량 대비",heading:true)
+            line("프로젝트","완료 턴","모델 토큰","줄인 본문","비중",heading:true)
             divider
             let key: KeyPath<MatchedUsage, Int> = sortBySavings ? \.saved : \.total
             let sorted = rows.indices.sorted {
@@ -362,7 +511,7 @@ private struct Slice: Identifiable {
             ForEach(sorted,id:\.self) { i in
                 let m = rows[i].metrics.matched
                 let id = rows[i].id
-                Button { state.choose(id); state.page = .overview } label: {
+                Button { state.choose(id) } label: {
                     line(ProjectSelection.name(at:i,in:rows),m.map { num($0.turns) } ?? "—",
                          m.map { num($0.total) } ?? "—",m.map { num($0.saved) } ?? "—",pct(m?.ratio),tint:ink.green)
                 }.buttonStyle(Hover(color:ink.green))
@@ -375,7 +524,7 @@ private struct Slice: Identifiable {
     }
     private func activityRows(_ s: ToolSavings) -> some View {
         VStack(alignment:.leading,spacing:4) {
-            title("도구 본문 누적").padding(.bottom,6)
+            title("줄인 도구 본문 · 자동과 수동 합계").padding(.bottom,6)
             line("분류","축약 횟수","축약 전","축약 후","절감 추정",heading:true)
             divider
             ForEach(cut(s)) { item in
@@ -391,19 +540,16 @@ private struct Slice: Identifiable {
     private var reasons: some View {
         VStack(alignment:.leading,spacing:13) {
             HStack {
-                title("미축약 사유")
+                title("원문 유지 사유 · 누적")
                 Picker("처리 방식",selection:$channel) {
                     Text("자동").tag(0); Text("수동").tag(1)
                 }.pickerStyle(.segmented).labelsHidden().frame(width:116)
             }
             if let detail {
                 let source = channel == 0 ? detail.auto : detail.manual
-                let ranked = source.reasons.keys.sorted {
-                    let a = source.reasons[$0] ?? 0, b = source.reasons[$1] ?? 0
-                    return a == b ? $0 < $1 : a > b
-                }
-                let total = source.reasons.values.reduce(0,+)
-                note("처리한 명령 " + num(source.commands) + "건 중 " + num(total) + "건은 원문을 유지했습니다.")
+                let ranked = source.ranked
+                let total = source.kept
+                note("처리한 명령 " + num(source.commands) + "건 중 " + num(total) + "건은 원문을 유지했습니다. 비율은 원문 유지 건수 기준입니다.")
                 ForEach(ranked,id:\.self) { code in
                     let n = source.reasons[code] ?? 0
                     let row = ToolActivity(commands:source.commands,reason:code,count:n)
@@ -515,19 +661,18 @@ private struct Slice: Identifiable {
             }
             switch state.page {
             case .overview:
-                totals(s)
-                HStack(spacing:13) { trend; distribution(s) }
-                latest(s)
-                if !selection.byProject { projectTable } else { activityRows(s) }
+                automatic(s)
+                HStack(alignment:.top,spacing:13) { skipPanel; modelPanel(s) }.fixedSize(horizontal:false,vertical:true)
+                if selection.byProject { activityRows(s) } else { projectActivity }
             case .model:
                 totals(s)
-                latest(s,full:true)
-                note("완료 턴의 입력과 출력을 합산합니다. 캐시 적중분은 입력에 포함됩니다. 자동 절감 추정은 같은 턴에서 줄인 도구 본문 크기이며 비용 절감률은 A/B 시험으로 확인하세요.")
+                latest(s)
                 if !selection.byProject { projectTable }
             case .tools:
+                note("자동·수동 합계입니다. 기간을 바꾸면 도구 활동 추이와 일별 상세만 바뀝니다.")
                 HStack(spacing:13) { trend; distribution(s) }
-                activityRows(s)
                 reasons
+                activityRows(s)
                 dailyList
             case .input: input
             case .tests: EmptyView()
@@ -545,7 +690,7 @@ private struct Slice: Identifiable {
                 ScrollView {
                     VStack(alignment:.leading,spacing:15) { content }
                         .padding(.horizontal,24).padding(.bottom,24).frame(maxWidth:.infinity,alignment:.leading)
-                }.id(state.page)
+                }.id(state.page.rawValue + (state.scope ?? ""))
             }.background(ink.paper)
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
             .font(.system(size:13)).foregroundStyle(ink.text).tint(ink.green)

@@ -9,6 +9,13 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 const reviewedImages = new Set([
+  // Composer 3.11 synthetic dashboard and menu views.
+  "287f8133d34b41ebf94cd217191991854b5e9481548453c8e2e4a15e6d6ad8fe",
+  "910deb5b2c23827f40a3d0a0dd72c7270a0fd87114e2a747a45df0898d59f650",
+  "d236db43be2e1d352e1b69c5390686a33ace7d67417d09db967bacbf629ebc18",
+  "3d3b958444aa23c32e75e28b30825e214599f24586304113af457ca77f187567",
+  "2a37382808fc1d0c227336aad897c67d8572a9a3dd168dc2d19b988d903463a7",
+  "3ca8e69cf0cf0abc599beafe098e3855917d8eb3a1c1f98034ff0a0c02784695",
   // Composer 3.10 synthetic dashboard window.
   "f626ba3fae5cfc3c09f9ae5c8ba6b5460ff07d3daa1b581e7d742321989b02b0",
   // Composer 3.9 synthetic project input history and empty state.

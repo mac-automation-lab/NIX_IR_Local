@@ -205,7 +205,7 @@ import SwiftUI
     let noSavings = ToolSavings(projects: 0, skipped: 0, before: 0, after: 0, saved: 0, folds: 0,
         logs: .zero, duplicate: .zero, changed: .zero, auto: .zero, manual: .zero)
     let unsupported = ToolActivity(commands: 12, reason: "unsupported_command", count: 9)
-    precondition(unsupported.skipSummary == "지원 범위 밖 명령 9건")
+    precondition(unsupported.skipSummary == "미지원 명령 9건")
     var recorded = ToolSavings(projects: 1, skipped: 0, before: 0, after: 0, saved: 0, folds: 0,
         logs: .zero, duplicate: .zero, changed: .zero, auto: .zero, manual: .zero,
         lastModel: ModelTurn(input: 95_000, cached: 80_000, uncached: 15_000, output: 5_000,
@@ -360,7 +360,23 @@ import SwiftUI
             commands: 14, folds:4, saved:saved, before:saved+590+(i == 6 ? 10 : 0), after:590+(i == 6 ? 10 : 0))
     }
     let detail = ActivityDetail(auto:.init(commands:96,reasons:["unsupported_command":40,"sensitive_detected":18,"read_baseline":12]),
-        manual:.init(commands:2,reasons:[:]), daily:days, skipped:0, projects:2)
+        manual:.init(commands:2,reasons:[:]), daily:days, skipped:0, projects:2, breakdown:[
+            rows[0].id: .init(commands:63,folds:13,saved:5960,reason:"unsupported_command",count:40),
+            rows[1].id: .init(commands:33,folds:13,saved:6352,reason:"sensitive_detected",count:12)])
+    precondition(detail.auto.folded == 26 && detail.auto.kept == 70 && detail.auto.coverage == 26.0/96)
+    precondition(detail.matches(demo) && detail.summary(rows[0])?.commands == 63)
+    precondition(detail.summary(rows[1])?.explanation == "민감 정보 보호 12건")
+    precondition(ActivityDetail.Channel(commands:0,reasons:[:]).coverage == nil)
+    precondition(ActivityDetail.Channel(commands:4,reasons:["read_baseline":4]).coverage == 0)
+    precondition(ActivityDetail.Breakdown(commands:0,folds:0,saved:0,reason:nil,count:0).valid)
+    precondition(ActivityDetail.Breakdown(commands:3,folds:3,saved:60,reason:nil,count:0).valid)
+    precondition(!ActivityDetail.Breakdown(commands:1,folds:1,saved:12,reason:"short_log",count:1).valid)
+    var badScope = detail
+    badScope.breakdown[rows[0].id] = .init(commands:63,folds:13,saved:5959,reason:"unsupported_command",count:40)
+    precondition(badScope.summary(rows[0]) == nil)
+    badScope.breakdown[rows[1].id] = .init(commands:33,folds:13,saved:6352,reason:"unknown",count:12)
+    let badBytes = try JSONEncoder().encode(badScope)
+    precondition(ActivityDetail.decode(badBytes) == nil)
     let encoded = try JSONEncoder().encode(detail)
     precondition(ActivityDetail.decode(encoded) == detail)
     let invalid = String(decoding:encoded,as:UTF8.self).replacingOccurrences(of:"read_baseline",with:"unknown_reason")

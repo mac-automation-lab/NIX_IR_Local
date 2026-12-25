@@ -6,11 +6,36 @@ struct ActivityDetail: Codable, Equatable, Sendable {
     struct Channel: Codable, Equatable, Sendable {
         let commands: Int
         let reasons: [String: Int]
+        var kept: Int { reasons.values.reduce(0,+) }
+        var folded: Int { commands - kept }
+        var ranked: [String] {
+            reasons.keys.sorted {
+                let a = reasons[$0] ?? 0, b = reasons[$1] ?? 0
+                return a == b ? $0 < $1 : a > b
+            }
+        }
+        var coverage: Double? { commands > 0 ? Double(folded) / Double(commands) : nil }
         var valid: Bool {
             guard (0...9_007_199_254_740_991).contains(commands), reasons.count <= 32 else { return false }
             return reasons.allSatisfy { key, n in
                 n > 0 && n <= commands && ToolActivity(commands: commands, reason: key, count: n).reasonLabel != nil
-            } && reasons.values.reduce(0, +) <= commands
+            } && kept <= commands
+        }
+    }
+    struct Breakdown: Codable, Equatable, Sendable {
+        let commands, folds, saved: Int
+        let reason: String?
+        let count: Int
+        var top: ToolActivity { ToolActivity(commands:commands, reason:reason, count:count) }
+        var valid: Bool {
+            guard (0...9_007_199_254_740_991).contains(commands), (0...commands).contains(folds),
+                  (folds...9_007_199_254_740_991).contains(saved), folds > 0 || saved == 0 else { return false }
+            if commands == folds { return reason == nil && count == 0 }
+            return (1...(commands - folds)).contains(count) && top.reasonLabel != nil
+        }
+        var explanation: String {
+            if commands == 0 { return "도구 기록 없음" }
+            return reason == nil ? "모두 축약" : top.skipSummary
         }
     }
     struct Day: Codable, Equatable, Identifiable, Sendable {
@@ -26,9 +51,24 @@ struct ActivityDetail: Codable, Equatable, Sendable {
     let auto, manual: Channel
     let daily: [Day]
     let skipped, projects: Int
+    var breakdown: [String:Breakdown] = [:]
+    // Summary and details are independent reads. Never mix two snapshots
+    // across a new fold or combine totals for a different set of profiles.
+    func matches(_ s: ToolSavings) -> Bool {
+        projects == s.projects && auto.folded == s.auto.folds
+    }
+    func summary(_ row: ProjectRow) -> Breakdown? {
+        guard let item = breakdown[row.id], item.folds == row.metrics.auto.folds,
+              item.saved == row.metrics.auto.saved else { return nil }
+        return item
+    }
     static func decode(_ bytes: Data) -> Self? {
         guard let d = try? JSONDecoder().decode(Self.self, from: bytes),
               d.auto.valid, d.manual.valid, d.projects >= 0, d.skipped >= 0,
+              d.breakdown.count <= min(512, d.projects),
+              d.breakdown.allSatisfy({ key, item in
+                  key.utf8.count == 12 && key.range(of: "^[a-f0-9]{12}$", options:.regularExpression) != nil && item.valid
+              }),
               d.daily.count <= 31, d.daily.allSatisfy(\.valid),
               zip(d.daily, d.daily.dropFirst()).allSatisfy({ $0.date < $1.date }) else { return nil }
         return d
@@ -40,7 +80,7 @@ struct ActivityDetail: Codable, Equatable, Sendable {
 }
 
 enum InsightsPage: String, CaseIterable {
-    case overview = "개요", model = "모델 사용량", tools = "도구 축약", input = "작성란 입력", tests = "A/B 비교"
+    case overview = "한눈에 보기", model = "모델 사용량", tools = "축약 상세", input = "작성란 입력", tests = "별도 A/B 시험"
     var symbol: String {
         switch self {
         case .overview: return "square.grid.2x2"
