@@ -43,7 +43,7 @@ const strategy = /에이전트|병렬|위임|단계별|순서대로|한\s*번씩
 export function developmentHint(text: string) {
   if (text.length > 1600 || !change.test(text) || !engineering.test(text) ||
       strategy.test(text) || keep.test(text) || /[;&|<>]|\s--?|[?？]\s*$/u.test(text)) return;
-  return 'Batch targeted search with excerpts. Prefer parent edits. Group authorized checks. Reuse results while current.';
+  return 'Batch targeted search with small excerpts. Avoid rereads. Prefer parent edits. Group authorized checks. Reuse current results.';
 }
 
 export function parentPreference(text: string) {

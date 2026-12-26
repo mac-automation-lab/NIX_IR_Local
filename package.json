@@ -1,6 +1,6 @@
 {
   "name": "nix-ir",
-  "version": "3.17.0",
+  "version": "3.18.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -23,6 +23,8 @@
     "bench:continuity": "node scripts/verify-continuity.mjs",
     "bench:v2": "node scripts/verify-v2.mjs",
     "bench:v21": "node scripts/verify-v21.mjs",
+    "bench:v318": "node scripts/verify-v314.mjs --v318",
+    "bench:v318:check": "node scripts/check-v318.mjs",
     "bench:v317": "node scripts/verify-v314.mjs --v317",
     "bench:v317:check": "node scripts/check-v317.mjs",
     "bench:v316": "node scripts/verify-v314.mjs --v316",

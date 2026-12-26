@@ -23,6 +23,7 @@ import { handoff } from "../optimize/handoff.js";
 import { batch, workingSet } from "../optimize/workingSet.js";
 import { configureLocations } from "../optimize/locator.js";
 import { gather } from "../optimize/gather.js";
+import { lastRequests } from "../optimize/requests.js";
 import { coverage } from "../optimize/coverage.js";
 import { evaluateManual, maxLogLength } from "../optimize/logs.js";
 import { usage } from "../optimize/usage.js";
@@ -167,6 +168,8 @@ async function main() {
   }
   if (mode === "batch" && !args.length && !process.stdin.isTTY)
     return batch(root, cwd, JSON.parse(await stdin(8192)));
+  if (mode === "requests" && !args.length)
+    return (await lastRequests(root,cwd,process.env.CODEX_THREAD_ID).catch(()=>undefined)) ?? {status:"unavailable"};
   if (mode === "coverage" && !args.length) return coverage(root, cwd);
   if (mode === "locations" && !args.length && !process.stdin.isTTY)
     return configureLocations(root, cwd, JSON.parse(await stdin(4096)));
@@ -286,7 +289,7 @@ async function main() {
       : await runAuto(root, cwd, text.trim()) ?? await runGeneral(root, cwd, text);
     return result ?? { kind: "pass", forwarded: false };
   }
-  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | split-usage | development312 | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | gather | work | checks | locations | coverage | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
+  throw new IRFailure("USAGE: all|compression|composer|optimize|v3 on|off|status | doctor | usage | sync-usage | split-usage | development312 | dashboard [--projects] | menu-name [set <alias>|clear] | stats [--project <path>] | memo [set|clear] | focus | batch | gather | work | checks | locations | coverage | requests | release-diff [digest] | release-tests | release-plan | handoff | logs | composer register [name] | inline [--preview] | learning status|forget | root | delegated on|off|status <receiver> <sender> | enable <project> | status | disable | reset | ask|preview <text>", "auto");
 }
 
 main().then(result => {

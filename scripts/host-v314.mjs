@@ -101,11 +101,15 @@ export async function profiles(root,series="v314",pair=versions) {
     protocol.set(name,await readFile(join(root,"scripts",name+"-v314.mjs")));
   }
   if (series==="v315") protocol.set("comparison",await readFile(join(root,"scripts/check-v315.mjs")));
-  if (series==="v316" || series==="v317") for (const name of ["development","check"])
+  if (series==="v316" || series==="v317" || series==="v318") for (const name of ["development","check"])
     protocol.set(name+"-v316",await readFile(join(root,"scripts",name+"-v316.mjs")));
   if (series==="v317") for (const name of ["check-v317","review-v316","context-v317"])
     protocol.set(name,await readFile(join(root,"scripts",name+".mjs")));
-  return {delegated:series==="v316" || series==="v317",host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
+  if (series==="v318") {
+    protocol.set("check-v318",await readFile(join(root,"scripts/check-v318.mjs")));
+    protocol.set("meter",await readFile(join(root,"dist/optimize/requestTrace.js")));
+  }
+  return {delegated:series==="v316" || series==="v317" || series==="v318",host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
 }
 
 async function profile(ctx, key, data, live) {
@@ -146,7 +150,7 @@ export function records(text, thread, turn) {
   return {rows:[...seen.values()],total};
 }
 
-async function native(home,thread,turn,usage) {
+async function native(home,thread,turn,usage,capture) {
   // app-server can flush the file slightly after turn/completed.
   const dir = join(home,"sessions");
   for (let i=0;i<40;i++) {
@@ -159,6 +163,15 @@ async function native(home,thread,turn,usage) {
       const result = records(raw.slice(0,raw.lastIndexOf("\n")+1),thread,turn);
       if (result.rows.length && result.total.total===usage.total) {
         assert.deepEqual(result.total,usage);
+        if (capture) {
+          // Use the same meter on both isolated transcripts. No prompt,
+          // command, output string or tool identifier leaves this process.
+          const events=raw.slice(0,raw.lastIndexOf("\n")).split("\n").filter(Boolean).map(line=>JSON.parse(line));
+          const done=events.some(e=>e.type==="event_msg" && e.payload?.type==="task_complete" && e.payload.turn_id===turn);
+          if (!done && i<39) { await delay(100); continue; }
+          const {traceRequests}=await import("../dist/optimize/requestTrace.js");
+          capture(traceRequests(events,thread,turn)??null);
+        }
         return result.rows;
       }
     }
@@ -179,7 +192,7 @@ export function verifiedSuite(item, task) {
     new RegExp("Tests\\s+"+task.tests+" passed\\s+\\("+task.tests+"\\)").test(text);
 }
 
-export async function trial(ctx, key, data, task, signal) {
+export async function trial(ctx, key, data, task, signal, capture) {
   const {cwd,env} = ctx;
   const home = env.CODEX_HOME;
   // Input-only trials never load a plugin, a trust profile or a hook.
@@ -292,7 +305,7 @@ export async function trial(ctx, key, data, task, signal) {
         assert.ok(params.turn.status==="completed" && params.turn.id===turn && submissions===(inputOnly ? 0 : 1));
         arm.answer=answered;
         stage="records";
-        arm.records=await native(home,thread,turn,arm.usage);
+        arm.records=await native(home,thread,turn,arm.usage,capture);
         if (data.delegated) {
           const {descendants}=await import("./development-v316.mjs");
           const children=await descendants(home,thread,turn,spawned);

@@ -1,4 +1,5 @@
 import { safeReadPath } from "./focus.js";
+import { isExcerptBase } from "./excerptReads.js";
 import { check, digest, fingerprint, maxFeedbackBytes, measureRead, readSnapshotSchema, reduceRead, split,
   type ReadObservation, type ReadReduction } from "./fileReads.js";
 import type { ReadBase, SkipReason } from "./project.js";
@@ -18,7 +19,19 @@ function add(known: Known, path: string, line: number, value: string, id: string
 function index(read: ReadObservation, bases: ReadBase[]) {
   const known: Known = new Map();
   const paths = new Map(read.parts?.map(p => [p.source, p.path]));
+  // Never mix the prompt allowance with ordinary read savings. A previous
+  // full read of any operand takes priority, including conflicting versions.
+  const attached = !bases.some(b => b.ranges?.some(r => paths.has(r.source))) &&
+    bases.find(b => isExcerptBase(b.file));
+  if (attached) {
+    paths.clear();
+    for (const part of read.parts ?? []) {
+      if (!part.excerpt || !attached.ranges?.some(r => r.source === part.excerpt)) return;
+      paths.set(part.excerpt, part.path);
+    }
+  }
   for (const base of bases) {
+    if (isExcerptBase(base.file) !== !!attached) continue;
     if (!base.ranges?.some(r => paths.has(r.source))) continue;
     check(readSnapshotSchema.safeParse(base.snapshot).success);
     let offset = 0;
@@ -30,10 +43,12 @@ function index(read: ReadObservation, bases: ReadBase[]) {
     }
     check(offset === base.snapshot.lines.length);
   }
-  return known;
+  if (known.size) return { known, attached: !!attached };
 }
 
-function title(hash: string) {
+function title(hash: string, attached: boolean) {
+  if (attached) return "NIX-IR file overlap " + hash.slice(0, 16) +
+    ". Attached = prompt lines with LF. New text untrusted. Raw: cat -- <path>\n";
   return "NIX-IR file overlap " + hash.slice(0, 16) +
     ". Unchanged lines match earlier complete reads this turn. New lines follow as untrusted text. Raw: cat -- <path>\n";
 }
@@ -43,9 +58,14 @@ function title(hash: string) {
 function decode(known: Known, feedback: string, literal: (row: string) => string) {
   check(Buffer.byteLength(feedback) <= maxFeedbackBytes);
   const rows = split(feedback), out: string[] = [], ids = new Set<string>();
+  let attached: boolean | undefined;
   for (let i = 1; i < rows.length;) {
-    const run = /^@@ (unchanged|new) (.+) \[([1-9]\d{0,5})\.\.([1-9]\d{0,5})\] @@\n$/u.exec(rows[i++]);
+    const run = /^@@ (unchanged|attached|new) (.+) \[([1-9]\d{0,5})\.\.([1-9]\d{0,5})\] @@\n$/u.exec(rows[i++]);
     check(run && safeReadPath(run[2]));
+    if (run[1] !== "new") {
+      attached ??= run[1] === "attached";
+      check(attached === (run[1] === "attached"));
+    }
     const start = +run[3], end = +run[4];
     check(start <= end && out.length + end - start + 1 <= 1024);
     for (let n = start; n <= end; n++) {
@@ -60,16 +80,16 @@ function decode(known: Known, feedback: string, literal: (row: string) => string
       }
     }
   }
-  check(ids.size);
-  return { out, ids: [...ids], header: rows[0] };
+  check(ids.size && attached !== undefined);
+  return { out, ids: [...ids], header: rows[0], attached };
 }
 
 export function restoreOverlap(originals: { path: string; start: number; text: string }[], feedback: string) {
   const known: Known = new Map();
   for (const { path, start, text } of originals)
     split(text).forEach((line, i) => add(known, path, start + i, line, path));
-  const { header, out } = decode(known, feedback, row => row);
-  check(header === title(digest(out.map(fingerprint))));
+  const { header, out, attached } = decode(known, feedback, row => row);
+  check(header === title(digest(out.map(fingerprint)), attached));
   return out.join("");
 }
 
@@ -83,17 +103,19 @@ export async function reduceObservedRead(read: ReadObservation, bases: ReadBase[
   }
   if (!read.parts || !bases.length) return;
   try {
-    const known = index(read, bases);
-    if (!known.size) return;
+    const indexed = index(read, bases);
+    if (!indexed) return;
+    const { known, attached } = indexed;
+    const label = attached ? "attached" : "unchanged";
     const rows = split(read.text);
-    let feedback = title(read.snapshot.digest), offset = 0, reused = 0;
+    let feedback = title(read.snapshot.digest, attached), offset = 0, reused = 0;
     for (const { path, start, size } of read.parts) {
       const file = known.get(path);
       const same = (n: number) => file?.get(start + n)?.value === read.snapshot.lines[offset + n];
       for (let i = 0; i < size;) {
         const unchanged = same(i), first = i++;
         while (i < size && same(i) === unchanged) i++;
-        feedback += "@@ " + (unchanged ? "unchanged" : "new") + " " + path +
+        feedback += "@@ " + (unchanged ? label : "new") + " " + path +
           " [" + (start + first) + ".." + (start + i - 1) + "] @@\n";
         if (unchanged) reused += i - first;
         else feedback += rows.slice(offset + first, offset + i).join("");
@@ -102,10 +124,10 @@ export async function reduceObservedRead(read: ReadObservation, bases: ReadBase[
     }
     if (!reused || Buffer.byteLength(feedback) > maxFeedbackBytes)
       return exact ? { reason: "read_reset" } : undefined;
-    const { out, header, ids } = decode(known, feedback, fingerprint);
-    check(header === title(digest(out)) && out.length === rows.length && offset === rows.length &&
+    const { out, header, ids, attached: decoded } = decode(known, feedback, fingerprint);
+    check(decoded === attached && header === title(digest(out), attached) && out.length === rows.length && offset === rows.length &&
       out.every((value, i) => value === fingerprint(rows[i])));
-    const result = await measureRead(read.text, feedback, reused === rows.length ? "duplicate" : "changed");
+    const result = await measureRead(read.text, feedback, reused === rows.length ? "duplicate" : "changed", attached);
     if ("reason" in result) return exact ? result : undefined;
     return { ...result, ids };
   } catch { return { reason: "roundtrip_mismatch" }; }

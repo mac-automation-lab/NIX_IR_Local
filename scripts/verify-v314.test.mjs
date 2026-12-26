@@ -229,3 +229,31 @@ test("V3.17 keeps isolated input diagnostics distinct from installed hook trials
   assert.throws(() => verify({...data,versions:{...expected.versions,base:"3.15.0"}}));
   assert.throws(() => verify({...data,extra:"unexpected"}));
 });
+
+test("V3.18 joins each tool record to matching main usage without counting it twice", async () => {
+  const {metadata:expected,verify}=await import("./check-v318.mjs");
+  const rows=pairs();
+  const traces=rows.map(pair=>Object.fromEntries(["base","candidate"].map(k=>{
+    const arm=pair[k];
+    arm.childRecords=[];
+    const t={encoding:"o200k_base",partial:false,unmatchedCalls:0,trailingOutputs:0,duplicateResponses:0,
+      requests:[{index:1,usage:{...arm.usage},outputs:[]}]};
+    return [k,t];
+  })));
+  const data={...report(pairs()),...expected,pairs:rows,traces,aggregate:aggregate(rows,true)};
+  const original=verify(data);
+  traces[2].base=null;
+  const t=traces[1].candidate;
+  t.requests[0].outputs.push({tool:"full",matched:true,failed:false,duplicate:false,bytes:8000,tokens:2200,oversized:true});
+  const metered=verify(data);
+  assert.deepEqual(metered.allAttempts,original.allAttempts);
+  assert.equal(metered.tools.base.unavailable,1);
+  assert.equal(metered.tools.candidate.large,1);
+  for (const change of [{tool:"private/path"},{command:"raw"},{tokens:1},{matched:false}]) {
+    const copy=structuredClone(data);
+    Object.assign(copy.traces[1].candidate.requests[0].outputs[0],change);
+    assert.throws(()=>verify(copy));
+  }
+  t.requests[0].usage.total++;
+  assert.throws(()=>verify(data));
+});

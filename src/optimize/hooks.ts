@@ -1,3 +1,4 @@
+import { lastRequests, requestSummary } from "./requests.js";
 import { standardCredits } from "./comparison.js";
 import { isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -66,6 +67,8 @@ export async function submitted(root: string, e: Event) {
   const prompt = e.prompt.trim();
   const current = e.permission_mode === "plan" ? undefined :
     await syncModel(root, e.cwd, e.session_id).catch(() => undefined);
+  if (/^NIX[-_]IR (?:요청별 통계|requests)[.?!]?$/iu.test(prompt))
+    return requestSummary(await lastRequests(root,e.cwd,e.session_id).catch(()=>undefined));
   if (requestStats.test(prompt) || requestTrend.test(prompt)) {
     const stats = e.permission_mode === "plan" ? await project.stats() : await project.query();
     if (requestTrend.test(prompt)) return trend(stats);

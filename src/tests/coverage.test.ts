@@ -239,3 +239,47 @@ describe("current thread reconciliation", () => {
       completed: { measured: 1, incompleteResponses: 1, primaryTokens: 200 } } });
   });
 });
+
+describe("V3.18 per-request local report", () => {
+  const calls = async (turn:string, directory = cwd, meta = {}) => {
+    const out = row("response_item",{type:"function_call",name:"exec_command",call_id:"private-id",
+      arguments:JSON.stringify({cmd:"cat private.ts"})});
+    const result = row("response_item",{type:"function_call_output",call_id:"private-id",output:"private result"});
+    const next = row("token_usage_record",{thread_id:session, session_id:session, turn_id:turn,
+      response_id:"second",usage:amount(1),turn_token_usage:amount(2),thread_token_usage:amount(2)});
+    return rollout(start(turn,directory)+out+usage(turn,1)+result+next+end(turn),meta);
+  };
+
+  it("reports output on the next request in this project without publishing identifiers",async()=>{
+    const {lastRequests}=await import("../optimize/requests.js");
+    await live();
+    await submit("completed");
+    await calls("completed");
+    const report = await lastRequests(root,cwd,session);
+    expect(report).toMatchObject({partial:false, requests:[
+      {index:1, outputs:[]}, {index:2,usage:{uncached:20},outputs:[{tool:"full",matched:true}]}
+    ]});
+    expect(JSON.stringify(report)).not.toMatch(/private|completed|cat |\.ts|response-/u);
+    const answer=await submitted(root,{hook_event_name:"UserPromptSubmit",session_id:session,turn_id:"inspect",cwd,prompt:"NIX-IR 요청별 통계"});
+    expect(answer).toContain("#2 / 20 / full ");
+    expect(answer).toContain("모델 호출 0회");
+    await project.permit(key("completed"),false);
+    expect(await lastRequests(root,cwd,session)).toBeUndefined();
+  });
+
+  it("requires a local receipt, the same workspace and an enabled main thread",async()=>{
+    const {lastRequests}=await import("../optimize/requests.js");
+    await live();
+    const get=()=>lastRequests(root,cwd,session);
+    await calls("unknown");
+    expect(await get()).toBeUndefined();
+    await submit("known");
+    await calls("known",root);
+    expect(await get()).toBeUndefined();
+    await calls("known",cwd,{parent_thread_id:randomUUID()});
+    expect(await get()).toBeUndefined();
+    await calls("known");
+    await disable(root,cwd);
+    expect(await get()).toBeUndefined();
+  });
+});

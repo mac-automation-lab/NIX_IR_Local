@@ -166,6 +166,8 @@ it("keeps edits in the native tool and never runs the requested test in a hook",
   const query="src/card.ts의 cardTotal 함수를 수정하고 pnpm test 실행해줘";
   const advice = await prompt(query);
   expect(advice).toContain("native patch");
+  expect(advice).toContain("Avoid rereads.");
+  expect(advice).toContain("only missing lines");
   expect(advice).toContain("On success run requested checks");
   expect(advice).not.toContain("one host call");
   expect(await prompt(query+" 취소","cancel") ?? "").not.toContain("native patch");

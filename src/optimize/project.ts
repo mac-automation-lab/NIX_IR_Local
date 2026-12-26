@@ -4,9 +4,10 @@ import { lstat, mkdir, open, readdir, rename, rm, writeFile } from "node:fs/prom
 import { dirname, join } from "node:path";
 import { snapshotLock } from "../host/snapshotLock.js";
 import { z } from "zod";
-import { compressionEnabled, lookup, optimizationEnabled, type Binding } from "../auto/bindings.js";
+import { compressionEnabled, lookup, optimizationEnabled, v3Enabled, type Binding } from "../auto/bindings.js";
 import { isSensitive } from "../compress/rules.js";
 import { IRFailure } from "../schema/safety.js";
+import { isExcerptBase } from "./excerptReads.js";
 import { VERSION } from "../version.js";
 import { emptyCounters, report, skipReason, statsSchema, tally, type ReadKind, type SkipReason } from "./metrics.js";
 
@@ -99,6 +100,15 @@ const state = metricsFields.extend({
     (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.delegatedAt) !== undefined))).max(48),
 }).strict().refine(validMatch);
 type State = z.infer<typeof state>;
+
+// Called only in the same write transaction that admits the prompt or a full read.
+function addBase(data: State, turn: string, session: string, at: number, base: Omit<ReadBase, "id">) {
+  const list = data.reads ??= [];
+  if (list.some(b => b.turn === turn && b.file === base.file)) return;
+  list.push({ id: randomUUID(), turn, session, file: base.file, at,
+    digest: base.snapshot.digest, lines: base.snapshot.lines.join(""), ranges: base.ranges });
+  while (list.length > maxReads || list.reduce((n, b) => n + b.lines.length, 0) > maxLines * 43) list.shift();
+}
 
 // Include potential cache misses. Tighten the cap when recent turns often
 // read again. Both optional enrichment and final admission use this rule.
@@ -263,7 +273,7 @@ export class Project {
   // Only reuse previously delivered excerpts from a completed turn in
   // this session. A reference never becomes a new base or extends its TTL.
   async supply(key: string, files: number, hits: number, addedTokens: number,
-    reference?: { session: string; fingerprint: string; cost: number }, budget?: ContextBudget) {
+    reference?: { session: string; fingerprint: string; cost: number; excerpt?: Omit<ReadBase, "id"> }, budget?: ContextBudget) {
     const choice = await this.edit(s => {
       const now = Date.now();
       const p = s.permits.find(p => p.key === key && p.expires > now);
@@ -294,6 +304,7 @@ export class Project {
         session, fingerprint: reference.fingerprint,
         ...(budget && { category: budget.group, paths: budget.targets.map(hash) }),
       };
+      if (session && files && reference?.excerpt) addBase(s, key, session, now, reference.excerpt);
       a.files += files;
       a.hits += hits;
       a.addedTokens += addedTokens;
@@ -312,7 +323,9 @@ export class Project {
   }
   async readCandidates(turn: string, session: string): Promise<ReadBase[]> {
     const id = hash(session), now = Date.now();
-    return ((await this.load(turn)).reads ?? []).filter(b => b.turn === turn && b.session === id && fresh(b, now))
+    const bases = ((await this.load(turn)).reads ?? []).filter(b => b.turn === turn && b.session === id && fresh(b, now));
+    const allowExcerpts = bases.some(b => isExcerptBase(b.file)) && await v3Enabled(this.root);
+    return bases.filter(b => allowExcerpts || !isExcerptBase(b.file))
       .map(b => ({ id: b.id, file: b.file, ranges: b.ranges,
         snapshot: { digest: b.digest, lines: b.lines.match(/.{43}/gu)! } }));
   }
@@ -337,12 +350,7 @@ export class Project {
           receipt.context.readAgain = true;
           data.assistance.readAgain = (data.assistance.readAgain ?? 0) + 1;
         }
-        const list = data.reads ??= [];
-        if (!list.some(b => b.turn === turn && b.file === file)) {
-          list.push({ id: randomUUID(), turn, session: hash(session), file, at: now,
-            digest: snapshot.digest, lines: snapshot.lines.join(""), ranges });
-          while (list.length > maxReads || list.reduce((n, b) => n + b.lines.length, 0) > maxLines * 43) list.shift();
-        }
+        addBase(data, turn, hash(session), now, { file, snapshot, ranges });
       }
       tally(data.stats, "auto", status === "allowed" ? "read_baseline" : status, now);
     }, turn);
@@ -369,7 +377,7 @@ export class Project {
 
   private async recordOutcome(result: SkipReason | { before: number; after: number; repeats: number; kind?: ReadKind },
     key?: string, baseIds?: string[]) {
-    const recorded = await this.edit(({stats, permits, reads}) => {
+    const recorded = await this.edit(({stats, permits, reads, assistance}) => {
       const now = Date.now();
       if (key !== undefined) {
         // A raw-output follow-up can arrive during tokenization. Count this
@@ -388,6 +396,11 @@ export class Project {
           return false;
         }
         if (typeof result !== "string") {
+          if (assistance && receipt.context && !receipt.context.readAgain &&
+              reads?.some(b => baseIds?.includes(b.id) && isExcerptBase(b.file))) {
+            receipt.context.readAgain = true;
+            assistance.readAgain = (assistance.readAgain ?? 0) + 1;
+          }
           receipt.folded = (receipt.folded ?? 0) + 1;
           if (receipt.autoSaved !== undefined) receipt.autoSaved += result.before - result.after;
         }

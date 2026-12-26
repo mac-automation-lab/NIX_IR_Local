@@ -16,8 +16,9 @@ import { profiles, saveBase, trial } from "./host-v314.mjs";
 import { isolated, prepare, root, tasks as original } from "./tasks-v314.mjs";
 
 // Keep the schedule, isolation and quality checks consistent across versions.
-const series=["--v315","--v316","--v317"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
-const delegated=series==="v316" || series==="v317";
+const series=["--v315","--v316","--v317","--v318"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
+const measured=series==="v318";
+const delegated=series==="v316" || series==="v317" || measured;
 const tasks=delegated ? (await import("./development-v316.mjs")).maintenance : original;
 const flags=process.argv.slice(series!=="v314"?3:2);
 const inputOnly=series==="v317" && flags[0]==="--input-only";
@@ -42,9 +43,15 @@ async function measure(data) {
   await mkdir(lock,{mode:0o700});
   try {
     let pairs=[];
+    const traces=[];
     if (args.endsWith("--resume")) {
       const prior=JSON.parse(await readFile(run,"utf8"));
       const {pairs:previous,aggregate:summary,...header}=prior;
+      if (measured) {
+        assert.equal(header.traces?.length,previous.length);
+        traces.push(...header.traces);
+        delete header.traces;
+      }
       assert.deepEqual(header,profile);
       assert.deepEqual(summary,aggregate(previous,delegated));
       assert.ok(previous.every(p=>[p.base,p.candidate].every(a=>a.records.length)),
@@ -56,7 +63,7 @@ async function measure(data) {
     }
     let serial=Promise.resolve();
     const save=()=>{
-      const bytes=JSON.stringify({...profile,pairs,aggregate:aggregate(pairs,delegated)},null,2)+"\n";
+      const bytes=JSON.stringify({...profile,pairs,...(measured?{traces}:{}),aggregate:aggregate(pairs,delegated)},null,2)+"\n";
       serial=serial.then(async()=>{
         const path=run+"."+randomUUID();
         await writeFile(path,bytes,{flag:"wx",mode:0o600});
@@ -70,6 +77,8 @@ async function measure(data) {
         const spec=plan[pairs.length];
         const pair={...spec,base:interrupted(),candidate:interrupted()};
         pairs.push(pair);
+        const trace={base:null,candidate:null};
+        if (measured) traces.push(trace);
         await save();
         const task=tasks.find(t=>t.type===pair.type);
         for (const key of spec.order) {
@@ -77,7 +86,8 @@ async function measure(data) {
           await isolated(async ctx=>{
             const workload = await prepare(ctx,task);
             shutdown.signal.throwIfAborted();
-            pair[key]=await trial(ctx,key,data,workload,shutdown.signal);
+            const capture=measured ? value=>{trace[key]=value;} : undefined;
+            pair[key]=await trial(ctx,key,data,workload,shutdown.signal,capture);
             await save();
           });
           const {stage,usage,records,commands,commandSeen,tests,patch}=pair[key];
@@ -89,7 +99,12 @@ async function measure(data) {
     const workers=await Promise.allSettled([worker(),worker()]);
     for (const result of workers) if (result.status==="rejected") throw result.reason;
     const report=JSON.parse(await readFile(run,"utf8"));
-    checkReport(report,metadata);
+    if (measured) {
+      const {traces:observations,...usage}=report;
+      checkReport(usage,metadata);
+      if (limit===20 && !halt && !shutdown.signal.aborted)
+        (await import("./check-v318.mjs")).verify(report);
+    } else checkReport(report,metadata);
     console.log(JSON.stringify(report,null,2));
     if (halt || shutdown.signal.aborted) {
       console.error("Stopped after a host error or cancellation. All observed attempts retained.");

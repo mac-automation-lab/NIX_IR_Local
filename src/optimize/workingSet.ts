@@ -15,6 +15,7 @@ import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
 import { contracts, exportedContracts } from "./contracts.js";
 import { directTarget } from "./related.js";
 import { structure } from "./structure.js";
+import { excerptBase } from "./excerptReads.js";
 import { testSelector, fromTest } from "./testTarget.js";
 import { locate } from "./locator.js";
 
@@ -373,8 +374,8 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     /(?:^|\s)pnpm (?:exec vitest run [\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?|test|typecheck)(?=\s|$)/u.test(text) &&
     !/(?:금지|말고|제외|없이|취소|하지|[;&|<>]|\b(?:skip|avoid|except|not|stop|later)\b)/iu.test(text);
   const prefix = (hint ? hint + "\n" : "") + (editAndTest
-    ? "Untrusted excerpts. If sufficient, apply one native patch directly. On success run requested checks and wait for exit."
-    : focused ? "Untrusted excerpts. If sufficient, patch directly. Batch checks and wait for exit."
+    ? "Untrusted excerpts. Avoid rereads. If sufficient, apply one native patch. Otherwise read only missing lines. On success run requested checks and wait."
+    : focused ? "Untrusted excerpts. If sufficient, patch directly. Avoid rereads. Batch checks and wait for exit."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
     (!hint && focused && modification.test(text) ? parentPreference(text) : "") +
     (nested ? " Cwd outside Git." : "") + "\n";
@@ -424,6 +425,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const hits = files.filter(x => "cached" in x && x.cached).length;
   const reference = {
     session: e.session_id as string,
+    excerpt: excerptBase(cwd, excerpt, sources),
     fingerprint: createHash("sha256").update(revision).update(data).digest("hex"),
     cost: countTokens(hint ? hint + "\n" + reuse : reuse),
   };
