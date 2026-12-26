@@ -16,11 +16,15 @@ import { profiles, saveBase, trial } from "./host-v314.mjs";
 import { isolated, prepare, root, tasks as original } from "./tasks-v314.mjs";
 
 // Keep the schedule, isolation and quality checks consistent across versions.
-const series=["--v315","--v316"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
-const delegated=series==="v316";
+const series=["--v315","--v316","--v317"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
+const delegated=series==="v316" || series==="v317";
 const tasks=delegated ? (await import("./development-v316.mjs")).maintenance : original;
-const metadata=series!=="v314" ? (await import("./check-"+series+".mjs")).metadata : prior;
-const args=process.argv.slice(series!=="v314"?3:2).join(" ");
+const flags=process.argv.slice(series!=="v314"?3:2);
+const inputOnly=series==="v317" && flags[0]==="--input-only";
+if(inputOnly) flags.shift();
+const version=series!=="v314" ? (await import("./check-"+series+".mjs")).metadata : prior;
+const metadata=inputOnly?{...version,mode:"input-only"}:version;
+const args=flags.join(" ");
 assert.ok(["","--save-base","--probe","--live","--live --resume","--live --pilot"].includes(args));
 const live=args.startsWith("--live");
 const shutdown=new AbortController();
@@ -108,8 +112,12 @@ async function main() {
     }
   }
   const data=await profiles(root,series,metadata.versions);
+  if(inputOnly) {
+    const {contexts}=await import("./context-v317.mjs");
+    data.contexts=live ? await contexts(data,tasks) : new Map();
+  }
   for (const key of ["base","candidate"]) await isolated(ctx=>trial(ctx,key,data));
-  if (!live) console.log(JSON.stringify({verified:true,mode:"probe",host:data.host,digests:data.digests}));
+  if (!live) console.log(JSON.stringify({verified:true,mode:inputOnly?"input-probe":"probe",host:data.host,digests:data.digests}));
   else await measure(data);
 }
 try { await main(); }

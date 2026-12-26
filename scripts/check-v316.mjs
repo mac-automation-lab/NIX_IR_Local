@@ -7,8 +7,8 @@ import {checkReport, metadata as prior, plus, empty} from "./check-v314.mjs";
 export const metadata = {...prior, versions:{base:"3.15.0",candidate:"3.16.0"},
   scenario:"ordinary-development", delegation:"enabled-direct-children-included"};
 
-export function verify(data) {
-  const summary=checkReport(data,metadata);
+export function verify(data, expected=metadata) {
+  const summary=checkReport(data,expected);
   const children={};
   for (const k of ["base","candidate"]) {
     const arms=data.pairs.map(p=>p[k]);

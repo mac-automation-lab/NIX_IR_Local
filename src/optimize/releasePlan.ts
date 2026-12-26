@@ -38,4 +38,4 @@ export function releasePlan(value: unknown) {
 export const releaseHint = 'Batch inventory+compare. Trusted Git: node ~/plugins/nix-ir-local/auto.cjs work ' +
   '(stdin {"read":[{"path":"…","diff":true}],"verify":{"checks":["diff","types","test"]},"returnSource":"failure"}). ' +
   'Only authorized checks. Wait for exit. Reuse unchanged evidence. Keep parent, verify published refs. ' +
-  'For necessary independent review use fork_turns="none", scope + local diff, blockers only.';
+  'For necessary review send scope + local diff once, blockers only.';

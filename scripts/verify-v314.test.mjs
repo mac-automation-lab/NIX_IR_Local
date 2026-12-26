@@ -193,3 +193,39 @@ test("V3.16 separates child costs and rejects incomplete accounting",async()=>{
     assert.throws(()=>verify(data));
   }
 });
+
+test("V3.17 distinguishes cache share from response counts and rejects partial schedules",async()=>{
+  const {metadata:expected,verify}=await import("./check-v317.mjs");
+  const rows=pairs();
+  for(const {base,candidate} of rows){
+    base.childRecords=[];
+    candidate.childRecords=[];
+    candidate.records=[counts(3,1,1,4),counts(7,1,1,8)];
+    candidate.usage=counts(10,2,2,12);
+  }
+  const data={...report(pairs()),...expected,pairs:rows,aggregate:aggregate(rows,true)};
+  const result=verify(data);
+  assert.equal(result.cache.deltaPoints,-40);
+  assert.equal(result.cache.maintained,false);
+  assert.equal(result.fewerResponses,false);
+  const subset=rows.slice(0,4);
+  assert.throws(()=>verify({...data,pairs:subset,aggregate:aggregate(subset,true)}));
+});
+
+test("V3.17 keeps isolated input diagnostics distinct from installed hook trials", async () => {
+  const {metadata:expected, verify} = await import("./check-v317.mjs");
+  const rows = pairs();
+  for (const {base, candidate} of rows) {
+    base.childRecords = [];
+    candidate.childRecords = [];
+  }
+  const data = {...report(pairs()), ...expected, pairs:rows, aggregate:aggregate(rows,true)};
+  const live = verify(data);
+  assert.equal(live.mode, "live");
+  assert.equal(live.cache.maintained, true);
+  assert.equal(live.cache.deltaPoints, 0);
+  assert.equal(verify({...data,mode:"input-only"}).mode, "input-only");
+  assert.throws(() => verify({...data,mode:"mixed"}));
+  assert.throws(() => verify({...data,versions:{...expected.versions,base:"3.15.0"}}));
+  assert.throws(() => verify({...data,extra:"unexpected"}));
+});

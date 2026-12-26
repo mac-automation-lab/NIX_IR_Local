@@ -135,7 +135,12 @@ export async function prepare({cwd,env},task,offline=false) {
   const inputs=["src","package.json","tsconfig.json","pnpm-lock.yaml"];
   if (task.type==="release") inputs.push("benchmarks/v3.8-release.json");
   const archive=git(root,"archive","--format=tar",task.tree,...inputs);
-  execFileSync("tar",["-xf","-"],{...options,input:archive});
+  // macOS tar can stop reading stdin at the end markers while Node is
+  // still writing padding (EPIPE). Extract the exact same archive by path.
+  const file=join(env.TMPDIR,"source.tar");
+  await writeFile(file,archive,{flag:"wx",mode:0o600});
+  try { execFileSync("tar",["-xf",file],options); }
+  finally { await rm(file); }
   assert.ok((await readFile(join(cwd,"pnpm-lock.yaml"))).equals(await readFile(join(root,"pnpm-lock.yaml"))));
   const reference=new Map();
   const paths=git(root,"ls-tree","-rz","--name-only",task.tree,...inputs).toString().split("\0").filter(Boolean);

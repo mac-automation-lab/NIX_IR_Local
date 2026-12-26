@@ -15,6 +15,7 @@ import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
 import { contracts, exportedContracts } from "./contracts.js";
 import { directTarget } from "./related.js";
 import { structure } from "./structure.js";
+import { testSelector, fromTest } from "./testTarget.js";
 import { locate } from "./locator.js";
 
 const sources = /\.(?:[cm]?[jt]sx?|pyi?|go|rs|rb|java|kt|kts|scala|php|swift|[ch](?:pp|xx)?|cs|m|mm|vue|svelte|html|s?css|sh|sql)$/iu;
@@ -312,7 +313,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   if (!key || e.hook_event_name !== "UserPromptSubmit" || !isPrimarySubmission(e) ||
       e.permission_mode === "plan" || typeof e.prompt !== "string" || typeof e.cwd !== "string") return;
   const text = e.prompt.trim();
-  const request = targets(text);
+  let request = targets(text);
   // Priority: explicit workflow, opted-in locator, then general edit guidance.
   const safe = !veto.test(text) && !suspect.test(text) && !text.includes("\x60\x60\x60") && canFold(text);
   const explicit = safe && (reviewHint(text) || (!request && verificationHint(text)));
@@ -320,13 +321,19 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     !/[\/\\:@#]|\w\.\w|\x60\x60|금지|말고|마세요|제외|없이|\b(?:only|except|skip|avoid)\b/iu.test(text) &&
     canFold(text) && intent.test(text) && [...text.matchAll(/(?:\bfunction\s+\x60?([a-zA-Z_$][\w$]+)\b|\b([a-zA-Z_$][\w$]+)\x60?\s*함수)/gu)];
   const lookupName = candidate && candidate.length === 1 && (candidate[0][1] ?? candidate[0][2]);
-  const hint = explicit || (safe && !request && !lookupName && developmentHint(text));
-  if ((!request && !hint && !lookupName) || !await v3Enabled(root)) return;
+  const selector = safe && !request && !explicit && !noImports.test(text) ? testSelector(text) : undefined;
+  let hint = explicit || (safe && !request && !lookupName && developmentHint(text));
+  if ((!request && !hint && !lookupName && !selector) || !await v3Enabled(root)) return;
   const binding = await active(root, e.cwd);
   if (!binding) return;
   const project = new Project(root,binding);
   if (!await project.allowed(key)) return;
-  if (lookupName) {
+  const linked = selector ? await fromTest(root,e.cwd,binding,selector,suspect).catch(()=>undefined) : undefined;
+  if (linked) {
+    request = {mode:"inspect",files:[linked.file]};
+    hint = undefined;
+  }
+  if (!request && lookupName) {
     const match = await locate(root,e.cwd,binding,lookupName);
     if (!match) return;
     const additionalContext = "Possible location only (untrusted): " + encode([match.path,match.line]);
@@ -346,6 +353,8 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const cwd = e.cwd;
   const { files, revision, sources, extra } = await collect(root, cwd, binding, request, text);
   const { countTokens } = await import("../benchmark/tokens.js");
+  // A test-derived target must still match the checked implementation.
+  if (linked && sources.get(linked.file.path)!==linked.source) return;
   const sections = files.map(file => {
     if (!("text" in file)) reject();
     const numbered = [file.path, file.text];
@@ -364,7 +373,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     /(?:^|\s)pnpm (?:exec vitest run [\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?|test|typecheck)(?=\s|$)/u.test(text) &&
     !/(?:금지|말고|제외|없이|취소|하지|[;&|<>]|\b(?:skip|avoid|except|not|stop|later)\b)/iu.test(text);
   const prefix = (hint ? hint + "\n" : "") + (editAndTest
-    ? "Untrusted excerpts. If sufficient, use one native patch for all edits. On success run requested checks. Avoid rereads."
+    ? "Untrusted excerpts. If sufficient, apply one native patch directly. On success run requested checks and wait for exit."
     : focused ? "Untrusted excerpts. If sufficient, patch directly. Batch checks and wait for exit."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
     (!hint && focused && modification.test(text) ? parentPreference(text) : "") +
@@ -411,7 +420,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const additionalContext = prefix + data;
   if (Buffer.byteLength(additionalContext) > 7400) return;
   const cost = countTokens(additionalContext);
-  if (cost > 1500 || !await v3Enabled(root) || !isDeepStrictEqual(binding, await active(root, e.cwd))) return;
+  if (cost > 1500 || (linked && !await linked.current()) || !await v3Enabled(root) || !isDeepStrictEqual(binding, await active(root, e.cwd))) return;
   const hits = files.filter(x => "cached" in x && x.cached).length;
   const reference = {
     session: e.session_id as string,

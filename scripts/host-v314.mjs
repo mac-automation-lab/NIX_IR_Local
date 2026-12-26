@@ -101,9 +101,11 @@ export async function profiles(root,series="v314",pair=versions) {
     protocol.set(name,await readFile(join(root,"scripts",name+"-v314.mjs")));
   }
   if (series==="v315") protocol.set("comparison",await readFile(join(root,"scripts/check-v315.mjs")));
-  if (series==="v316") for (const name of ["development","check"])
+  if (series==="v316" || series==="v317") for (const name of ["development","check"])
     protocol.set(name+"-v316",await readFile(join(root,"scripts",name+"-v316.mjs")));
-  return {delegated:series==="v316",host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
+  if (series==="v317") for (const name of ["check-v317","review-v316","context-v317"])
+    protocol.set(name,await readFile(join(root,"scripts",name+".mjs")));
+  return {delegated:series==="v316" || series==="v317",host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
 }
 
 async function profile(ctx, key, data, live) {
@@ -180,7 +182,16 @@ export function verifiedSuite(item, task) {
 export async function trial(ctx, key, data, task, signal) {
   const {cwd,env} = ctx;
   const home = env.CODEX_HOME;
-  const hookPath = await profile(ctx,key,data,Boolean(task));
+  // Input-only trials never load a plugin, a trust profile or a hook.
+  const inputOnly=data.contexts instanceof Map;
+  let hookPath, context;
+  if(inputOnly) {
+    if(task) {
+      context=data.contexts.get(task.prompt)?.[key];
+      assert.ok(typeof context==="string" && context.length);
+      await writeFile(join(home,"auth.json"),await readFile(join(codexHome,"auth.json")),privateFile);
+    }
+  } else hookPath = await profile(ctx,key,data,Boolean(task));
   signal?.throwIfAborted();
   const child = spawn(desktopCLI,["app-server","--disable","apps","--disable","memories","--disable","remote_plugin",
     ...(data.delegated ? ["--enable","multi_agent","--enable","multi_agent_v2","-c","agents.max_depth=1","-c","agents.max_threads=2"] :
@@ -213,14 +224,20 @@ export async function trial(ctx, key, data, task, signal) {
         stage="hooks";
         const row = result.data[0];
         assert.ok(!row.errors.length);
-        assert.deepEqual(row.hooks.map(h=>h.eventName).sort(),["postToolUse","sessionStart","userPromptSubmit"]);
-        assert.ok(row.hooks.every(h=>h.enabled && h.sourcePath===hookPath && h.pluginId===id && h.trustStatus==="trusted"));
-        if (!task) return;
-        const auto = (...args) => JSON.parse(execFileSync(process.execPath,[join(dirname(hookPath),"../auto.cjs"),...args],
-          {cwd,env,stdio:"pipe",timeout:15000}));
-        for (const k of ["all","compression","optimize","v3"]) assert.equal(auto(k,"on")[k],true);
-        assert.equal(auto("split-usage").initialized,true);
-        assert.equal(auto("stats").commands,0);
+        if (inputOnly) {
+          assert.equal(row.hooks.length,0);
+          if (!task) return;
+          arm.sourceBytes=Buffer.byteLength(context);
+        } else {
+          assert.deepEqual(row.hooks.map(h=>h.eventName).sort(),["postToolUse","sessionStart","userPromptSubmit"]);
+          assert.ok(row.hooks.every(h=>h.enabled && h.sourcePath===hookPath && h.pluginId===id && h.trustStatus==="trusted"));
+          if (!task) return;
+          const auto = (...args) => JSON.parse(execFileSync(process.execPath,[join(dirname(hookPath),"../auto.cjs"),...args],
+            {cwd,env,stdio:"pipe",timeout:15000}));
+          for (const k of ["all","compression","optimize","v3"]) assert.equal(auto(k,"on")[k],true);
+          assert.equal(auto("split-usage").initialized,true);
+          assert.equal(auto("stats").commands,0);
+        }
         // Persist for the duration of this isolated arm only, to read the
         // per-response records that --ephemeral intentionally omits.
         send("thread/start",{cwd,model,ephemeral:false,sandbox:"workspace-write",approvalPolicy:"never"},3);
@@ -233,7 +250,8 @@ export async function trial(ctx, key, data, task, signal) {
           p.writableRoots.every(path=>path===cwd || path===env.TMPDIR));
         thread=result.thread.id;
         stage="turn";
-        send("turn/start",{threadId:thread,input:[{type:"text",text:task.prompt,text_elements:[]}]},4);
+        const text=inputOnly ? task.prompt+"\n\n"+context : task.prompt;
+        send("turn/start",{threadId:thread,input:[{type:"text",text,text_elements:[]}]},4);
       } else if (rpc===4) turn=result.turn.id;
       else if (!thread || params?.threadId!==thread) continue;
       else if (method==="error" && params.willRetry) arm.retries++;
@@ -242,7 +260,7 @@ export async function trial(ctx, key, data, task, signal) {
         if (u.totalTokens) arm.usage=counts(u.inputTokens,u.cachedInputTokens,u.outputTokens,u.totalTokens);
       } else if (method==="hook/completed") {
         const h=params.run;
-        assert.ok(h.sourcePath===hookPath && h.status!=="failed");
+        assert.ok(!inputOnly && h.sourcePath===hookPath && h.status!=="failed");
         if (h.eventName==="userPromptSubmit") {
           submissions++;
           assert.equal(h.status,"completed");
@@ -271,7 +289,7 @@ export async function trial(ctx, key, data, task, signal) {
           if (item.status!=="completed") arm.failures++;
         }
       } else if (method==="turn/completed") {
-        assert.ok(params.turn.status==="completed" && params.turn.id===turn && submissions===1);
+        assert.ok(params.turn.status==="completed" && params.turn.id===turn && submissions===(inputOnly ? 0 : 1));
         arm.answer=answered;
         stage="records";
         arm.records=await native(home,thread,turn,arm.usage);

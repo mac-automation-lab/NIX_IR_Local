@@ -31,7 +31,7 @@ const keep = /(?:대화|문맥|이력|기록|채팅|맥락).{0,24}(?:전달|상�
 export function reviewHint(text: string) {
   if (text.length > 4000 || keep.test(text) || !(release.test(text) || independent.test(text))) return;
   if (release.test(text)) return releaseHint;
-  return 'Only if delegating independent review, use fork_turns="none" with scope + local diff. Request blockers only. Keep edits in parent.';
+  return 'Only if delegating, send review scope + local diff once. Blockers only. Keep edits in parent.';
 }
 
 // Static guidance only. Nothing from the request is interpolated. A request
@@ -43,7 +43,7 @@ const strategy = /에이전트|병렬|위임|단계별|순서대로|한\s*번씩
 export function developmentHint(text: string) {
   if (text.length > 1600 || !change.test(text) || !engineering.test(text) ||
       strategy.test(text) || keep.test(text) || /[;&|<>]|\s--?|[?？]\s*$/u.test(text)) return;
-  return 'Batch targeted search + small reads. Prefer parent edits. Group authorized checks after success. Reuse unchanged results. If independent review needed: fork_turns="none", scoped diff, blockers only.';
+  return 'Batch targeted search with excerpts. Prefer parent edits. Group authorized checks. Reuse results while current.';
 }
 
 export function parentPreference(text: string) {

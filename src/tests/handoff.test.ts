@@ -20,3 +20,13 @@ it("never delegates by itself, honors explicit history/agent choices", () => {
   expect(reviewHint("GitHub에 올리고 에이전트 사용 금지")).toBeUndefined();
   expect(reviewHint("review git diff and share the conversation")).toBeUndefined();
 });
+
+it("leaves cache and fork selection with the host for implicit hints",()=>{
+  for(const prompt of ["GitHub main에 올려줘","독립 검토해줘","independent review"]) {
+    const hint=reviewHint(prompt);
+    expect(hint).toMatch(/scope/i);
+    expect(hint).not.toMatch(/fork_turns|inherit|share history/i);
+  }
+  expect(reviewHint("independent review fork_turns=none")).toBeUndefined();
+  expect(handoff(task).fork_turns).toBe("none");
+});
