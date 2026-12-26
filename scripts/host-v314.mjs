@@ -13,6 +13,8 @@ import { versions, model, effort, counts, plus, empty } from "./check-v314.mjs";
 const privateFile = { mode:0o600, flag:"wx" };
 const hookFile = "hooks/hooks.json";
 const id = "nix-ir-local@personal";
+export const measuredSeries = series => series==="v318" || series==="v319";
+export const delegatedSeries = series => series==="v316" || series==="v317" || measuredSeries(series);
 
 async function payload(path, version) {
   const files = new Map();
@@ -101,15 +103,21 @@ export async function profiles(root,series="v314",pair=versions) {
     protocol.set(name,await readFile(join(root,"scripts",name+"-v314.mjs")));
   }
   if (series==="v315") protocol.set("comparison",await readFile(join(root,"scripts/check-v315.mjs")));
-  if (series==="v316" || series==="v317" || series==="v318") for (const name of ["development","check"])
+  const delegated=delegatedSeries(series);
+  if (delegated) for (const name of ["development","check"])
     protocol.set(name+"-v316",await readFile(join(root,"scripts",name+"-v316.mjs")));
   if (series==="v317") for (const name of ["check-v317","review-v316","context-v317"])
     protocol.set(name,await readFile(join(root,"scripts",name+".mjs")));
-  if (series==="v318") {
+  if (measuredSeries(series)) {
     protocol.set("check-v318",await readFile(join(root,"scripts/check-v318.mjs")));
     protocol.set("meter",await readFile(join(root,"dist/optimize/requestTrace.js")));
   }
-  return {delegated:series==="v316" || series==="v317" || series==="v318",host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
+  if (series==="v319") {
+    protocol.set("check-v319",await readFile(join(root,"scripts/check-v319.mjs")));
+    protocol.set("tokens",await readFile(join(root,"dist/benchmark/tokens.js")));
+    protocol.set("dependencies",await readFile(join(root,"pnpm-lock.yaml")));
+  }
+  return {delegated,host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
 }
 
 async function profile(ctx, key, data, live) {

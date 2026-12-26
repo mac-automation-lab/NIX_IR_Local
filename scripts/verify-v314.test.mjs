@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aggregate, checkReport, counts, metadata, plan } from "./check-v314.mjs";
-import { records } from "./host-v314.mjs";
+import { delegatedSeries, measuredSeries, records } from "./host-v314.mjs";
 import { verify as verify315, metadata as metadata315 } from "./check-v315.mjs";
 import { describe } from "./analyze-v314.mjs";
 import { solutions } from "./tasks-v314.mjs";
@@ -230,9 +230,9 @@ test("V3.17 keeps isolated input diagnostics distinct from installed hook trials
   assert.throws(() => verify({...data,extra:"unexpected"}));
 });
 
-test("V3.18 joins each tool record to matching main usage without counting it twice", async () => {
-  const {metadata:expected,verify}=await import("./check-v318.mjs");
+function measuredReport(expected) {
   const rows=pairs();
+  const data=report(rows);
   const traces=rows.map(pair=>Object.fromEntries(["base","candidate"].map(k=>{
     const arm=pair[k];
     arm.childRecords=[];
@@ -240,7 +240,13 @@ test("V3.18 joins each tool record to matching main usage without counting it tw
       requests:[{index:1,usage:{...arm.usage},outputs:[]}]};
     return [k,t];
   })));
-  const data={...report(pairs()),...expected,pairs:rows,traces,aggregate:aggregate(rows,true)};
+  return {...data,...expected,traces,aggregate:aggregate(rows,true)};
+}
+
+test("V3.18 joins each tool record to matching main usage without counting it twice", async () => {
+  const {metadata:expected,verify}=await import("./check-v318.mjs");
+  const data=measuredReport(expected);
+  const {traces}=data;
   const original=verify(data);
   traces[2].base=null;
   const t=traces[1].candidate;
@@ -255,5 +261,35 @@ test("V3.18 joins each tool record to matching main usage without counting it tw
     assert.throws(()=>verify(copy));
   }
   t.requests[0].usage.total++;
+  assert.throws(()=>verify(data));
+});
+
+test("V3.19 uses the V3.18 paired protocol and rejects mixed versions or unverified measurements", async () => {
+  const prior=await import("./check-v318.mjs");
+  const {metadata:expected,verify}=await import("./check-v319.mjs");
+  assert.deepEqual(expected,{...prior.metadata,versions:{base:"3.18.0",candidate:"3.19.0"}});
+  for (const series of ["v318","v319"]) {
+    assert.ok(delegatedSeries(series) && measuredSeries(series));
+  }
+  const data=measuredReport(expected);
+  const old={...data,versions:prior.metadata.versions};
+  assert.deepEqual(verify(data),prior.verify(old));
+  assert.throws(()=>verify(old));
+  assert.throws(()=>prior.verify(data));
+  const {digests,pairs,traces}=data;
+  for (const change of [{mode:"input-only"},{effort:"high"},{digests:{...digests,protocol:""}},
+    {digests:{...digests,candidate:digests.base}},{traces:traces.slice(1)}])
+    assert.throws(()=>verify({...data,...change}));
+  const pilot={...data,pairs:pairs.slice(0,4),traces:traces.slice(0,4)};
+  pilot.aggregate=aggregate(pilot.pairs,true);
+  assert.equal(prior.measuredTools(pilot).base.turns,pilot.pairs.length);
+  assert.throws(()=>verify(pilot));
+  Object.assign(pairs[0].candidate,{stage:"quality",valid:false,tests:false});
+  data.aggregate=aggregate(pairs,true);
+  const result=verify(data);
+  assert.equal(result.meetsTarget,false);
+  assert.equal(result.allAttempts.candidate.runs,pairs.length);
+  traces[0].base.requests[0].usage.cached++;
+  assert.throws(()=>prior.measuredTools(pilot));
   assert.throws(()=>verify(data));
 });

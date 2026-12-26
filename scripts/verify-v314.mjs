@@ -12,13 +12,13 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { aggregate, checkReport, empty, metadata as prior, plan, types } from "./check-v314.mjs";
-import { profiles, saveBase, trial } from "./host-v314.mjs";
+import { delegatedSeries, measuredSeries, profiles, saveBase, trial } from "./host-v314.mjs";
 import { isolated, prepare, root, tasks as original } from "./tasks-v314.mjs";
 
 // Keep the schedule, isolation and quality checks consistent across versions.
-const series=["--v315","--v316","--v317","--v318"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
-const measured=series==="v318";
-const delegated=series==="v316" || series==="v317" || measured;
+const series=["--v315","--v316","--v317","--v318","--v319"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
+const measured=measuredSeries(series);
+const delegated=delegatedSeries(series);
 const tasks=delegated ? (await import("./development-v316.mjs")).maintenance : original;
 const flags=process.argv.slice(series!=="v314"?3:2);
 const inputOnly=series==="v317" && flags[0]==="--input-only";
@@ -48,7 +48,7 @@ async function measure(data) {
       const prior=JSON.parse(await readFile(run,"utf8"));
       const {pairs:previous,aggregate:summary,...header}=prior;
       if (measured) {
-        assert.equal(header.traces?.length,previous.length);
+        (await import("./check-v318.mjs")).measuredTools(prior);
         traces.push(...header.traces);
         delete header.traces;
       }
@@ -102,8 +102,10 @@ async function measure(data) {
     if (measured) {
       const {traces:observations,...usage}=report;
       checkReport(usage,metadata);
-      if (limit===20 && !halt && !shutdown.signal.aborted)
-        (await import("./check-v318.mjs")).verify(report);
+      if (!halt && !shutdown.signal.aborted) {
+        if (limit===20) (await import("./check-"+series+".mjs")).verify(report);
+        else (await import("./check-v318.mjs")).measuredTools(report);
+      }
     } else checkReport(report,metadata);
     console.log(JSON.stringify(report,null,2));
     if (halt || shutdown.signal.aborted) {

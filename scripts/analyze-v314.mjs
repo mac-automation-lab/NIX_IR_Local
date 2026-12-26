@@ -64,14 +64,15 @@ export function describe(report, expected = metadata) {
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
-  const next = ["--v315","--v316","--v317","--v318"].includes(process.argv[2]) && process.argv[2].slice(2);
-  const expected = next ? (await import("./check-"+next+".mjs")).metadata : metadata;
+  const next = ["--v315","--v316","--v317","--v318","--v319"].includes(process.argv[2]) && process.argv[2].slice(2);
+  const checker = next ? await import("./check-"+next+".mjs") : {metadata};
+  const expected = checker.metadata;
   const args = process.argv.slice(next ? 3 : 2);
   assert.ok(args.length <= 1);
   const source = args[0] ?? new URL(next ? "../benchmarks/v3."+next.slice(2)+"-live.json" : "../benchmarks/v3.14-live.json", import.meta.url);
   const report=JSON.parse(await readFile(source,"utf8"));
-  if (next==="v318") {
-    (await import("./check-v318.mjs")).verify(report);
+  if (next==="v318" || next==="v319") {
+    checker.verify(report);
     delete report.traces;
   }
   const meta=next==="v317" && report.mode==="input-only" ? {...expected,mode:"input-only"} : expected;

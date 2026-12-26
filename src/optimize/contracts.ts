@@ -8,7 +8,7 @@ type Field = { name: string; text: string };
 // Syntax only. Never construct a program, resolve modules, evaluate a schema,
 // or emit a whole declaration. The caller supplies an already checked snapshot.
 async function select(path: string, source: string, symbols: string[], editName?: string,
-    refs?: Map<string,string[]>, preferred?: Set<string>): Promise<string[]> {
+    refs?: Map<string,string[]>, preferred?: Set<string>, compact = false): Promise<string[]> {
   if (!/\.[cm]?[jt]sx?$/iu.test(path) || !safeReadPath(path) || Buffer.byteLength(source) > 192 * 1024 ||
       (isSensitive(source) && !safeEditIndex(source))) return [];
   const { default: ts } = await import("typescript");
@@ -164,6 +164,38 @@ async function select(path: string, source: string, symbols: string[], editName?
         && ts.isVariableDeclaration(node.parent) && ts.isIdentifier(node.parent.name))
       arrays.set(e.expression.name.text, node.parent.name.text);
   });
+  // For a local callback, a neighboring call sometimes supplies the
+  // missing property of a captured argument. Expose at most one lexical
+  // member name, never the surrounding statement, initializer or value.
+  if (compact && target && ts.isVariableDeclaration(target) && ts.isVariableStatement(target.parent.parent)) {
+    const statement = target.parent.parent, block = statement.parent;
+    if (ts.isBlock(block) && statement.declarationList.declarations.length === 1) {
+      const i = block.statements.indexOf(statement);
+      const next = i >= 0 ? block.statements[i+1] : undefined;
+      const captures = new Set<string>(), uses = new Set<string>();
+      walk(fn, node => {
+        if (ts.isCallExpression(node)) for (const arg of node.arguments) {
+          if (!ts.isIdentifier(arg) || !/^[a-zA-Z_$][\w$]*$/u.test(arg.text)) continue;
+          const local = block.statements.slice(0, i).some(s => ts.isVariableStatement(s) &&
+            (s.declarationList.flags & ts.NodeFlags.Const) !== 0 &&
+            s.declarationList.declarations.some(d => ts.isIdentifier(d.name) && d.name.text === arg.text));
+          if (local && !fn.parameters.some(p => !ts.isIdentifier(p.name) || p.name.text === arg.text))
+            captures.add(arg.text);
+        }
+      });
+      if (next && captures.size && next.getWidth(file) <= 512) {
+        const inspect = (node: TS.Node) => {
+          if (ts.isFunctionLike(node) || ts.isBlock(node)) return;
+          if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) &&
+              captures.has(node.expression.text) && /^[a-zA-Z_$][\w$]*$/u.test(node.name.text))
+            uses.add(node.expression.text + "." + node.name.text);
+          ts.forEachChild(node, inspect);
+        };
+        inspect(next);
+        if (uses.size === 1) add("adjacent " + [...uses][0]);
+      }
+    }
+  }
   // A matching collection name alone is insufficient. Require field accesses
   // in the edit as corroboration and omit all validator arguments and bodies.
   for (const [name, binding] of arrays) {
@@ -186,7 +218,15 @@ async function select(path: string, source: string, symbols: string[], editName?
       }
       if (type) fields.push({ name: p.name.text, text: p.name.text + (optional ? "?:" : ":") + type });
     }
-    if (fields.some(f => used.has(f.name))) shape(name + "[]", fields, object.properties.length, used);
+    if (!fields.some(f => used.has(f.name))) continue;
+    if (compact) {
+      // Report only prompt-related fields absent from a named edit.
+      // Suppress duplicate/unknown shapes, values and validator code.
+      const missing = fields.filter(f => !used.has(f.name) &&
+        (requested.has(f.name) || words.has(f.name.toLowerCase())));
+      if (missing.length && new Set(fields.map(f => f.name)).size === fields.length)
+        add(binding + "{" + missing.slice(0, 3).map(f => f.text).join(",") + ",…}");
+    } else shape(name + "[]", fields, object.properties.length, used);
   }
   for (const name of new Set([...requested, ...types, ...calls, ...methods])) {
     if (name === editName) continue;
@@ -219,8 +259,8 @@ async function select(path: string, source: string, symbols: string[], editName?
 }
 
 export async function contracts(path: string, source: string, editName: string, symbols: string[],
-    refs?: Map<string,string[]>, preferred?: Set<string>): Promise<string[]> {
-  return editName ? select(path, source, symbols, editName, refs, preferred).catch(() => []) : [];
+    refs?: Map<string,string[]>, preferred?: Set<string>, compact = false): Promise<string[]> {
+  return editName ? select(path, source, symbols, editName, refs, preferred, compact).catch(() => []) : [];
 }
 
 export async function exportedContracts(path: string, source: string, symbols: string[], preferred?: Set<string>): Promise<string[]> {

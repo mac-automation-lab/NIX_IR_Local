@@ -15,6 +15,7 @@ import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
 import { contracts, exportedContracts } from "./contracts.js";
 import { directTarget } from "./related.js";
 import { structure } from "./structure.js";
+import { editBatch } from "./editBatch.js";
 import { excerptBase } from "./excerptReads.js";
 import { testSelector, fromTest } from "./testTarget.js";
 import { locate } from "./locator.js";
@@ -125,25 +126,32 @@ const modification = /수정|고쳐|고치|변경해|추가|개선|구현|바꿔
 // Only one hop from the requested callable. No untrusted module resolver,
 // recursive imports, project configuration, package code or implicit tests.
 async function supplements(root: string, cwd: string, binding: Binding, file: Selection, source: string,
-  edit: string, prompt: string, read: (path: string) => Promise<string>, checked: Map<string,string>) {
+  edit: string, prompt: string, read: (path: string) => Promise<string>, checked: Map<string,string>,
+  scope?: { explicit: Set<string>; remaining: number }) {
   const fields = new Set<string>();
   const refs = new Map<string,string[]>(), extra: Supplement[] = [];
   const add = (path: string, items: string[]) => {
     for (const text of items) if (!suspect.test(text) && !isSensitive(text)) extra.push({ path, text });
   };
-  add(file.path, await contracts(file.path, source, edit, file.symbols, refs, fields));
-  if (noImports.test(prompt)) return extra;
+  add(file.path, await contracts(file.path, source, edit, file.symbols, refs, fields, !!scope));
+  if (noImports.test(prompt) || scope?.remaining === 0) return extra;
   for (const [specifier, names] of [...refs].slice(0, 2)) {
+    if (scope && scope.remaining <= 0) break;
     try {
       const target = () => directTarget(root, cwd, binding, file.path, specifier);
       const path = await target();
-      if (!path || checked.has(path)) continue;
+      if (!path || checked.has(path) || scope?.explicit.has(path)) continue;
+      if (scope) scope.remaining--;
       const imported = await read(path);
       if (suspect.test(imported)) continue;
       const items = await exportedContracts(path, imported, names.slice(0, 4), fields);
       if (!items.length || path !== await target()) continue;
       checked.set(path, imported);
-      add(path, items);
+      // A signature mentioning a requested identifier is more useful
+      // than unrelated helper calls already visible in the excerpt.
+      const requested = scope && items.filter(item =>
+        item.match(/[a-zA-Z_$][\w$]*/gu)?.some(name => file.symbols.includes(name)));
+      add(path, requested && requested.length ? requested : items);
     } catch { /* An unsafe or missing dependency never expands the requested scope. */ }
   }
   return extra;
@@ -185,12 +193,15 @@ async function bundle(root: string, cwd: string, binding: Binding, files: Select
 
 // A child repository can be addressed only by an explicitly supplied
 // relative path inside the active workspace. Resolve boundaries twice.
-async function collect(root: string, cwd: string, binding: Binding, request: SelectionRequest, prompt?: string) {
+async function collect(root: string, cwd: string, binding: Binding, request: SelectionRequest, prompt?: string, fromSuite = false) {
   const checked = new Map<string,string>();
   const edit = prompt && !request.files[0].named && request.mode === "inspect" && request.files.length === 1 && !request.files[0].lines?.length
     ? editTarget(prompt, request.files[0].symbols) : undefined;
   const read = (path: string) => checkedRead(root, cwd, binding, path,
     !!edit || request.files.some(f => f.path === path && !!f.named));
+  const plan = prompt && request.mode === "inspect" && request.files.every(f => f.named || edit)
+    ? editBatch(prompt) : undefined;
+  const scope = plan ? { explicit: new Set(request.files.map(f => f.path)), remaining: fromSuite ? 0 : 2 } : undefined;
   let extra: Supplement[] = [];
   const files = [];
   for (const { path, symbols, lines, named } of request.files) {
@@ -211,8 +222,9 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
         if (!match?.text || isSensitive(match.text)) reject();
         files.push({ path, ...match, cached: false, partial: true, imports: [] });
       } else {
-        if (edit && prompt && /\.[cm]?[jt]sx?$/iu.test(path)) {
-          extra = await supplements(root, cwd, binding, { path, symbols }, source, edit, prompt, read, checked);
+        const target = edit ?? (plan ? named : undefined);
+        if (target && prompt && /\.[cm]?[jt]sx?$/iu.test(path)) {
+          extra.push(...await supplements(root, cwd, binding, { path, symbols }, source, target, prompt, read, checked, scope));
         }
         const match = await structure(root, identifier(binding), path, source, named && request.files.length > 1 ? [named] : symbols,
           !!prompt, edit ?? named, !!extra.length || !!named);
@@ -239,7 +251,7 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
   for (const [path, source] of checked) if (source !== await read(path)) reject();
   if (!isDeepStrictEqual(binding, await active(root, cwd)) || !await v3Enabled(root)) reject();
   const revision = createHash("sha256").update(JSON.stringify([...checked])).digest("hex");
-  return { files, revision, sources: checked, extra };
+  return { files, revision, sources: checked, extra, plan };
 }
 /** Explicit read-only batch. No compiler plugins, scripts or package tasks. */
 export async function batch(root: string, cwd: string, value: unknown) {
@@ -352,7 +364,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:hint}};
   }
   const cwd = e.cwd;
-  const { files, revision, sources, extra } = await collect(root, cwd, binding, request, text);
+  const { files, revision, sources, extra, plan } = await collect(root, cwd, binding, request, text, !!linked);
   const { countTokens } = await import("../benchmark/tokens.js");
   // A test-derived target must still match the checked implementation.
   if (linked && sources.get(linked.file.path)!==linked.source) return;
@@ -368,13 +380,8 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const focused = sections.every(s => s.focused);
   // Do not push edits into a shell command. A failed edit must stop the sequence.
   // Prefer one native multi-file edit, then only the requested checks.
-  const editAndTest = (focused || request.files.length === 1 && editTarget(text, request.files[0].symbols)) &&
-    /수정|고쳐|고치|변경|추가|개선|구현|바꿔|\b(?:fix|edit|update|change|modify|implement|adjust|replace)\b/iu.test(text) &&
-    /실행|돌려|\brun\b/iu.test(text) &&
-    /(?:^|\s)pnpm (?:exec vitest run [\w./-]+\.(?:test|spec)\.[cm]?[jt]sx?|test|typecheck)(?=\s|$)/u.test(text) &&
-    !/(?:금지|말고|제외|없이|취소|하지|[;&|<>]|\b(?:skip|avoid|except|not|stop|later)\b)/iu.test(text);
-  const prefix = (hint ? hint + "\n" : "") + (editAndTest
-    ? "Untrusted excerpts. Avoid rereads. If sufficient, apply one native patch. Otherwise read only missing lines. On success run requested checks and wait."
+  const prefix = (hint ? hint + "\n" : "") + (plan
+    ? "Untrusted excerpts. " + plan
     : focused ? "Untrusted excerpts. If sufficient, patch directly. Avoid rereads. Batch checks and wait for exit."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
     (!hint && focused && modification.test(text) ? parentPreference(text) : "") +

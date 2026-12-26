@@ -61,13 +61,22 @@ export function toolsFor(traces,pairs,key) {
 }
 
 export function verify(data) {
-  const {traces,...usage}=data;
-  const result=paired(usage,metadata);
-  assert.equal(usage.pairs.length,metadata.plannedPairs);
-  assert.ok(Array.isArray(traces) && traces.length===usage.pairs.length);
-  for(const pair of usage.pairs) for (const k of arms)
+  return verifyMeasured(data,metadata);
+}
+
+// Validate completed arms even when only a pilot has been saved.
+export function measuredTools({traces,pairs}) {
+  assert.ok(Array.isArray(traces) && traces.length===pairs.length);
+  for(const pair of pairs) for (const k of arms)
     assert.ok(["complete","quality"].includes(pair[k].stage) && pair[k].records.length);
-  const tools=Object.fromEntries(arms.map(k=>[k,toolsFor(traces,usage.pairs,k)]));
+  return Object.fromEntries(arms.map(k=>[k,toolsFor(traces,pairs,k)]));
+}
+
+export function verifyMeasured(data,expected) {
+  const {traces,...usage}=data;
+  const result=paired(usage,expected);
+  assert.equal(usage.pairs.length,expected.plannedPairs);
+  const tools=measuredTools(data);
   const {base,candidate}=result.allAttempts;
   const hitRate=x=>100*x.cached/x.input;
   const cache={base:hitRate(base),candidate:hitRate(candidate),
