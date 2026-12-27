@@ -1,0 +1,66 @@
+{
+  "mode": "context-only",
+  "deploymentAllowed": false,
+  "tasks": [
+    {
+      "type": "feature",
+      "base": {
+        "tokens": 253,
+        "bytes": 975
+      },
+      "candidate": {
+        "tokens": 142,
+        "bytes": 549
+      },
+      "passed": true
+    },
+    {
+      "type": "bugfix",
+      "base": {
+        "tokens": 195,
+        "bytes": 792
+      },
+      "candidate": {
+        "tokens": 178,
+        "bytes": 697
+      },
+      "passed": true
+    },
+    {
+      "type": "diagnostics",
+      "base": {
+        "tokens": 170,
+        "bytes": 588
+      },
+      "candidate": {
+        "tokens": 153,
+        "bytes": 493
+      },
+      "passed": true
+    },
+    {
+      "type": "release",
+      "base": {
+        "tokens": 53,
+        "bytes": 260
+      },
+      "candidate": {
+        "tokens": 39,
+        "bytes": 173
+      },
+      "passed": true
+    }
+  ],
+  "tokens": {
+    "base": 671,
+    "candidate": 512
+  },
+  "passed": true,
+  "encoding": "o200k_base",
+  "versions": {
+    "base": "3.19.0",
+    "candidate": "3.22.0"
+  },
+  "baseDigest": "7e00188f610f360d1ce6eb5ec4b093506374b38669e1291a3839364f99e625b9",
+  "candidateDigest": "c828c60e7956b05fc14477442f60f3782ccd1ec229364e5a6e885911234806e6"
+}

@@ -1,5 +1,6 @@
 import { expandVitest } from "./compoundVitest.js";
 import { expandStatusStat } from "./compoundGit.js";
+import { expandNodeTap } from "./nodeTap.js";
 
 // Copy markers refer to 1-based *original* lines. Each changed column gives
 // the UTF-16 offset in that source block, its literal value and replacements
@@ -191,6 +192,7 @@ function invalid(): never { throw Error("Invalid NIX-IR log marker"); }
 // substitutions, invalid row counts and excessive expansion before allocating.
 export function expandLog(body: string) {
   if (body.length > limit) invalid();
+  if (body.includes("[NIX-IR TAP ")) return expandNodeTap(body, limit);
   body = expandStatusStat(body, limit);
   body = expandVitest(body, limit);
   const lines: string[] = [];

@@ -1,6 +1,6 @@
 import { localWork } from "../optimize/work.js";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -164,11 +164,16 @@ it("discards stale source when a project check mutates a tracked file", async ()
 
 it("keeps edits in the native tool and never runs the requested test in a hook",async()=>{
   const query="src/card.ts의 cardTotal 함수를 수정하고 pnpm test 실행해줘";
+  await writeFile(join(cwd,"package.json"),JSON.stringify({scripts:{test:"touch test-ran"}}));
   const advice = await prompt(query);
   expect(advice).toContain("native patch");
-  expect(advice).toContain("Avoid rereads.");
-  expect(advice).toContain("only missing lines");
-  expect(advice).toContain("On success run requested checks");
+  expect(advice).toContain("Stop on failure.");
+  expect(advice).toContain("One functions.exec if ready");
+  expect(advice).toContain("On success await checks verbatim");
+  expect(advice).toContain("return value*2");
+  expect(advice).not.toMatch(/unrelated|touch|test-ran/);
+  expect(await readFile(join(cwd,a),"utf8")).toBe(card);
+  await expect(readFile(join(cwd,"test-ran"))).rejects.toMatchObject({code:"ENOENT"});
   expect(advice).not.toContain("one host call");
   expect(await prompt(query+" 취소","cancel") ?? "").not.toContain("native patch");
   expect(await prompt(query,"plan","plan")).toBeUndefined();

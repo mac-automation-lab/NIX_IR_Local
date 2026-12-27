@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -65,7 +66,7 @@ describe("local MCP stdio", () => {
       jsonrpc: "2.0", id: 0,
       result: {
         protocolVersion: "2025-06-18", capabilities: { tools: {} },
-        serverInfo: { name: "nix-ir-local", version: "3.19.0" },
+        serverInfo: { name: "nix-ir-local", version: "3.24.0" },
       },
     });
     expect(list.id).toBe("catalog");
@@ -106,7 +107,7 @@ describe("local MCP stdio", () => {
     for (const reply of replies) {
       expect(reply.result).toMatchObject({
         resultType: "complete",
-        _meta: { "io.modelcontextprotocol/serverInfo": { name: "nix-ir-local", version: "3.19.0" } },
+        _meta: { "io.modelcontextprotocol/serverInfo": { name: "nix-ir-local", version: "3.24.0" } },
       });
     }
     const [discovery, list, answer, rejected] = replies;
@@ -147,4 +148,11 @@ describe("local MCP stdio", () => {
     expect(JSON.stringify(results)).not.toContain("sample@example.com");
     expect(results[8]).toEqual({ jsonrpc: "2.0", id: 7, result: {} });
   });
+});
+
+it("keeps the V3.19 discovery bytes stable across hook-only changes", async () => {
+  const { tools } = await import("../host/tools.js");
+  // Updating the public tool contract requires reviewing prefix stability.
+  expect(createHash("sha256").update(JSON.stringify(tools)).digest("hex"))
+    .toBe("8fa2ae554a977559c92281ab1bf2ab8e96f0b00d38db770b898cd600219bdbf4");
 });

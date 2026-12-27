@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { countTokens } from "../benchmark/tokens.js";
 import { traceRequests } from "../optimize/requestTrace.js";
+import { requestSummary } from "../optimize/requests.js";
 
 const thread = "private-thread", turn = "private-turn";
 const event = (type: string, extra: object = {}) =>
@@ -18,6 +19,78 @@ const native = (n: number, extra: object = {}) => ({ type: "token_usage_record",
 } });
 const start = event("task_started"), done = event("task_complete");
 const trace = (...rows: unknown[]) => traceRequests([start, ...rows, done], thread, turn);
+
+describe("completed stage uncached input", () => {
+  function records(...values: [uncached: number, cached: number, outputTokens?: number][]) {
+    let input = 0, cache = 0, generated = 0;
+    return values.map(([uncached, cached, outputTokens = 1], i) => {
+      const usage = { input_tokens: uncached + cached, cached_input_tokens: cached, output_tokens: outputTokens };
+      input += usage.input_tokens;
+      cache += cached;
+      generated += outputTokens;
+      const total = { input_tokens: input, cached_input_tokens: cache, output_tokens: generated };
+      return native(i + 1, { usage, turn_token_usage: total, thread_token_usage: total });
+    });
+  }
+
+  it("compares previous model output with the current request's separate tool estimate", () => {
+    const [first, second, third] = records([6000, 9000, 2991], [3382, 8000, 130], [5907, 9000, 7]);
+    const report = trace(call("a"), first, output("a", " private".repeat(353)),
+      call("b"), call("c"), second, output("b", " private".repeat(5000)),
+      output("c", " private".repeat(764)), third)!;
+    const before = JSON.stringify(report);
+    const summary = requestSummary(report);
+    expect(summary).toContain("후속 합계 9289토큰");
+    expect(summary).toContain("원인 미확정");
+    expect(summary).toContain("#2 비캐시 3382 · 직전 모델 출력 2991 · 이번 도구 출력 추정 353 · 캐시 입력 감소");
+    expect(summary).toContain("#3 비캐시 5907 · 직전 모델 출력 130 · 이번 도구 출력 추정 5764\n");
+    expect(summary).not.toContain("private");
+    expect(JSON.stringify(report)).toBe(before);
+  });
+
+  it("does not report an incomplete or unpaired tool estimate as a total", () => {
+    const [first, second, third] = records([1, 0], [2049, 0], [2050, 0]);
+    const summary = requestSummary(trace(call("a"), call("b"), call("missing"), first,
+      output("a", "private"), output("b", null), second, output("orphan", "private"), third));
+    expect(summary).toContain("턴 내 결과 미연결 호출 1건");
+    expect(summary).toContain("#2 비캐시 2049 · 직전 모델 출력 1 · 이번 도구 출력 추정 ?(계측 불완전)");
+    expect(summary).toContain("#3 비캐시 2050 · 직전 모델 출력 1 · 이번 도구 출력 추정 ?(호출 미연결)");
+    expect(summary).not.toMatch(/private|missing|orphan/u);
+  });
+
+  it("limits comparisons to the three largest spikes and excludes the threshold", () => {
+    expect(requestSummary(trace(...records([6000, 0], [2048, 0])))).not.toContain("직전 모델 출력");
+    const summary = requestSummary(trace(...records([6000, 0], [2050, 0], [2060, 0], [2070, 0], [2080, 0])));
+    expect(summary.match(/직전 모델 출력/gu)).toHaveLength(3);
+    expect(summary).not.toContain("#2 비캐시");
+    expect(summary).toContain("#5 비캐시 2080 · 직전 모델 출력 1 · 이번 도구 출력 추정 기록 없음");
+  });
+
+  it("counts only follow-ups over the threshold and separates coincident cache drops", () => {
+    const [first, ...rest] = records([5000, 9000], [2048, 8000], [2049, 7000], [3000, 8000], [2999, 8000]);
+    const report = trace(call("large"), first, first, output("large", " private".repeat(3000)),
+      output("unknown", null), ...rest)!;
+    const summary = requestSummary(report);
+    expect(summary).toContain("첫 요청 5000토큰 · 후속 합계 10096토큰 · 후속 최대 #4 3000토큰");
+    expect(summary).toContain("후속 비캐시 입력 2,048토큰 초과 3회 · 이 중 직전 요청보다 캐시 입력 감소 1회");
+    expect(summary).toContain("일부 계측 불가");
+    expect(summary).not.toContain("private");
+  });
+
+  it("includes the entire stage while retaining the 24-row display limit", () => {
+    const rows = records([11, 4], [4096, 0], ...Array<[number, number]>(24).fill([1, 1]));
+    const summary = requestSummary(trace(...rows));
+    expect(summary).toContain("첫 요청 11토큰 · 후속 합계 4120토큰 · 후속 최대 #2 4096토큰");
+    expect(summary).toContain("#2 비캐시 4096 · 직전 모델 출력 1");
+    expect(summary.match(/^#\d+ \//gmu)).toHaveLength(24);
+    expect(summary).not.toContain("#2 /");
+  });
+
+  it("does not infer a peak from a single request or missing usage", () => {
+    expect(requestSummary(trace(...records([4000, 0])))).toContain("첫 요청 4000토큰 · 후속 요청 없음");
+    expect(requestSummary()).not.toContain("비캐시 입력");
+  });
+});
 
 describe("completed native request trace", () => {
   it("pairs by call ID, keeps wrapped text, and reports one row per unique native response", () => {

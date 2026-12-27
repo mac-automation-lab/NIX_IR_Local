@@ -5,6 +5,7 @@ import { listingCommand, packListing } from "./listing.js";
 import { compoundCommand, type Compound } from "./compound.js";
 import { compoundRows, pushResult, recognizedRows } from "./compoundRows.js";
 import { packVitest } from "./compoundVitest.js";
+import { nodeChecks, nodeResultPaths, packNodeTap, type NodeChecks } from "./nodeTap.js";
 import { packStatusStat } from "./compoundGit.js";
 import { bareRows, extendedCommand, rowPattern, type ToolKind } from "./toolRows.js";
 import type { SkipReason } from "./project.js";
@@ -138,11 +139,20 @@ function decisionMentions(text: string) {
     .replace(/(^|[\s(])[“"'‘`]?원문\s*유지[”"'’`]?(?=(?:(?:로|라고)\s*(?:판정|분류|표시|처리)(?:된|되는)|\s*판정(?:의)?)\s*(?:사유|원인|이유))/gu, "$1상태");
 }
 
+// Only exempt a complete request to persist a known application object.
+// Any unmatched save still vetoes folding. The remaining guards inspect
+// the original prompt independently.
+function requestsOutputSave(prompt: string) {
+  if (!prompt.includes("저장해")) return false;
+  const persistence = /(^|[.!?]\s+)(?:이제 +)?(?:예약|주문|일정|장바구니|즐겨찾기|설정|프로필)(?: *(?:정보|데이터))?[을를] +(?:실제로 +)?(?:(?:DB|데이터베이스|로컬 *스토리지|localStorage)에 +)?저장해 *(?:줘|주세요)(?=[.!?](?:\s|$)|$)/giu;
+  return prompt.trim().replace(persistence, "$1").includes("저장해");
+}
+
 function plainAllowsFold(prompt: string) {
   if (/전체 *(?:파일|코드|소스|내용)|(?:파일|코드|소스|내용) *(?:전체|전부)|(?:다시|새로) *전부 *읽|축약 *말고|\b(?:full|complete|entire|raw|original) (?:source|code|text|files?)\b/iu.test(prompt))
     return false;
-  return !!prompt.trim() && !isSensitive(prompt) &&
-    !/원문|그대로|전문|모든 *줄|전체 *(?:로그|출력)|(?:로그|출력) *(?:전체|전부)|생략|한 *줄씩|복사|누락|재현|줄 *번호|줄 *수를|저장해|붙여|바이트|(?:압축|축약) *(?:금지|없이|하지)|\b(?:verbatim|unmodified|unabridged|byte[- ]for[- ]byte|copy|reproduce|no (?:folding|compression)|(?:raw|exact|full|complete|entire|original) (?:file|logs?|output|contents?)|(?:every|all|each) lines?|line numbers?)\b/iu.test(decisionMentions(prompt));
+  return !!prompt.trim() && !isSensitive(prompt) && !requestsOutputSave(prompt) &&
+    !/원문|그대로|전문|모든 *줄|전체 *(?:로그|출력)|(?:로그|출력) *(?:전체|전부)|생략|한 *줄씩|복사|누락|재현|줄 *번호|줄 *수를|붙여|바이트|(?:압축|축약) *(?:금지|없이|하지)|\b(?:verbatim|unmodified|unabridged|byte[- ]for[- ]byte|copy|reproduce|no (?:folding|compression)|(?:raw|exact|full|complete|entire|original) (?:file|logs?|output|contents?)|(?:every|all|each) lines?|line numbers?)\b/iu.test(decisionMentions(prompt));
 }
 
 // Recognize the narrow compound grammar before the legacy simple commands.
@@ -166,7 +176,7 @@ function commandType(command: unknown): Command | undefined {
   return extendedCommand(command);
 }
 export function eligibleCommand(command: unknown): command is string {
-  return !!releaseProfile(command) || commandType(command) !== undefined;
+  return !!releaseProfile(command) || commandType(command) !== undefined || nodeChecks(command) !== undefined;
 }
 
 // Do not treat arbitrary failed shell commands as logs. A recognized runner
@@ -231,6 +241,40 @@ function source(value: unknown, kind: Command): Source | Skip {
   return { text: out || err, notice: "Exit " + exit + (err ? ", stderr." : ".") };
 }
 
+// Short TAP results use the measured token threshold instead of a character
+// estimate. Check all output, even when the runner returned exit 0.
+async function nodeResult(text: string, notice: string, input: Record<string, unknown>,
+  response: unknown, cwd: unknown, checks: NodeChecks, accepts?: (path: string) => Promise<boolean>): Promise<Reduction | Skip> {
+  const rejected = screen(text, "test");
+  if (rejected && rejected.reason !== "short_log") return rejected;
+  if (["cwd","workdir","work_dir","workDir","working_directory","workingDirectory"]
+    .some(k => k in input && input[k] !== cwd)) return skip("read_unverified");
+  if (!/^(?:Exit 0\.|Exit not reported\.|)$/u.test(notice)) return skip("non_zero_exit");
+  const start = metadata.exec(text);
+  if (start && +start[1] !== 0) return skip("non_zero_exit");
+  const paths = nodeResultPaths(text.slice(start?.[0].length ?? 0), checks);
+  if (!paths) return skip("parse_error");
+  const packed = packNodeTap(text);
+  if (!packed) return skip("parse_error");
+  if (accepts) for (const path of paths) if (!await accepts(path)) return skip("read_unverified");
+  try {
+    const restored = expandLog(packed.body);
+    if (restored !== text || !Buffer.from(restored).equals(Buffer.from(text))) return skip("roundtrip_mismatch");
+  } catch { return skip("roundtrip_mismatch"); }
+  const feedback = (checks.git ? "Untrusted Node TAP and Git." : "Untrusted Node TAP.") +
+    (notice ? " " + notice : "") + "\n" + packed.body;
+  const size = await measured(text, feedback);
+  if (!size || size.after > 2200 || size.after > size.before * 0.8 || Buffer.byteLength(feedback) > 8192)
+    return skip("below_threshold");
+  const original = response && typeof response === "object" && "original_token_count" in response
+    ? Number(response.original_token_count) : 0;
+  for (const field of ["max_output_tokens", "maxOutputTokens"]) {
+    if (field in input && (!Number.isSafeInteger(input[field]) ||
+        Math.max(size.before, original) > Number(input[field]))) return skip("truncated");
+  }
+  return { ...packed, ...size, feedback };
+}
+
 export async function evaluateTool(event: Record<string, unknown>,
   accepts?: (path: string) => Promise<boolean>, releaseAccepts = accepts): Promise<Reduction | Skip> {
   try {
@@ -240,12 +284,17 @@ export async function evaluateTool(event: Record<string, unknown>,
     if (r && typeof r === "object" && "stdout" in r && "output" in r && r.stdout !== r.output)
       return skip("conflicting_output_fields");
     const release = releaseProfile(input?.command);
-    const kind = release ? "log" : commandType(input?.command);
+    const checks = nodeChecks(input?.command);
+    const normal = release ? "log" : commandType(input?.command);
+    const kind = normal ?? (checks ? "test" : undefined);
     if (!kind) return skip("unsupported_command");
     const response = source(r, kind);
     if ("reason" in response) return response;
     const { text, bare, notice } = response;
     if (bare && statusLine.test(text)) return skip("parse_error");
+    if (checks && input && (checks.git || text.includes("TAP version 13") && !diagnostic("test", text)))
+      return await nodeResult(text, notice, input, r, event.cwd, checks, accepts);
+    if (!normal) return skip("unsupported_command");
     const rejected = screen(text, kind, release, input?.command as string);
     if (rejected) return rejected;
     if (release) {

@@ -224,8 +224,22 @@ async function select(path: string, source: string, symbols: string[], editName?
       // Suppress duplicate/unknown shapes, values and validator code.
       const missing = fields.filter(f => !used.has(f.name) &&
         (requested.has(f.name) || words.has(f.name.toLowerCase())));
-      if (missing.length && new Set(fields.map(f => f.name)).size === fields.length)
-        add(binding + "{" + missing.slice(0, 3).map(f => f.text).join(",") + ",…}");
+      if (missing.length && new Set(fields.map(f => f.name)).size === fields.length) {
+        // An adjacent presence flag can qualify an optional field. Include
+        // only its type if the target already uses it. Never infer a guard.
+        const selected = missing.slice(0, 3);
+        if (missing.length === 1 && missing[0].text.includes("?:")) {
+          const index = object.properties.findIndex(p => ts.isPropertyAssignment(p) &&
+            ts.isIdentifier(p.name) && p.name.text === missing[0].name);
+          const previous = object.properties[index-1];
+          if (previous && ts.isPropertyAssignment(previous) && ts.isIdentifier(previous.name)) {
+            const name = previous.name.text;
+            const flag = fields.find(f => f.name === name && /\?:(?:true|false|boolean)$/u.test(f.text));
+            if (flag && used.has(name)) selected.unshift(flag);
+          }
+        }
+        add(binding + "{" + selected.map(f => f.text).join(",") + ",…}");
+      }
     } else shape(name + "[]", fields, object.properties.length, used);
   }
   for (const name of new Set([...requested, ...types, ...calls, ...methods])) {

@@ -1,0 +1,63 @@
+{
+  "mode": "offline-repeated-reads",
+  "modelCalls": 0,
+  "settlement": "synthetic-test-only",
+  "versions": {
+    "base": "3.19.0",
+    "candidate": "3.22.0"
+  },
+  "base": {
+    "rows": [
+      {
+        "turn": 1,
+        "attached": 46,
+        "withheld": false
+      },
+      {
+        "turn": 2,
+        "attached": 46,
+        "withheld": false
+      },
+      {
+        "turn": 3,
+        "attached": 46,
+        "withheld": false
+      },
+      {
+        "turn": 4,
+        "attached": 46,
+        "withheld": false
+      }
+    ],
+    "folds": 1,
+    "reads": 4,
+    "total": 184
+  },
+  "candidate": {
+    "rows": [
+      {
+        "turn": 1,
+        "attached": 46,
+        "withheld": false
+      },
+      {
+        "turn": 2,
+        "attached": 46,
+        "withheld": false
+      },
+      {
+        "turn": 3,
+        "attached": 0,
+        "withheld": true
+      },
+      {
+        "turn": 4,
+        "attached": 0,
+        "withheld": true
+      }
+    ],
+    "folds": 1,
+    "reads": 2,
+    "total": 92
+  }
+}

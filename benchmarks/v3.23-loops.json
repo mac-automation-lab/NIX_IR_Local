@@ -1,0 +1,555 @@
+[
+  {
+    "series": "v3.23-loop1",
+    "observations": {
+      "feature": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0
+        },
+        "candidate": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 2,
+          "empty": 0,
+          "pending": 0
+        }
+      },
+      "bugfix": {
+        "base": {
+          "exec": 7,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 7,
+          "empty": 0,
+          "pending": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 0,
+          "empty": 0,
+          "pending": 0
+        }
+      },
+      "diagnostics": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 0,
+          "empty": 0,
+          "pending": 0
+        }
+      },
+      "release": {
+        "base": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0
+        },
+        "candidate": {
+          "exec": 12,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 0,
+          "empty": 0,
+          "pending": 0
+        }
+      }
+    }
+  },
+  {
+    "series": "v3.23-loop2",
+    "observations": {
+      "feature": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 2,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        }
+      },
+      "bugfix": {
+        "base": {
+          "exec": 7,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 7,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 0,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        }
+      },
+      "diagnostics": {
+        "base": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 6,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 1,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        }
+      },
+      "release": {
+        "base": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 0,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0
+        }
+      }
+    }
+  },
+  {
+    "series": "v3.23-loop3",
+    "observations": {
+      "feature": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 2,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        }
+      },
+      "bugfix": {
+        "base": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 6,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 1,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        }
+      },
+      "diagnostics": {
+        "base": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 6,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 1,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0
+        }
+      },
+      "release": {
+        "base": {
+          "exec": 11,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 6,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0
+        },
+        "candidate": {
+          "exec": 11,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 1,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0
+        }
+      }
+    }
+  },
+  {
+    "series": "v3.23-loop4",
+    "observations": {
+      "feature": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 3,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 1,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      },
+      "bugfix": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 2,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      },
+      "diagnostics": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 2,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      },
+      "release": {
+        "base": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 0,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      }
+    }
+  },
+  {
+    "series": "v3.23",
+    "observations": {
+      "feature": {
+        "base": {
+          "exec": 6,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 6,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 4,
+          "suiteEvidence": 4
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 3,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      },
+      "bugfix": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 4,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      },
+      "diagnostics": {
+        "base": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 5,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 3,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 0,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      },
+      "release": {
+        "base": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 5,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        },
+        "candidate": {
+          "exec": 10,
+          "patch": 5,
+          "combined": 5,
+          "patchOnly": 0,
+          "polls": 1,
+          "empty": 0,
+          "pending": 0,
+          "requestedChecks": 5,
+          "reads": 5,
+          "other": 0,
+          "exactChecks": 5,
+          "suiteEvidence": 5
+        }
+      }
+    }
+  }
+]

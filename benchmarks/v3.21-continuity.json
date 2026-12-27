@@ -1,0 +1,106 @@
+[
+  {
+    "arm": "base",
+    "version": "3.19.0",
+    "round": 3,
+    "firstOnly": false,
+    "submits": 3,
+    "attached": false,
+    "retained": true,
+    "patched": true,
+    "suite": true,
+    "checked": true,
+    "usage": [
+      {
+        "input": 9868,
+        "cached": 8192,
+        "output": 60,
+        "total": 9928
+      },
+      {
+        "input": 30574,
+        "cached": 27898,
+        "output": 192,
+        "total": 30766
+      },
+      {
+        "input": 72200,
+        "cached": 65728,
+        "output": 492,
+        "total": 72692
+      }
+    ],
+    "events": [
+      {
+        "tokens": 115,
+        "reused": false,
+        "primary": false,
+        "related": true
+      },
+      {
+        "tokens": 0,
+        "reused": false,
+        "primary": false,
+        "related": false
+      },
+      {
+        "tokens": 235,
+        "reused": false,
+        "primary": true,
+        "related": true
+      }
+    ]
+  },
+  {
+    "arm": "candidate",
+    "version": "3.21.0",
+    "round": 3,
+    "firstOnly": false,
+    "submits": 3,
+    "attached": false,
+    "retained": true,
+    "patched": true,
+    "suite": true,
+    "checked": true,
+    "usage": [
+      {
+        "input": 9868,
+        "cached": 8192,
+        "output": 58,
+        "total": 9926
+      },
+      {
+        "input": 30570,
+        "cached": 27896,
+        "output": 199,
+        "total": 30769
+      },
+      {
+        "input": 71980,
+        "cached": 65656,
+        "output": 486,
+        "total": 72466
+      }
+    ],
+    "events": [
+      {
+        "tokens": 115,
+        "reused": false,
+        "primary": false,
+        "related": true
+      },
+      {
+        "tokens": 0,
+        "reused": false,
+        "primary": false,
+        "related": false
+      },
+      {
+        "tokens": 158,
+        "reused": true,
+        "primary": true,
+        "related": true
+      }
+    ]
+  }
+]

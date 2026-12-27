@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { aggregate, checkReport, counts, metadata, plan } from "./check-v314.mjs";
-import { delegatedSeries, measuredSeries, records } from "./host-v314.mjs";
+import { boundSeries, delegatedSeries, measuredSeries, records, reviewProfiles } from "./host-v314.mjs";
 import { verify as verify315, metadata as metadata315 } from "./check-v315.mjs";
 import { describe } from "./analyze-v314.mjs";
-import { solutions } from "./tasks-v314.mjs";
+import { isolated, solutions } from "./tasks-v314.mjs";
+import { metadata as native320, inputMetadata, verify as verify320 } from "./check-v320.mjs";
+import { metadata as native323, inputMetadata as input323, verify as verify323 } from "./check-v323.mjs";
+import { metadata as native322, inputMetadata as input322, verify as verify322 } from "./check-v322.mjs";
+import { metadata as native321, inputMetadata as input321, verify as verify321 } from "./check-v321.mjs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 function arm(n) {
   const usage=counts(10*n,6*n,2*n,12*n);
@@ -118,6 +126,33 @@ test("independent retest requires one complete expected suite",async()=>{
   assert.equal(verify(output.replace("cart","other")),false);
   assert.equal(verify(output.replace("3 passed","2 passed")),false);
   assert.equal(verify(output+output),false);
+});
+
+test("V3.20 and V3.21 bind the successful tool command to the requested suite and count",async()=>{
+  const {measuredSuite}=await import("./host-v314.mjs");
+  const task={command:"pnpm exec vitest run src/tests/cart.test.ts",suite:"cart",tests:3};
+  const output=" ✓ src/tests/cart.test.ts (3 tests) 52ms\n\n Test Files  1 passed (1)\n      Tests  3 passed (3)\n";
+  await isolated(async ({env:{TMPDIR:tmp}})=>{
+    const run=(command,aggregatedOutput=output,exitCode=0)=>
+      measuredSuite({command,aggregatedOutput,exitCode,status:"completed"},task,tmp);
+    const cmd=task.command;
+    assert.ok(await run(cmd));
+    assert.ok(await run("/bin/zsh -lc '"+cmd+"'"));
+    for (const fake of ["echo "+cmd,cmd+" || true",cmd+"; echo pass",cmd+" --passWithNoTests"])
+      assert.equal(await run(fake),false);
+    for (const bad of ["",output.replace("cart","other"),output.replace("3 passed","2 passed")])
+      assert.equal(await run(cmd,bad),false);
+    assert.equal(await run(cmd,output,1),false);
+    assert.ok(await run(cmd+" >/dev/null 2>&1",""));
+    assert.equal(await run(cmd+" >/dev/null || true",""),false);
+    const redirect=cmd+' > "$TMPDIR/actual.log" 2>&1';
+    assert.equal(await run(redirect,""),false);
+    await writeFile(join(tmp,"actual.log"),output);
+    assert.ok(await run(redirect,""));
+    assert.equal(await run(redirect.replace("actual","../actual"),""),false);
+    await writeFile(join(tmp,"actual.log"),output+" ".repeat(65536));
+    assert.equal(await run(redirect,""),false);
+  });
 });
 
 test("supplemental intervals include costly quality failures and reject missing observations",()=>{
@@ -292,4 +327,310 @@ test("V3.19 uses the V3.18 paired protocol and rejects mixed versions or unverif
   traces[0].base.requests[0].usage.cached++;
   assert.throws(()=>prior.measuredTools(pilot));
   assert.throws(()=>verify(data));
+});
+
+const v319=JSON.parse(await readFile(new URL("../benchmarks/v3.19-live.json",import.meta.url),"utf8"));
+const expectedLive={base:v319.digests.candidate,candidate:"b".repeat(64),protocol:"c".repeat(64)};
+function sampleBound(expected=native320) {
+  const data=measuredReport(expected);
+  data.digests.base=v319.digests.candidate;
+  return data;
+}
+
+for (const series of ["v320","v321","v322","v323"]) test(series+" uses only supplied review sections and can probe inputs without either profile",async()=>{
+  await isolated(async ({cwd})=>{
+    assert.equal(await reviewProfiles(cwd,series,true),undefined);
+    const dir=join(cwd,".deploy",series);
+    await mkdir(dir,{recursive:true});
+    const plugin="nix-ir-local@personal";
+    const fixture=key=>[
+      '[plugins."'+plugin+'"]','enabled = true','unrelated = "omit"',
+      ...["session","hook","result"].flatMap(name=>[
+        '[hooks.state."'+plugin+':hooks/hooks.json:'+name+'"]','trusted_hash = "'+key+'"',
+      ]),
+    ].join("\n");
+    await writeFile(join(dir,"base-profile.toml"),fixture("old"));
+    await assert.rejects(reviewProfiles(cwd,series,false),{code:"ENOENT"});
+    await writeFile(join(dir,"candidate-profile.toml"),fixture("new"));
+    const {base,candidate}=await reviewProfiles(cwd,series,false);
+    assert.match(base,/"old"/u);
+    assert.match(candidate,/"new"/u);
+    assert.doesNotMatch(base+candidate,/unrelated/u);
+  });
+});
+
+test("V3.20 requires the measured V3.19 baseline and the complete native schedule",()=>{
+  assert.ok(measuredSeries("v320") && delegatedSeries("v320"));
+  const data=sampleBound();
+  const result=verify320(data,expectedLive);
+  assert.equal(result.validPairs,20);
+  assert.equal(result.bounds.jointLowerPct,50);
+  assert.equal(result.deploymentAllowed,true);
+  assert.deepEqual(result.blockedBy,[]);
+  for (const change of [{versions:v319.versions},{bothOn:false},{mode:"input-only"},
+    {source:"estimate"},{model:"alternate"},{weightsPerMillion:{uncached:1,cached:1,output:1}},
+    {digests:{...data.digests,base:v319.digests.base}},{traces:data.traces.slice(0,19)}])
+    assert.throws(()=>verify320({...data,...change}));
+  const pilot=data.pairs.slice(0,4);
+  assert.throws(()=>verify320({...data,pairs:pilot,traces:data.traces.slice(0,4),aggregate:aggregate(pilot,true)}));
+  data.traces[1].candidate.requests[0].usage.total++;
+  assert.throws(()=>verify320(data));
+});
+
+test("V3.20 cannot promote a diagnostic or stale build by rewriting metadata",()=>{
+  const sample=sampleBound(inputMetadata);
+  sample.digests.protocol="d".repeat(64);
+  const relabeled={...sample,mode:"live",bothOn:true};
+  assert.equal(verify320(relabeled).deploymentAllowed,false);
+  assert.throws(()=>verify320(relabeled,expectedLive),/Live build or protocol changed/u);
+  const stale=sampleBound();
+  stale.digests.candidate="e".repeat(64);
+  assert.throws(()=>verify320(stale,expectedLive),/Live build or protocol changed/u);
+  const result=verify320(sampleBound());
+  assert.equal(result.meetsTarget,true);
+  assert.equal(result.deploymentAllowed,false);
+  assert.deepEqual(result.blockedBy,["unbound-live"]);
+});
+
+test("V3.20 blocks quality failures, missing records, absent context and incomplete traces",()=>{
+  const data=sampleBound();
+  data.traces[0].base=null;
+  data.traces[1].candidate.partial=true;
+  data.pairs[0].candidate.sourceBytes=0;
+  data.aggregate=aggregate(data.pairs,true);
+  const observed=verify320(data,expectedLive);
+  assert.equal(observed.deploymentAllowed,false);
+  assert.deepEqual(observed.blockedBy,["base-trace","candidate-trace","candidate-context"]);
+  const failed=sampleBound();
+  const candidate=failed.pairs[0].candidate;
+  Object.assign(candidate,{stage:"quality",valid:false,tests:false});
+  failed.aggregate=aggregate(failed.pairs,true);
+  const result=verify320(failed,expectedLive);
+  assert.equal(result.allAttempts.candidate.runs,20);
+  assert.equal(result.validPairs,19);
+  assert.equal(result.deploymentAllowed,false);
+  assert.ok(result.blockedBy.includes("quality"));
+  Object.assign(candidate,{stage:"records",records:[]});
+  failed.aggregate=aggregate(failed.pairs,true);
+  assert.throws(()=>verify320(failed));
+});
+
+test("V3.20 checks all three all-attempt reductions and the joint bound independently",()=>{
+  function assess(makeUsage) {
+    const data=sampleBound();
+    for (const [i,pair] of data.pairs.entries()) {
+      const usage=makeUsage(i);
+      Object.assign(pair.candidate,{usage,records:[usage]});
+      data.traces[i].candidate.requests[0].usage=usage;
+    }
+    data.aggregate=aggregate(data.pairs,true);
+    const result=verify320(data,expectedLive);
+    assert.equal(result.deploymentAllowed,false);
+    return result.blockedBy;
+  }
+  for (const [metric,usage] of [["total",counts(53,33,9,62)],["uncached",counts(50,29,8,58)],["credits",counts(45,25,11,56)]])
+    assert.deepEqual(assess(()=>usage),[metric,"joint-lower-bound"]);
+  assert.deepEqual(assess(i=>arm(i===0?14:4).usage),["joint-lower-bound"]);
+});
+
+for (const [series,liveMeta,inputMeta] of [["v320",native320,inputMetadata],["v321",native321,input321],["v322",native322,input322],["v323",native323,input323]])
+test(series+" CLI cannot authorize deployment from offline, input-only or malformed reports",async()=>{
+  await isolated(async ({cwd})=>{
+    const report=join(cwd,"sample.json");
+    const run=(name,...flags)=>{
+      const path=fileURLToPath(new URL("./"+name+".mjs",import.meta.url));
+      const {status,stdout}=spawnSync(process.execPath,[path,...flags,report],{cwd,encoding:"utf8"});
+      return {status,result:JSON.parse(stdout)};
+    };
+    const data=sampleBound(inputMeta);
+    await writeFile(report,JSON.stringify(data));
+    const diagnostic=run("check-"+series);
+    assert.equal(diagnostic.status,1);
+    assert.equal(diagnostic.result.verified,true);
+    assert.equal(diagnostic.result.deploymentAllowed,false);
+    assert.deepEqual(diagnostic.result.blockedBy,["input-only"]);
+    const analysis=run("analyze-v314","--"+series);
+    assert.equal(analysis.status,0);
+    assert.equal(analysis.result.mode,"input-only");
+    assert.equal(analysis.result.bothOn,false);
+    assert.equal(analysis.result.deploymentAllowed,false);
+    await writeFile(report,JSON.stringify({...data,bothOn:true}));
+    const invalid=run("check-"+series);
+    assert.equal(invalid.status,2);
+    assert.equal(invalid.result.deploymentAllowed,false);
+    await writeFile(report,JSON.stringify(sampleBound(liveMeta)));
+    const native=run("check-"+series);
+    assert.equal(native.status,1);
+    assert.equal(native.result.deploymentAllowed,false);
+    assert.deepEqual(native.result.blockedBy,["unbound-live"]);
+  });
+});
+
+test("V3.21 binds the unchanged 20-pair protocol to measured 3.19 and rejects stale or missing evidence",()=>{
+  assert.ok(boundSeries("v321") && measuredSeries("v321") && delegatedSeries("v321"));
+  assert.deepEqual(native321,{...native320,versions:{base:"3.19.0",candidate:"3.21.0"}});
+  const data=sampleBound(native321);
+  const result=verify321(data,expectedLive);
+  assert.equal(result.validPairs,20);
+  assert.equal(result.bounds.jointLowerPct,50);
+  assert.equal(result.deploymentAllowed,true);
+  assert.deepEqual(result.firstUncached,{base:800,candidate:400});
+  assert.equal(result.cache.maintained,true);
+  assert.throws(()=>verify321(sampleBound(native320),expectedLive));
+  assert.throws(()=>verify320(data,expectedLive));
+  assert.throws(()=>verify321({...data,digests:{...expectedLive,base:v319.digests.base}}));
+  assert.throws(()=>verify321(data,{...expectedLive,protocol:"d".repeat(64)}));
+  assert.equal(verify321(sampleBound(input321),expectedLive).deploymentAllowed,false);
+  const pilot=data.pairs.slice(0,4);
+  assert.throws(()=>verify321({...data,pairs:pilot,traces:data.traces.slice(0,4),aggregate:aggregate(pilot,true)}));
+  data.traces[0].base=null;
+  data.traces[1].candidate.partial=true;
+  data.pairs[2].candidate.sourceBytes=0;
+  Object.assign(data.pairs[3].candidate,{stage:"quality",commandSeen:false,valid:false});
+  data.aggregate=aggregate(data.pairs,true);
+  const failed=verify321(data,expectedLive);
+  assert.equal(failed.deploymentAllowed,false);
+  assert.equal(failed.allAttempts.candidate.runs,20);
+  assert.deepEqual(failed.blockedBy,["quality","base-trace","candidate-trace","candidate-context","joint-lower-bound"]);
+  data.traces[1].candidate.requests[0].usage.cached++;
+  assert.throws(()=>verify321(data,expectedLive));
+});
+
+test("V3.21 blocks first-response and input-weighted hit regressions even when all reductions pass",()=>{
+  function compare(firstBase,firstCandidate,laterCandidate) {
+    const data=sampleBound(native321);
+    for (const [i,pair] of data.pairs.entries()) {
+      const laterBase=counts(100-firstBase.input,60-firstBase.cached,10,110-firstBase.input);
+      for (const [key,first,later] of [["base",firstBase,laterBase],["candidate",firstCandidate,laterCandidate]]) {
+        const input=first.input+later.input, output=first.output+later.output;
+        const usage=counts(input,first.cached+later.cached,output,input+output);
+        // A direct child's cost affects the total hit rate, never the first request.
+        Object.assign(pair[key],{usage,records:[first,later],childRecords:[1]});
+        data.traces[i][key].requests[0].usage=first;
+      }
+    }
+    data.aggregate=aggregate(data.pairs,true);
+    const result=verify321(data,expectedLive);
+    assert.equal(result.meetsTarget,true);
+    assert.equal(result.deploymentAllowed,result.blockedBy.length===0);
+    return result;
+  }
+  const first=counts(40,30,10,50);
+  const equal=compare(first,counts(20,10,5,25),counts(30,20,5,35));
+  assert.deepEqual(equal.firstUncached,{base:200,candidate:200});
+  assert.deepEqual(equal.blockedBy,[]);
+  const cold=compare(first,counts(20,9,5,25),counts(30,21,5,35));
+  assert.deepEqual(cold.firstUncached,{base:200,candidate:220});
+  assert.deepEqual(cold.blockedBy,["first-uncached"]);
+  const lower=compare(first,counts(10,9,5,15),counts(30,11,5,35));
+  assert.equal(lower.cache.deltaPoints,-10);
+  assert.deepEqual(lower.blockedBy,["cache-hit-rate"]);
+});
+
+test("V3.22 blocks a response regression even with 50% lower usage and complete traces",()=>{
+  const data=sampleBound(native322);
+  const clean=verify322(data,expectedLive);
+  assert.equal(clean.deploymentAllowed,true);
+  assert.equal(clean.nonIncrease.passed,true);
+  const arm=data.pairs[0].candidate;
+  arm.records=[counts(30,18,6,36),counts(20,12,4,24)];
+  data.traces[0].candidate.requests=arm.records.map((usage,i)=>({index:i+1,usage,outputs:[]}));
+  data.aggregate=aggregate(data.pairs,true);
+  const result=verify322(data,expectedLive);
+  assert.equal(result.meetsTarget,true);
+  assert.equal(result.deploymentAllowed,false);
+  assert.deepEqual(result.blockedBy,["increase.overall.responses","increase.feature.responses"]);
+  assert.equal(verify322(sampleBound(input322)).nonIncrease,null);
+  assert.throws(()=>verify322(sampleBound(native321),expectedLive));
+});
+
+test("V3.23 separates all-attempt goals from quality of the baseline and the existing deployment conditions",()=>{
+  const data=sampleBound(native323);
+  assert.equal(verify323(data).experiment.confirmed,false);
+  const base=data.pairs[0].base;
+  Object.assign(base,{stage:"quality",valid:false,tests:false});
+  data.aggregate=aggregate(data.pairs,true);
+  const result=verify323(data,expectedLive);
+  assert.equal(result.experiment.confirmed,true);
+  assert.equal(result.deploymentAllowed,false);
+  assert.ok(result.blockedBy.includes("quality"));
+  Object.assign(data.pairs[1].candidate,{stage:"quality",valid:false,tests:false});
+  data.aggregate=aggregate(data.pairs,true);
+  assert.deepEqual(verify323(data,expectedLive).experiment.reasons,["candidate-quality"]);
+  assert.equal(verify323(sampleBound(input323)).experiment.criteriaMet,false);
+  assert.throws(()=>verify323(sampleBound(native322)));
+});
+
+test("V3.23 distinguishes an empty completion from a running cell and retains no command text",async()=>{
+  const {execObservations}=await import("./exec-observations.mjs");
+  const call=(id,code)=>({type:"response_item",payload:{type:"custom_tool_call",call_id:id,name:"exec",input:code}});
+  const out=(id,output)=>({type:"response_item",payload:{type:"custom_tool_call_output",call_id:id,output}});
+  const result=execObservations([
+    call("one",'await tools.apply_patch("secret"); await tools.exec_command({cmd:"secret"})'),
+    out("one","Script running with cell ID 123"),
+    call("two",'await tools.write_stdin({session_id:23})'),
+    out("two","Script completed\nWall time: 0.12 seconds\nOutput:\n"),
+    call("three",'await tools.apply_patch("secret")'),
+    out("three","Script completed\nWall time: 0.12 seconds\nOutput:\nsecret"),
+    out("missing","Script running with cell ID 0"),
+  ]);
+  assert.deepEqual(result,{exec:3,patch:2,combined:1,patchOnly:1,polls:1,empty:1,pending:1});
+});
+
+test("V3.23 refuses a third feature response even with equal credits, even if another task improved",()=>{
+  const data=sampleBound(native323);
+  for (const [i,pair] of data.pairs.entries()) {
+    for (const key of ["base","candidate"]) {
+      const n=key==="base"?10:5;
+      const extra=i===0 && key==="candidate" || i===1 && key==="base";
+      pair[key].records=extra ? [arm(1).usage,arm(1).usage,arm(n-2).usage] : [arm(1).usage,arm(n-1).usage];
+      data.traces[i][key].requests=pair[key].records.map((usage,j)=>({index:j+1,usage,outputs:[]}));
+    }
+  }
+  data.aggregate=aggregate(data.pairs,true);
+  const r=verify323(data,expectedLive);
+  assert.equal(r.nonIncrease.overall.passed,true);
+  assert.equal(r.allAttempts.candidate.responses,41);
+  assert.deepEqual(r.experiment.reasons,["feature-responses"]);
+  assert.equal(r.deploymentAllowed,false);
+});
+
+test("V3.23 saved loops use distinct candidates, preserve every attempt and stop on the first passing round", async () => {
+  const load = async file => JSON.parse(await readFile(new URL("../benchmarks/" + file + ".json",import.meta.url),"utf8"));
+  const loops = await load("v3.23-loops");
+  assert.ok(loops.length >= 1 && loops.length <= 5);
+  const seen = new Set();
+  for (const [index,{series,observations}] of loops.entries()) {
+    const last = index === loops.length - 1;
+    assert.equal(series, last ? "v3.23" : "v3.23-loop" + (index + 1));
+    const report = await load(series + "-live");
+    const budget = await load(series + "-context");
+    const result = verify323(report);
+    assert.equal(result.attempted,20);
+    assert.equal(result.experiment.bound,false);
+    assert.equal(result.deploymentAllowed,false);
+    if (!last || loops.length < 5) assert.equal(result.experiment.criteriaMet,last);
+    assert.equal(seen.has(report.digests.candidate),false);
+    seen.add(report.digests.candidate);
+    assert.deepEqual(budget.versions,report.versions);
+    assert.deepEqual(Object.keys(observations).sort(),Object.keys(result.byType).sort());
+    for (const key of ["base","candidate"]) {
+      assert.equal(budget[key + "Digest"],report.digests[key]);
+      for (const pair of report.pairs) {
+        const task = budget.tasks.find(row => row.type === pair.type);
+        assert.ok(task.candidate.tokens > 0 && task.candidate.tokens <= task.base.tokens);
+        assert.equal(pair[key].sourceBytes,task[key].bytes);
+      }
+      for (const [type,counts] of Object.entries(observations)) {
+        const c = counts[key];
+        assert.equal(c.patch,c.patchOnly + c.combined);
+        if (index) assert.equal(c.reads + c.other + c.requestedChecks,result.byType[type][key].commands);
+        if (index >= 3) {
+          assert.ok(c.exactChecks <= c.requestedChecks && c.suiteEvidence <= c.requestedChecks);
+          const verified = report.pairs.filter(p=>p.type===type && p[key].commandSeen);
+          assert.ok(c.suiteEvidence >= verified.length);
+        }
+      }
+    }
+  }
 });

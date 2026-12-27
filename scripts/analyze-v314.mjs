@@ -64,17 +64,20 @@ export function describe(report, expected = metadata) {
 }
 
 if (resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
-  const next = ["--v315","--v316","--v317","--v318","--v319"].includes(process.argv[2]) && process.argv[2].slice(2);
+  const next = ["--v315","--v316","--v317","--v318","--v319","--v320","--v321","--v322","--v323"].includes(process.argv[2]) && process.argv[2].slice(2);
   const checker = next ? await import("./check-"+next+".mjs") : {metadata};
   const expected = checker.metadata;
   const args = process.argv.slice(next ? 3 : 2);
   assert.ok(args.length <= 1);
   const source = args[0] ?? new URL(next ? "../benchmarks/v3."+next.slice(2)+"-live.json" : "../benchmarks/v3.14-live.json", import.meta.url);
   const report=JSON.parse(await readFile(source,"utf8"));
-  if (next==="v318" || next==="v319") {
-    checker.verify(report);
+  let decision={};
+  if (["v318","v319","v320","v321","v322","v323"].includes(next)) {
+    const {mode,bothOn,deploymentAllowed,blockedBy}=checker.verify(report);
+    if (["v320","v321","v322","v323"].includes(next)) decision={mode,bothOn,deploymentAllowed,blockedBy};
     delete report.traces;
   }
-  const meta=next==="v317" && report.mode==="input-only" ? {...expected,mode:"input-only"} : expected;
-  console.log(JSON.stringify(describe(report,meta),null,2));
+  const meta=["v317","v320","v321","v322","v323"].includes(next) && report.mode==="input-only" ?
+    checker.inputMetadata??{...expected,mode:"input-only"} : expected;
+  console.log(JSON.stringify({...decision,...describe(report,meta)},null,2));
 }

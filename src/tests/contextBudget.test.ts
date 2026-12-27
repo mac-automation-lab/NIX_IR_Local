@@ -187,6 +187,24 @@ describe("budgeted nested checkout hooks", () => {
     expect((await project.stats()).assistance?.readAgain).toBeUndefined();
   });
 
+  it("pauses unproductive prefetch through the actual submission and result callbacks", async()=>{
+    const prompt="client/fees.ts의 calculateQuote() 수정해줘";
+    const current=(n:number)=>"export function calculateQuote(a:number) { return a+"+n+"; }\n"+source.slice(source.indexOf("  let total")).replace("  let total = input;","function other(input:number){ let total=input;");
+    for(const n of [1,2]) {
+      const turn="read-again-"+n;
+      await writeFile(target(),current(n));
+      expect(await request(turn,prompt)).toContain("return a+"+n);
+      expect(await read(turn,"cat fees.ts",current(n))).toBeUndefined();
+      await settle(turn);
+    }
+    expect(await project.stats()).toMatchObject({saved:0,assistance:{readAgain:2}});
+    await writeFile(target(),current(3));
+    expect(await request("backoff",prompt)).toBeUndefined();
+    expect(await project.evidence(key("backoff"))).toMatchObject({eligible:true,contextWithheld:true});
+    expect(await read("backoff","cat fees.ts",current(3))).toBeUndefined();
+    expect(await read("backoff","cat fees.ts",current(3))).toMatchObject({decision:"block"});
+  });
+
   it("applies a focused CSS excerpt and learns only from verified matching reads, with no plaintext persisted", async () => {
     const turn = "style-budget-turn";
     const prompt = "Update .tile in client/tiles.css at max-width: 520px";
@@ -206,5 +224,73 @@ describe("budgeted nested checkout hooks", () => {
     const stored = await readFile(join(dir, files[0]), "utf8");
     for (const value of [cwd, session, turn, "fees.ts", "tiles.css", "calculateQuote", "data-tone", "padding", prompt])
       expect(stored).not.toContain(value);
+  });
+});
+
+it("does not extend an omitted section's ten-minute window through a partial response", async()=>{
+  const clock = vi.spyOn(Date,"now");
+  const start = Date.now();
+  clock.mockReturnValue(start);
+  const a=hash("section-a"),b=hash("section-b"),c=hash("section-c");
+  const budget={group:"multiple" as const,lookup:500,targets:[target(),join(cwd,"total.ts")]};
+  await project.permit(key("original"));
+  expect(await project.supply(key("original"),2,0,110,
+    {session,fingerprint:hash("original"),cost:10,pieces:[a,b]},budget)).toBe("full");
+  await settle("original");
+  clock.mockReturnValue(start+5*60_000);
+  await project.permit(key("partial"));
+  const partial={session,fingerprint:hash("partial"),cost:10,pieces:[a,c]};
+  expect(await project.supply(key("partial"),2,0,110,{...partial,narrow:seen=>{
+    expect(seen).toEqual(new Set([a,b]));
+    return {text:"changed",cost:60,hits:0,targets:[budget.targets[1]],pieces:[c]};
+  }},budget)).toEqual({additionalContext:"changed"});
+  await settle("partial");
+  clock.mockReturnValue(start+10*60_000);
+  await project.permit(key("again"));
+  const inspect=vi.fn((seen:ReadonlySet<string>)=>{expect(seen).toEqual(new Set([c]));return undefined;});
+  expect(await project.supply(key("again"),2,0,110,{...partial,narrow:inspect},budget)).toBe("full");
+  expect(inspect).toHaveBeenCalledOnce();
+});
+
+describe("single-file prefetch cooldown", () => {
+  const deliver = async (id: string, name = id, path = target(), thread = session) => {
+    await project.permit(key(id));
+    return project.supply(key(id), 1, 0, 72,
+      { session: thread, fingerprint: hash(name), pieces: [hash("part-" + name)], cost: 15 },
+      { group: "code", targets: [path], lookup: 500 });
+  };
+  const observed = async (id: string, saved = false) => {
+    expect(await deliver(id)).toBe("full");
+    await project.readBase(key(id), session, hash("file"), snapshot, target());
+    if (saved) await project.record(200,100,4,key(id));
+    await settle(id);
+  };
+  it("pauses only fresh attachments after two repeated reads and leaves edits, references and other targets available",async()=>{
+    await observed("first");
+    await observed("second");
+    expect(await deliver("pause")).toBeUndefined();
+    expect(await project.evidence(key("pause"))).toMatchObject({contextWithheld:true,eligible:true});
+    expect(await project.observeResult(key("pause"))).toBe("allowed");
+    expect(await deliver("cheap","first")).toBe("reference");
+    expect(await deliver("other","other",join(cwd,"other.ts"))).toBe("full");
+    expect(await deliver("thread","thread",target(),"another")).toBe("full");
+    expect(await project.stats()).toMatchObject({saved:0,assistance:{readAgain:2,withheld:1,reused:1}});
+    await project.clearReads(session);
+    expect(await deliver("reset")).toBe("full");
+  });
+  it("does not pause if a measured saving interrupted the losing streak",async()=>{
+    await observed("saved",true);
+    await observed("again");
+    expect(await deliver("next")).toBe("full");
+  });
+  it("never extends the ten-minute window from a withheld turn",async()=>{
+    const now=Date.now();
+    const clock=vi.spyOn(Date,"now").mockReturnValue(now);
+    await observed("one"); await observed("two");
+    clock.mockReturnValue(now+599999);
+    expect(await deliver("pause")).toBeUndefined();
+    await settle("pause");
+    clock.mockReturnValue(now+600000);
+    expect(await deliver("retry")).toBe("full");
   });
 });

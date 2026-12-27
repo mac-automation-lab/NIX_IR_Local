@@ -1,8 +1,10 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.19.0` · Composer `3.12.0` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인** · `v3.24.0` · Composer `3.12.0` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
+
+[V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
 
 ## AI로 자동 설치
 
@@ -51,7 +53,15 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.12.0을 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
 3. **메뉴 막대에서 NIX를 여세요.** **전체**에는 최근 완료 턴과 A/B 비교가, **프로젝트별**에는 선택한 폴더의 사용량이 표시됩니다. 하단 **입력 현황**에는 해당 탭의 최근 입력이 최대 5건까지 표시됩니다. `⌃⌥⌘P`로 작성란 자동 처리를 잠시 멈추거나 재개합니다.
 
-### V3.19에서 달라진 점
+### V3.24에서 달라진 점
+
+- **조회와 편집**　코드 수정과 `node --test` 실행을 함께 요청하면 필요한 조회를 묶고 편집이 성공한 뒤 검사하도록 안내합니다. 화면 작업에는 마크업·스타일 재사용을, 비슷한 테스트에는 공통 검증 로직 재사용을 제안합니다. 최근 작업에서 이미 본 구간은 변경분을 중심으로 다룹니다.
+- **출력 보호**　예약이나 주문을 저장하라는 요청과 명령 출력을 원문으로 보존하라는 요청을 구분합니다. 지원하는 Node.js 테스트 성공 로그와 Git 검사 결과는 축약한 뒤 원래 바이트로 복원되는지 확인합니다. 검증이 실패하거나 원문을 요청하면 원래 결과를 유지합니다.
+- **계측**　`NIX-IR 요청별 통계`에서 첫 호출과 후속 호출의 비캐시 입력을 구분합니다. 후속 호출에서 2,048토큰을 초과한 상위 3건은 직전 모델 출력, 이번 도구 출력 추정치와 캐시 입력 감소 여부를 함께 표시합니다.
+
+예를 들어 `예약 화면의 이용 시간 검증을 수정하고 경계값 테스트를 추가해 줘. node --test 실행 후 실패 내역과 통과 건수를 알려 줘.`처럼 요청하세요. 화면 점검을 명시하면 프로젝트 내 브라우저 도구 디렉터리 유무를 확인할 수 있습니다. 훅은 해당 패키지를 설치하거나 실행하지 않습니다.
+
+### 여러 파일의 편집과 검사
 
 **여러 파일을 수정한 뒤 검사하는 작업**에서 조회와 편집 사이의 왕복을 줄입니다. 수정할 파일과 함수, 실행하려는 검사를 함께 적으면 가장 잘 작동합니다.
 
@@ -158,7 +168,7 @@ NIX-IR 요청별 통계
 | **별도 A/B 시험** | 검증 전용 환경에서 최적화를 끄고 켰을 때의 차이와 20% 목표 달성 여부 |
 | **이전 누적 기록** | 실사용과 시험을 구분할 수 없는 업데이트 전 누계와 프로젝트별 기록 |
 
-V3.12의 통계 분리를 처음 활성화할 때만 **실제 사용**을 0부터 집계합니다. V3.19로 업데이트해도 분리된 누계는 이어집니다. 이전 기록과 직접 작성한 프로젝트 메모는 유지합니다. 표식 없는 일반 요청은 실사용에 포함됩니다. 작동 확인은 새 턴의 첫 글자부터 `[NIX-IR verify] `로 시작하세요.
+V3.12의 통계 분리를 처음 활성화할 때만 **실제 사용**을 0부터 집계합니다. V3.24로 업데이트해도 분리된 누계는 이어집니다. 이전 기록과 직접 작성한 프로젝트 메모는 유지합니다. 표식 없는 일반 요청은 실사용에 포함됩니다. 작동 확인은 새 턴의 첫 글자부터 `[NIX-IR verify] `로 시작하세요.
 
 **수치를 읽는 순서**
 
@@ -204,6 +214,32 @@ V3.12의 통계 분리를 처음 활성화할 때만 **실제 사용**을 0부�
 
 ## 개발 작업 실측
 
+### V3.24 최종 벤치마크
+
+**SPACEON Mini 예약 앱을 두 번 개발해 공통 검사 25개를 양쪽 모두 통과했습니다.** 동일한 초기 파일과 네 요청으로 시작해 견적 화면, 예약 저장, 취소·탭 동기화, 주말 요금을 구현했습니다. OFF는 NIX를 끈 상태, ON은 V3.24 훅 3개를 사용한 상태입니다. 두 환경 모두 각 단계에서 대화와 파일 편집 권한을 유지했습니다.
+
+| 지표 | OFF | ON | 절감률 | 50% 목표 |
+|---|---:|---:|---:|---|
+| 전체 모델 토큰 | 853,451 | 357,661 | **58.09%** | 달성 |
+| 캐시 입력 | 805,912 | 326,243 | **59.52%** | 달성 |
+| 비캐시 입력 | 33,999 | 19,446 | **42.80%** | 7.20%p 부족 |
+| 환산 크레딧 | 28.39892 | 19.12363 | **32.66%** | 17.34%p 부족 |
+| 모델 출력 | 13,540 | 11,972 | 11.58% | — |
+| 모델 응답 | 35회 | 18회 | 48.57% | — |
+| 실행 명령 | 31건 | 10건 | 67.74% | — |
+
+**증가한 구간도 있습니다.** 네 단계의 첫 호출 비캐시 입력 합계는 4,838 → 5,096토큰으로 5.33% 늘었습니다. 후속 호출은 29,161 → 14,350토큰으로 50.79% 줄었습니다. 전체 입력 중 캐시 비중은 95.95% → 94.37%였습니다.
+
+- **직전 후보와 비교**　5차 ON보다 6차 ON의 전체 토큰은 2.44%, 캐시 입력은 2.86% 늘었습니다. 비캐시 입력은 1.11%, 환산 크레딧은 1.48% 줄었습니다.
+- **측정 범위**　개발 중 실패와 재시도는 포함하고 외부 검수와 보고서 작성은 제외했습니다. 도구 본문을 직접 축약한 분량은 한 건에서 약 285토큰이었습니다. 전체 차이에는 응답 수와 생성 코드, 도구 선택의 영향도 포함됩니다.
+- **해석**　최종 후보는 `gpt-6.3-astra`의 `medium` 설정으로 한 쌍만 측정했습니다. 서로 다른 후보를 포함한 1~6차 합산 절감률은 전체 49.18%, 캐시 50.30%, 비캐시 36.63%, 환산 크레딧 29.55%입니다. 다른 프로젝트에서 같은 효과를 보장하지 않습니다.
+- **계산**　절감률은 (OFF − ON) ÷ OFF입니다. 크레딧은 100만 토큰당 캐시 입력 10, 비캐시 입력 200, 출력 1,000으로 환산한 비교용 추정치이며 실제 청구액과 다를 수 있습니다.
+
+[최종 보고서와 단계별 증감](docs/V3.24-FINAL.md) · [1~5차 개발 기록](docs/V3.24-EXPERIMENT.md) · [익명 수치](benchmarks/v3.24-live.json) · [오프라인 검산 코드](scripts/check-v324.mjs)
+
+<details>
+<summary>이전 실험 · V3.18과 V3.19의 개발 작업 40회</summary>
+
 **세 지표 동시 50% 절감 목표를 달성하지 못했습니다.** 두 버전 모두 훅 3개를 켜고 같은 개발 요청 네 가지를 각각 다섯 번 실행했습니다. 아래 수치는 실제 Codex가 분리된 작업 폴더에서 코드를 수정하고 검사를 시도한 40회 전체입니다. 품질 기준을 통과하지 못한 실행도 포함합니다.
 
 | 지표 | V3.18 | V3.19 | 변화 |
@@ -225,6 +261,8 @@ V3.12의 통계 분리를 처음 활성화할 때만 **실제 사용**을 0부�
 - 전체 토큰은 20쌍 모두 줄었습니다. 비캐시 입력과 환산 크레딧의 95% 구간에는 증가 가능성도 포함됩니다. 환산 크레딧은 고정 가중치로 계산한 추정치입니다. 이 결과는 네 과제에 한정됩니다. 실제 배포 작업 전체의 절감률은 여기서 계산할 수 없습니다.
 
 [과제별 수치와 도구 출력](BENCHMARK.md#v319) · [익명 계측 JSON](benchmarks/v3.19-live.json) · [검산 코드](scripts/check-v319.mjs) · [직전 결과](BENCHMARK.md#v318)
+
+</details>
 
 ## 배포 실측
 
@@ -318,25 +356,25 @@ pnpm typecheck && pnpm test && pnpm build
 pnpm -s plugin:build
 pnpm -s composer:build
 node scripts/verify-work.mjs
-pnpm -s bench:v319:check
+node scripts/check-v324.mjs
 ```
 
-마지막 명령은 저장된 익명 카운터를 다시 계산합니다. 모델을 호출하거나 메뉴 통계를 바꾸지 않습니다. Composer 3.12의 개발 작업 비교는 [V3.12 측정](BENCHMARK.md#v312)을 표시합니다.
+마지막 명령은 V3.24의 여섯 회차별 응답 수치를 다시 합산하고 최종 회차의 50% 목표 달성 여부를 계산합니다. 모델을 호출하거나 메뉴 통계를 바꾸지 않습니다. Composer 3.12의 개발 작업 비교는 [V3.12 측정](BENCHMARK.md#v312)을 표시합니다.
 
 - `pnpm -s bench:v319`는 실제 Git 이력에서 가져온 수정 과제 2개와 결함을 다시 넣은 과제 2개에서 기존 테스트가 실패하고 기준 수정 후 통과하는지 확인합니다. 모델 호출은 없습니다.
 - `node --test scripts/verify-v314.test.mjs`는 사용량 중복 제거와 목표 판정을 검사합니다.
-- 실제 모델 시험은 사전 보관한 V3.18과 설치한 V3.19이 모두 필요합니다. [두 버전 비교 절차와 비용 범위](BENCHMARK.md#v319)를 먼저 확인하세요.
+- 이전 V3.19 실험을 다시 실행하려면 보관한 V3.18과 설치된 V3.19가 모두 필요합니다. [두 버전 비교 절차와 비용 범위](BENCHMARK.md#v319)를 먼저 확인하세요.
 
 설치 후에는 `pnpm -s plugin:verify`와 `pnpm -s hook:verify`로 로컬 연결을 검사할 수 있습니다.
 
-[상세 안내서](docs/REFERENCE.md) · [벤치마크와 한계](BENCHMARK.md#v319) · [기술 명세](NIX-IR-V1.md) · [공개 전 점검](docs/PUBLIC-RELEASE.md) · [고지](NOTICE)
+[상세 안내서](docs/REFERENCE.md) · [벤치마크와 한계](BENCHMARK.md#v324) · [기술 명세](NIX-IR-V1.md) · [공개 전 점검](docs/PUBLIC-RELEASE.md) · [고지](NOTICE)
 
 ## AI 크롤링용 리포트
 
 ```json
 {
   "name": "NIX-IR Local",
-  "version": "3.19.0",
+  "version": "3.24.0",
   "composer": "3.12.0",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
@@ -374,89 +412,39 @@ pnpm -s bench:v319:check
   ],
   "benchmark": {
     "model": "gpt-6.3-astra",
-    "comparison": "3.18.0 ON vs 3.19.0 ON",
+    "effort": "medium",
+    "scope": "SPACEON Mini 30%",
+    "comparison": "NIX OFF vs V3.24 ON",
+    "final_round": 6,
+    "final_pairs": 1,
+    "requests_per_arm": 4,
+    "common_checks_passed": {
+      "off": 25,
+      "on": 25
+    },
     "credits_estimated": true,
     "reduction_positive": true,
-    "tasks": 4,
-    "pairs": 20,
-    "passed_runs": {
-      "base": 15,
-      "candidate": 15
-    },
-    "all_attempts_reduction_pct": {
-      "total_tokens": 42.71,
-      "uncached_input": 10.43,
-      "estimated_credits": 17.19
-    },
-    "matched_pairs": 15,
-    "matched_reduction_pct": {
-      "total_tokens": 40.07,
-      "uncached_input": 23.03,
-      "estimated_credits": 22.61
+    "reduction_pct": {
+      "total_tokens": 58.09,
+      "cached_input": 59.52,
+      "uncached_input": 42.8,
+      "estimated_credits": 32.66
     },
     "verified_50pct": false,
-    "source": "benchmarks/v3.19-live.json",
-    "child_threads": {
-      "base": 0,
-      "candidate": 0
-    },
-    "mode": "live",
-    "input_cache_maintained": false,
-    "input_cache_pct": {
-      "base": 90.76,
-      "candidate": 85.47
-    },
+    "verified_50pct_metrics": [
+      "total_tokens",
+      "cached_input"
+    ],
+    "first_uncached_increase_pct": 5.33,
+    "direct_tool_folds": 1,
+    "direct_tool_savings_estimate": 285,
     "responses": {
-      "base": 79,
-      "candidate": 46
+      "off": 35,
+      "on": 18
     },
-    "tool_output_encoding": "o200k_base",
-    "tool_outputs": {
-      "base": {
-        "turns": 20,
-        "partial": 0,
-        "unavailable": 0,
-        "unknown": 0,
-        "tokens": 18699,
-        "large": 1,
-        "second": 12605,
-        "secondUncached": 17473
-      },
-      "candidate": {
-        "turns": 20,
-        "partial": 0,
-        "unavailable": 0,
-        "unknown": 0,
-        "tokens": 9500,
-        "large": 0,
-        "second": 8329,
-        "secondUncached": 15845
-      }
-    },
-    "main_response_counts": {
-      "base": {
-        "responses": 79,
-        "two": 0,
-        "three": 6,
-        "four_plus": 14,
-        "two_passed": 0,
-        "two_one_result": 0,
-        "passed": 15,
-        "commands": 44,
-        "edits": 20
-      },
-      "candidate": {
-        "responses": 46,
-        "two": 14,
-        "three": 6,
-        "four_plus": 0,
-        "two_passed": 9,
-        "two_one_result": 9,
-        "passed": 15,
-        "commands": 25,
-        "edits": 20
-      }
-    }
+    "source": "benchmarks/v3.24-live.json",
+    "report": "docs/V3.24-FINAL.md",
+    "verify": "node scripts/check-v324.mjs"
   }
 }
 ```

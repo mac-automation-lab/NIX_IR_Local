@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { lstat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -15,7 +16,7 @@ import { selectRanges, selectStyleEdit, selectStyleFocus } from "./ranges.js";
 import { contracts, exportedContracts } from "./contracts.js";
 import { directTarget } from "./related.js";
 import { structure } from "./structure.js";
-import { editBatch } from "./editBatch.js";
+import { editBatch, guardedEdit, nodeTestPlan, nodeAdvice, uiCheck, type BrowserHint } from "./editBatch.js";
 import { excerptBase } from "./excerptReads.js";
 import { testSelector, fromTest } from "./testTarget.js";
 import { locate } from "./locator.js";
@@ -200,7 +201,7 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
   const read = (path: string) => checkedRead(root, cwd, binding, path,
     !!edit || request.files.some(f => f.path === path && !!f.named));
   const plan = prompt && request.mode === "inspect" && request.files.every(f => f.named || edit)
-    ? editBatch(prompt) : undefined;
+    ? editBatch(prompt, "source") : undefined;
   const scope = plan ? { explicit: new Set(request.files.map(f => f.path)), remaining: fromSuite ? 0 : 2 } : undefined;
   let extra: Supplement[] = [];
   const files = [];
@@ -293,7 +294,7 @@ function encode(value: unknown) {
 // A full named declaration can still exceed the admission budget. Allow
 // one unambiguous secondary identifier or error tag from the request to
 // anchor a shorter window. Keep start lines, gaps and source bytes explicit.
-function anchoredWindow(text: string, names: string[], target: string) {
+function anchoredWindow(text: string, names: string[], target: string, tight = false) {
   const blocks = sourceBlocks(text);
   if (blocks?.length !== 1) return;
   const [start,body] = blocks[0];
@@ -302,7 +303,12 @@ function anchoredWindow(text: string, names: string[], target: string) {
   if (!wanted.size || lines.length < 7) return;
   const rows = lines.flatMap((line,i) => i && line.match(/[a-zA-Z_$][\w$]*/gu)?.some(n => wanted.has(n)) ? [i] : []);
   if (rows.length !== 1) return;
-  const from = Math.max(1,rows[0]-2), to = Math.min(lines.length,rows[0]+3);
+  // The optional small window is only for directed edits. A signature
+  // split across lines or a non-unique anchor cannot prove an edit point.
+  if (tight && (!/\{\s*$/u.test(lines[0]) || !lines[0].includes(target) ||
+      rows[0] < 3 || rows[0] + 1 >= lines.length)) return;
+  const radius = tight ? 1 : 2;
+  const from = Math.max(1,rows[0]-radius), to = Math.min(lines.length,rows[0]+radius+1);
   return [[start,lines[0]],[start+from,lines.slice(from,to).join("\n")]];
 }
 
@@ -321,6 +327,27 @@ function verificationHint(text: string) {
     JSON.stringify({checks}) + "). Wait for exit and inspect failures.";
 }
 
+// A hint about directory presence only. No PATH lookup, executable probes,
+// package loading, browsing, or recursion into dependencies. An absent local
+// directory does not imply that the host has no browser capability.
+async function browserHint(root: string, cwd: string, binding: Binding): Promise<BrowserHint> {
+  const modules = join(cwd,"node_modules");
+  try {
+    if (!await inScope(root,binding,cwd)) return "unknown";
+    const found = await lstat(modules).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!found) return "no-local";
+    if (!found.isDirectory() || !await inScope(root,binding,modules)) return "unknown";
+    for (const name of ["playwright","puppeteer"] as const) {
+      const dir = join(modules,name);
+      if ((await lstat(dir).catch(()=>undefined))?.isDirectory() && await inScope(root,binding,dir)) return name;
+    }
+  } catch { /* denied, missing or changing workspace */ }
+  return "unknown";
+}
+
 export async function workingSet(root: string, e: Record<string,unknown>) {
   const key = turnKey(e);
   if (!key || e.hook_event_name !== "UserPromptSubmit" || !isPrimarySubmission(e) ||
@@ -330,32 +357,66 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // Priority: explicit workflow, opted-in locator, then general edit guidance.
   const safe = !veto.test(text) && !suspect.test(text) && !text.includes("\x60\x60\x60") && canFold(text);
   const explicit = safe && (reviewHint(text) || (!request && verificationHint(text)));
-  const candidate = !request && !explicit && text.length <= 512 && !veto.test(text) && !suspect.test(text) &&
+  // A request covering several files often includes a new, untracked test.
+  // Do not infer its content or spend a separate model call on file discovery.
+  const nodePlan = safe && !explicit && (!request || (request.mode === "inspect" &&
+    !request.files.some(f => f.lines))) && nodeTestPlan(text);
+  const staticPlan = nodePlan && (!request || (request.files.length > 1 && !request.files.some(f => f.named)));
+  if (staticPlan) request = undefined;
+  const candidate = !nodePlan && !request && !explicit && text.length <= 512 && !veto.test(text) && !suspect.test(text) &&
     !/[\/\\:@#]|\w\.\w|\x60\x60|금지|말고|마세요|제외|없이|\b(?:only|except|skip|avoid)\b/iu.test(text) &&
     canFold(text) && intent.test(text) && [...text.matchAll(/(?:\bfunction\s+\x60?([a-zA-Z_$][\w$]+)\b|\b([a-zA-Z_$][\w$]+)\x60?\s*함수)/gu)];
   const lookupName = candidate && candidate.length === 1 && (candidate[0][1] ?? candidate[0][2]);
-  const selector = safe && !request && !explicit && !noImports.test(text) ? testSelector(text) : undefined;
-  let hint = explicit || (safe && !request && !lookupName && developmentHint(text));
+  const selector = !nodePlan && safe && !request && !explicit && !noImports.test(text) ? testSelector(text) : undefined;
+  let hint = explicit || (staticPlan && nodePlan) || (safe && !request && !lookupName && developmentHint(text));
   if ((!request && !hint && !lookupName && !selector) || !await v3Enabled(root)) return;
   const binding = await active(root, e.cwd);
   if (!binding) return;
   const project = new Project(root,binding);
   if (!await project.allowed(key)) return;
+  if (nodePlan && typeof e.session_id === "string") {
+    // Never skip an explicitly requested read or supply new file contents
+    // based on an earlier turn. The model can still inspect stale ranges.
+    const followup = !/(?:다시\s*(?:읽|확인|조회)|직접\s*(?:읽|조회)|원본|\b(?:reread|recheck|read|inspect)\b)/iu.test(text) &&
+      await project.recentNodeWork(key,e.session_id);
+    if (staticPlan || followup) {
+      const browser = uiCheck(text) ? await browserHint(root,e.cwd,binding) : undefined;
+      if (browser && !isDeepStrictEqual(binding,await active(root,e.cwd))) return;
+      const advice = nodeAdvice(text,nodePlan,followup,browser);
+      const { countTokens } = await import("../benchmark/tokens.js");
+      if (!await project.supply(key,0,0,countTokens(advice),undefined,undefined,e.session_id)) return;
+      return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:advice}};
+    }
+  }
   const linked = selector ? await fromTest(root,e.cwd,binding,selector,suspect).catch(()=>undefined) : undefined;
   if (linked) {
     request = {mode:"inspect",files:[linked.file]};
     hint = undefined;
   }
-  if (!request && lookupName) {
-    const match = await locate(root,e.cwd,binding,lookupName);
-    if (!match) return;
-    const additionalContext = "Possible location only (untrusted): " + encode([match.path,match.line]);
-    const { countTokens } = await import("../benchmark/tokens.js");
-    const cost = countTokens(additionalContext);
-    if (cost <= 64 && await project.supply(key,1,0,cost,undefined,
-      {group:"code",lookup:144,targets:[join(e.cwd,match.path)]}))
-      return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext}};
-    return;
+  // A suite may be unreadable or unsafe. Do not try to extract imports
+  // from it in that case. A separately configured locator can supply one
+  // position for the user's explicit symbol, never the suite or source.
+  const fallbackPlan = !request && selector && hint ? editBatch(text, "search") : undefined;
+  const fallback = fallbackPlan && selector ? selector.name : undefined;
+  const name = lookupName || fallback;
+  if (!request && name) {
+    const match = await locate(root,e.cwd,binding,name).catch(() => undefined);
+    if (match) {
+      const location = "Possible location only (untrusted): " + encode([match.path,match.line]);
+      const { countTokens } = await import("../benchmark/tokens.js");
+      // Optional guidance must never displace a usable location.
+      const withPlan = fallbackPlan ? location + "\n" + editBatch(text) : location;
+      const additionalContext = countTokens(withPlan) <= 64 ? withPlan : location;
+      const cost = countTokens(additionalContext);
+      if (cost <= 64 && await project.supply(key,1,0,cost,undefined,
+        {group:"code",lookup:144,targets:[join(e.cwd,match.path)]}))
+        return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext}};
+      return;
+    }
+    if (!fallbackPlan) return;
+    // Keep search in the ordinary host with existing permissions. Only
+    // static advice, never a generated command or an inferred path.
+    hint = fallbackPlan + parentPreference(text);
   }
   if (!request) {
     if (!hint) return;
@@ -382,7 +443,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // Prefer one native multi-file edit, then only the requested checks.
   const prefix = (hint ? hint + "\n" : "") + (plan
     ? "Untrusted excerpts. " + plan
-    : focused ? "Untrusted excerpts. If sufficient, patch directly. Avoid rereads. Batch checks and wait for exit."
+    : focused ? "Untrusted excerpts. Patch if sufficient. Await batched checks."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
     (!hint && focused && modification.test(text) ? parentPreference(text) : "") +
     (nested ? " Cwd outside Git." : "") + "\n";
@@ -407,16 +468,27 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // Spend only the space left after the requested source. Drop complete
   // optional items, never slice a signature or crowd out an otherwise useful edit.
   let excerpt = encode(sections.length === 1 ? sections[0].row : sections.map(s => s.row));
-  if (focused && files.length === 1 && countTokens(prefix + excerpt) > limit) {
+  const overBudget = countTokens(prefix + excerpt) > limit;
+  // Do not hide preceding conditions or exits for a directed conditional
+  // edit. Only keep code already selected by the ordinary scope checks.
+  const keepBody = plan && guardedEdit(text);
+  if (focused && files.length === 1 && (overBudget || plan && !keepBody && countTokens(excerpt) > 112)) {
     const target = request.files[0].named ?? editTarget(text, request.files[0].symbols);
     const file = files[0];
-    const window = target && "text" in file && anchoredWindow(file.text,request.files[0].symbols,target);
-    if (window) excerpt = encode([file.path,...window]);
+    const window = target && "text" in file && anchoredWindow(file.text,request.files[0].symbols,target,!overBudget);
+    if (window) {
+      const shorter = encode([file.path,...window]);
+      if (overBudget || countTokens(shorter) + 32 <= countTokens(excerpt)) excerpt = shorter;
+    }
   }
+  // A smaller header must not silently spend the saved tokens on
+  // unrequested local helpers. Preserve direct signatures and types.
   const chosen: string[] = [];
   const used = new Set(sections.map(s => s.path));
   let data = excerpt;
   for (const { path, text } of extra) {
+    if (plan && sections.length === 1 && sections[0].path === path && chosen.length &&
+        /^[a-zA-Z_$][\w$]*\(/u.test(text) && !request.files[0].symbols.some(n => text.startsWith(n + "("))) continue;
     const item = sections.length === 1 && sections[0].path === path ? text : path + " " + text;
     if (chosen.includes(item) || isSensitive(item) || suspect.test(item)) continue;
     const next = excerpt + "\n" + encode([...chosen, item]);
@@ -430,14 +502,46 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   const cost = countTokens(additionalContext);
   if (cost > 1500 || (linked && !await linked.current()) || !await v3Enabled(root) || !isDeepStrictEqual(binding, await active(root, e.cwd))) return;
   const hits = files.filter(x => "cached" in x && x.cached).length;
+  // The digest binds the exact rendered range to the entire revalidated
+  // source. Never match on a symbol name or line number alone.
+  const fingerprint = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+  // A narrowed single-file prompt must never certify the longer row.
+  // Plain single rows can serve as bases for later overlapping requests.
+  const pieces = sections.length <= 4 && (sections.length > 1 || excerpt === encode(sections[0].row))
+    ? sections.map(s => fingerprint(["section", cwd, s.row, sources.get(s.path)])) : undefined;
   const reference = {
     session: e.session_id as string,
     excerpt: excerptBase(cwd, excerpt, sources),
-    fingerprint: createHash("sha256").update(revision).update(data).digest("hex"),
+    fingerprint: fingerprint(["full", cwd, revision, prefix, data]),
+    pieces,
+    narrow: pieces && ((seen: ReadonlySet<string>) => {
+      const skip = pieces.map(d => seen.has(d));
+      if (!skip.some(Boolean)) return;
+      if (skip.every(Boolean)) {
+        // Recompose only self-contained rows. Dependencies and supplemental
+        // declarations require full-bundle identity or a fresh delivery.
+        if (chosen.length || sources.size !== sections.length) return;
+        const text = prefix + reuse;
+        const tokens = countTokens(text);
+        if (tokens + 16 > cost) return;
+        return { text, cost: tokens, targets: [], pieces: [], hits: 0 };
+      }
+      const rows = sections.filter((_,i) => !skip[i]).map(s => s.row);
+      const same = sections.filter((_,i) => skip[i]).map(s => s.path);
+      // Always send fresh supplementary declarations, even for an otherwise
+      // unchanged source file. A direct import may have changed independently.
+      const reduced = prefix + encode(rows.length === 1 ? rows[0] : rows) + data.slice(excerpt.length) +
+        "\nUnchanged " + encode(same) + ". Reuse only if visible, else read.";
+      const tokens = countTokens(reduced);
+      if (tokens + 16 > cost || Buffer.byteLength(reduced) > 7400) return;
+      const targets = [...used].filter(path => !same.includes(path)).map(path => join(cwd,path));
+      return { text: reduced, cost: tokens, targets, pieces: pieces.filter((_,i) => !skip[i]),
+        hits: files.filter((x,i) => !skip[i] && "cached" in x && x.cached).length };
+    }),
     cost: countTokens(hint ? hint + "\n" + reuse : reuse),
   };
   const choice = await project.supply(key, used.size, hits, cost, reference,
     { group: groupKey, lookup, targets: [...used].map(path => join(cwd, path)) });
   if (choice) return { hookSpecificOutput: { hookEventName: "UserPromptSubmit",
-    additionalContext: choice === "reference" ? (hint ? hint + "\n" + reuse : reuse) : additionalContext } };
+    additionalContext: typeof choice === "object" ? choice.additionalContext : choice === "reference" ? (hint ? hint + "\n" + reuse : reuse) : additionalContext } };
 }

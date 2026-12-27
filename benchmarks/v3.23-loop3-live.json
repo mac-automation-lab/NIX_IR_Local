@@ -1,0 +1,4262 @@
+{
+  "versions": {
+    "base": "3.19.0",
+    "candidate": "3.23.0"
+  },
+  "scenario": "ordinary-development",
+  "mode": "live",
+  "bothOn": true,
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "estimatedOnly": true,
+  "weightsPerMillion": {
+    "uncached": 200,
+    "cached": 10,
+    "output": 1000
+  },
+  "sandbox": "workspace-write",
+  "toolNetwork": false,
+  "source": "token_usage_record",
+  "plannedPairs": 20,
+  "delegation": "enabled-direct-children-included",
+  "host": "codex-cli 0.180.0-alpha.5.1",
+  "digests": {
+    "base": "7e00188f610f360d1ce6eb5ec4b093506374b38669e1291a3839364f99e625b9",
+    "candidate": "63e0984cb74ad45febecd5ac688261ac70f566b28a73274ebb9d401e621b4b9f",
+    "protocol": "223b1fb51c8fe4e8a960b010c1fe2cca93bea654ac8afb9d91c98fbdc57aa23b"
+  },
+  "pairs": [
+    {
+      "number": 1,
+      "type": "feature",
+      "round": 1,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20419,
+          "cached": 17944,
+          "uncached": 2475,
+          "output": 262,
+          "total": 20681
+        },
+        "records": [
+          {
+            "input": 10012,
+            "cached": 8192,
+            "uncached": 1820,
+            "output": 200,
+            "total": 10212
+          },
+          {
+            "input": 10407,
+            "cached": 9752,
+            "uncached": 655,
+            "output": 62,
+            "total": 10469
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 975,
+        "commandSeen": false,
+        "answer": true,
+        "tests": false,
+        "patch": false,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20297,
+          "cached": 17955,
+          "uncached": 2342,
+          "output": 263,
+          "total": 20560
+        },
+        "records": [
+          {
+            "input": 10022,
+            "cached": 8192,
+            "uncached": 1830,
+            "output": 209,
+            "total": 10231
+          },
+          {
+            "input": 10275,
+            "cached": 9763,
+            "uncached": 512,
+            "output": 54,
+            "total": 10329
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 955,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 2,
+      "type": "bugfix",
+      "round": 1,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 20498,
+          "cached": 17975,
+          "uncached": 2523,
+          "output": 375,
+          "total": 20873
+        },
+        "records": [
+          {
+            "input": 9985,
+            "cached": 8192,
+            "uncached": 1793,
+            "output": 276,
+            "total": 10261
+          },
+          {
+            "input": 10513,
+            "cached": 9783,
+            "uncached": 730,
+            "output": 99,
+            "total": 10612
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 792,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20324,
+          "cached": 17986,
+          "uncached": 2338,
+          "output": 407,
+          "total": 20731
+        },
+        "records": [
+          {
+            "input": 9985,
+            "cached": 8192,
+            "uncached": 1793,
+            "output": 310,
+            "total": 10295
+          },
+          {
+            "input": 10339,
+            "cached": 9794,
+            "uncached": 545,
+            "output": 97,
+            "total": 10436
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 732,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 3,
+      "type": "diagnostics",
+      "round": 1,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20253,
+          "cached": 17951,
+          "uncached": 2302,
+          "output": 254,
+          "total": 20507
+        },
+        "records": [
+          {
+            "input": 9936,
+            "cached": 8192,
+            "uncached": 1744,
+            "output": 186,
+            "total": 10122
+          },
+          {
+            "input": 10317,
+            "cached": 9759,
+            "uncached": 558,
+            "output": 68,
+            "total": 10385
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 588,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20058,
+          "cached": 17940,
+          "uncached": 2118,
+          "output": 240,
+          "total": 20298
+        },
+        "records": [
+          {
+            "input": 9914,
+            "cached": 8192,
+            "uncached": 1722,
+            "output": 186,
+            "total": 10100
+          },
+          {
+            "input": 10144,
+            "cached": 9748,
+            "uncached": 396,
+            "output": 54,
+            "total": 10198
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 528,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 4,
+      "type": "release",
+      "round": 1,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 33313,
+          "cached": 29525,
+          "uncached": 3788,
+          "output": 360,
+          "total": 33673
+        },
+        "records": [
+          {
+            "input": 9844,
+            "cached": 8192,
+            "uncached": 1652,
+            "output": 91,
+            "total": 9935
+          },
+          {
+            "input": 11552,
+            "cached": 9784,
+            "uncached": 1768,
+            "output": 166,
+            "total": 11718
+          },
+          {
+            "input": 11917,
+            "cached": 11549,
+            "uncached": 368,
+            "output": 103,
+            "total": 12020
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 260,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 30538,
+          "cached": 28187,
+          "uncached": 2351,
+          "output": 343,
+          "total": 30881
+        },
+        "records": [
+          {
+            "input": 9819,
+            "cached": 8192,
+            "uncached": 1627,
+            "output": 73,
+            "total": 9892
+          },
+          {
+            "input": 10236,
+            "cached": 9762,
+            "uncached": 474,
+            "output": 203,
+            "total": 10439
+          },
+          {
+            "input": 10483,
+            "cached": 10233,
+            "uncached": 250,
+            "output": 67,
+            "total": 10550
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 236,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 5,
+      "type": "feature",
+      "round": 2,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 20439,
+          "cached": 17955,
+          "uncached": 2484,
+          "output": 288,
+          "total": 20727
+        },
+        "records": [
+          {
+            "input": 10023,
+            "cached": 8192,
+            "uncached": 1831,
+            "output": 201,
+            "total": 10224
+          },
+          {
+            "input": 10416,
+            "cached": 9763,
+            "uncached": 653,
+            "output": 87,
+            "total": 10503
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 975,
+        "commandSeen": false,
+        "answer": true,
+        "tests": false,
+        "patch": false,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 30728,
+          "cached": 28200,
+          "uncached": 2528,
+          "output": 456,
+          "total": 31184
+        },
+        "records": [
+          {
+            "input": 10000,
+            "cached": 8192,
+            "uncached": 1808,
+            "output": 246,
+            "total": 10246
+          },
+          {
+            "input": 10270,
+            "cached": 9741,
+            "uncached": 529,
+            "output": 145,
+            "total": 10415
+          },
+          {
+            "input": 10458,
+            "cached": 10267,
+            "uncached": 191,
+            "output": 65,
+            "total": 10523
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 955,
+        "commandSeen": false,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": false,
+        "stage": "quality"
+      }
+    },
+    {
+      "number": 6,
+      "type": "bugfix",
+      "round": 2,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20463,
+          "cached": 17964,
+          "uncached": 2499,
+          "output": 357,
+          "total": 20820
+        },
+        "records": [
+          {
+            "input": 9974,
+            "cached": 8192,
+            "uncached": 1782,
+            "output": 265,
+            "total": 10239
+          },
+          {
+            "input": 10489,
+            "cached": 9772,
+            "uncached": 717,
+            "output": 92,
+            "total": 10581
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 792,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20279,
+          "cached": 17975,
+          "uncached": 2304,
+          "output": 345,
+          "total": 20624
+        },
+        "records": [
+          {
+            "input": 9974,
+            "cached": 8192,
+            "uncached": 1782,
+            "output": 287,
+            "total": 10261
+          },
+          {
+            "input": 10305,
+            "cached": 9783,
+            "uncached": 522,
+            "output": 58,
+            "total": 10363
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 732,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 7,
+      "type": "diagnostics",
+      "round": 2,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 30478,
+          "cached": 28085,
+          "uncached": 2393,
+          "output": 330,
+          "total": 30808
+        },
+        "records": [
+          {
+            "input": 9925,
+            "cached": 8192,
+            "uncached": 1733,
+            "output": 199,
+            "total": 10124
+          },
+          {
+            "input": 10148,
+            "cached": 9748,
+            "uncached": 400,
+            "output": 63,
+            "total": 10211
+          },
+          {
+            "input": 10405,
+            "cached": 10145,
+            "uncached": 260,
+            "output": 68,
+            "total": 10473
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 588,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20099,
+          "cached": 17940,
+          "uncached": 2159,
+          "output": 283,
+          "total": 20382
+        },
+        "records": [
+          {
+            "input": 9914,
+            "cached": 8192,
+            "uncached": 1722,
+            "output": 227,
+            "total": 10141
+          },
+          {
+            "input": 10185,
+            "cached": 9748,
+            "uncached": 437,
+            "output": 56,
+            "total": 10241
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 528,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 8,
+      "type": "release",
+      "round": 2,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 34327,
+          "cached": 30022,
+          "uncached": 4305,
+          "output": 325,
+          "total": 34652
+        },
+        "records": [
+          {
+            "input": 9811,
+            "cached": 8192,
+            "uncached": 1619,
+            "output": 85,
+            "total": 9896
+          },
+          {
+            "input": 12082,
+            "cached": 9751,
+            "uncached": 2331,
+            "output": 161,
+            "total": 12243
+          },
+          {
+            "input": 12434,
+            "cached": 12079,
+            "uncached": 355,
+            "output": 79,
+            "total": 12513
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 260,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 30518,
+          "cached": 28207,
+          "uncached": 2311,
+          "output": 285,
+          "total": 30803
+        },
+        "records": [
+          {
+            "input": 9841,
+            "cached": 8192,
+            "uncached": 1649,
+            "output": 69,
+            "total": 9910
+          },
+          {
+            "input": 10234,
+            "cached": 9784,
+            "uncached": 450,
+            "output": 165,
+            "total": 10399
+          },
+          {
+            "input": 10443,
+            "cached": 10231,
+            "uncached": 212,
+            "output": 51,
+            "total": 10494
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 236,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 9,
+      "type": "feature",
+      "round": 3,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20440,
+          "cached": 17955,
+          "uncached": 2485,
+          "output": 269,
+          "total": 20709
+        },
+        "records": [
+          {
+            "input": 10023,
+            "cached": 8192,
+            "uncached": 1831,
+            "output": 199,
+            "total": 10222
+          },
+          {
+            "input": 10417,
+            "cached": 9763,
+            "uncached": 654,
+            "output": 70,
+            "total": 10487
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 975,
+        "commandSeen": false,
+        "answer": true,
+        "tests": false,
+        "patch": false,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20332,
+          "cached": 9763,
+          "uncached": 10569,
+          "output": 301,
+          "total": 20633
+        },
+        "records": [
+          {
+            "input": 10022,
+            "cached": 0,
+            "uncached": 10022,
+            "output": 244,
+            "total": 10266
+          },
+          {
+            "input": 10310,
+            "cached": 9763,
+            "uncached": 547,
+            "output": 57,
+            "total": 10367
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 955,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 10,
+      "type": "bugfix",
+      "round": 3,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 30948,
+          "cached": 20070,
+          "uncached": 10878,
+          "output": 480,
+          "total": 31428
+        },
+        "records": [
+          {
+            "input": 9985,
+            "cached": 0,
+            "uncached": 9985,
+            "output": 281,
+            "total": 10266
+          },
+          {
+            "input": 10290,
+            "cached": 9783,
+            "uncached": 507,
+            "output": 100,
+            "total": 10390
+          },
+          {
+            "input": 10673,
+            "cached": 10287,
+            "uncached": 386,
+            "output": 99,
+            "total": 10772
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 792,
+        "commandSeen": false,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20214,
+          "cached": 17953,
+          "uncached": 2261,
+          "output": 350,
+          "total": 20564
+        },
+        "records": [
+          {
+            "input": 9952,
+            "cached": 8192,
+            "uncached": 1760,
+            "output": 266,
+            "total": 10218
+          },
+          {
+            "input": 10262,
+            "cached": 9761,
+            "uncached": 501,
+            "output": 84,
+            "total": 10346
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 732,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 11,
+      "type": "diagnostics",
+      "round": 3,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20281,
+          "cached": 9770,
+          "uncached": 10511,
+          "output": 261,
+          "total": 20542
+        },
+        "records": [
+          {
+            "input": 9947,
+            "cached": 0,
+            "uncached": 9947,
+            "output": 193,
+            "total": 10140
+          },
+          {
+            "input": 10334,
+            "cached": 9770,
+            "uncached": 564,
+            "output": 68,
+            "total": 10402
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 588,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20153,
+          "cached": 17951,
+          "uncached": 2202,
+          "output": 314,
+          "total": 20467
+        },
+        "records": [
+          {
+            "input": 9925,
+            "cached": 8192,
+            "uncached": 1733,
+            "output": 260,
+            "total": 10185
+          },
+          {
+            "input": 10228,
+            "cached": 9759,
+            "uncached": 469,
+            "output": 54,
+            "total": 10282
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 528,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 12,
+      "type": "release",
+      "round": 3,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 42088,
+          "cached": 30987,
+          "uncached": 11101,
+          "output": 433,
+          "total": 42521
+        },
+        "records": [
+          {
+            "input": 9822,
+            "cached": 0,
+            "uncached": 9822,
+            "output": 75,
+            "total": 9897
+          },
+          {
+            "input": 10515,
+            "cached": 9762,
+            "uncached": 753,
+            "output": 177,
+            "total": 10692
+          },
+          {
+            "input": 10716,
+            "cached": 10512,
+            "uncached": 204,
+            "output": 99,
+            "total": 10815
+          },
+          {
+            "input": 11035,
+            "cached": 10713,
+            "uncached": 322,
+            "output": 82,
+            "total": 11117
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 260,
+        "commandSeen": false,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 30518,
+          "cached": 28184,
+          "uncached": 2334,
+          "output": 317,
+          "total": 30835
+        },
+        "records": [
+          {
+            "input": 9819,
+            "cached": 8192,
+            "uncached": 1627,
+            "output": 70,
+            "total": 9889
+          },
+          {
+            "input": 10233,
+            "cached": 9762,
+            "uncached": 471,
+            "output": 189,
+            "total": 10422
+          },
+          {
+            "input": 10466,
+            "cached": 10230,
+            "uncached": 236,
+            "output": 58,
+            "total": 10524
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 236,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 13,
+      "type": "feature",
+      "round": 4,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 20425,
+          "cached": 17944,
+          "uncached": 2481,
+          "output": 272,
+          "total": 20697
+        },
+        "records": [
+          {
+            "input": 10012,
+            "cached": 8192,
+            "uncached": 1820,
+            "output": 209,
+            "total": 10221
+          },
+          {
+            "input": 10413,
+            "cached": 9752,
+            "uncached": 661,
+            "output": 63,
+            "total": 10476
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 975,
+        "commandSeen": false,
+        "answer": true,
+        "tests": false,
+        "patch": false,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20375,
+          "cached": 17966,
+          "uncached": 2409,
+          "output": 310,
+          "total": 20685
+        },
+        "records": [
+          {
+            "input": 10033,
+            "cached": 8192,
+            "uncached": 1841,
+            "output": 265,
+            "total": 10298
+          },
+          {
+            "input": 10342,
+            "cached": 9774,
+            "uncached": 568,
+            "output": 45,
+            "total": 10387
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 955,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 14,
+      "type": "bugfix",
+      "round": 4,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20500,
+          "cached": 17975,
+          "uncached": 2525,
+          "output": 381,
+          "total": 20881
+        },
+        "records": [
+          {
+            "input": 9985,
+            "cached": 8192,
+            "uncached": 1793,
+            "output": 278,
+            "total": 10263
+          },
+          {
+            "input": 10515,
+            "cached": 9783,
+            "uncached": 732,
+            "output": 103,
+            "total": 10618
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 792,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20312,
+          "cached": 17975,
+          "uncached": 2337,
+          "output": 398,
+          "total": 20710
+        },
+        "records": [
+          {
+            "input": 9974,
+            "cached": 8192,
+            "uncached": 1782,
+            "output": 321,
+            "total": 10295
+          },
+          {
+            "input": 10338,
+            "cached": 9783,
+            "uncached": 555,
+            "output": 77,
+            "total": 10415
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 732,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 15,
+      "type": "diagnostics",
+      "round": 4,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 20235,
+          "cached": 9748,
+          "uncached": 10487,
+          "output": 261,
+          "total": 20496
+        },
+        "records": [
+          {
+            "input": 9925,
+            "cached": 0,
+            "uncached": 9925,
+            "output": 192,
+            "total": 10117
+          },
+          {
+            "input": 10310,
+            "cached": 9748,
+            "uncached": 562,
+            "output": 69,
+            "total": 10379
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 588,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20047,
+          "cached": 17940,
+          "uncached": 2107,
+          "output": 237,
+          "total": 20284
+        },
+        "records": [
+          {
+            "input": 9914,
+            "cached": 8192,
+            "uncached": 1722,
+            "output": 183,
+            "total": 10097
+          },
+          {
+            "input": 10133,
+            "cached": 9748,
+            "uncached": 385,
+            "output": 54,
+            "total": 10187
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 528,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 16,
+      "type": "release",
+      "round": 4,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 34803,
+          "cached": 30269,
+          "uncached": 4534,
+          "output": 337,
+          "total": 35140
+        },
+        "records": [
+          {
+            "input": 9822,
+            "cached": 8192,
+            "uncached": 1630,
+            "output": 93,
+            "total": 9915
+          },
+          {
+            "input": 12318,
+            "cached": 9762,
+            "uncached": 2556,
+            "output": 149,
+            "total": 12467
+          },
+          {
+            "input": 12663,
+            "cached": 12315,
+            "uncached": 348,
+            "output": 95,
+            "total": 12758
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 1,
+        "retries": 0,
+        "sourceBytes": 260,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 30592,
+          "cached": 28239,
+          "uncached": 2353,
+          "output": 291,
+          "total": 30883
+        },
+        "records": [
+          {
+            "input": 9830,
+            "cached": 8192,
+            "uncached": 1638,
+            "output": 68,
+            "total": 9898
+          },
+          {
+            "input": 10277,
+            "cached": 9773,
+            "uncached": 504,
+            "output": 164,
+            "total": 10441
+          },
+          {
+            "input": 10485,
+            "cached": 10274,
+            "uncached": 211,
+            "output": 59,
+            "total": 10544
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 236,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 17,
+      "type": "feature",
+      "round": 5,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20433,
+          "cached": 17955,
+          "uncached": 2478,
+          "output": 262,
+          "total": 20695
+        },
+        "records": [
+          {
+            "input": 10023,
+            "cached": 8192,
+            "uncached": 1831,
+            "output": 192,
+            "total": 10215
+          },
+          {
+            "input": 10410,
+            "cached": 9763,
+            "uncached": 647,
+            "output": 70,
+            "total": 10480
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 975,
+        "commandSeen": false,
+        "answer": true,
+        "tests": false,
+        "patch": false,
+        "valid": false,
+        "stage": "quality"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20332,
+          "cached": 17955,
+          "uncached": 2377,
+          "output": 301,
+          "total": 20633
+        },
+        "records": [
+          {
+            "input": 10022,
+            "cached": 8192,
+            "uncached": 1830,
+            "output": 244,
+            "total": 10266
+          },
+          {
+            "input": 10310,
+            "cached": 9763,
+            "uncached": 547,
+            "output": 57,
+            "total": 10367
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 955,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 18,
+      "type": "bugfix",
+      "round": 5,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 20498,
+          "cached": 17975,
+          "uncached": 2523,
+          "output": 370,
+          "total": 20868
+        },
+        "records": [
+          {
+            "input": 9985,
+            "cached": 8192,
+            "uncached": 1793,
+            "output": 277,
+            "total": 10262
+          },
+          {
+            "input": 10513,
+            "cached": 9783,
+            "uncached": 730,
+            "output": 93,
+            "total": 10606
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 792,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20257,
+          "cached": 17964,
+          "uncached": 2293,
+          "output": 348,
+          "total": 20605
+        },
+        "records": [
+          {
+            "input": 9963,
+            "cached": 8192,
+            "uncached": 1771,
+            "output": 287,
+            "total": 10250
+          },
+          {
+            "input": 10294,
+            "cached": 9772,
+            "uncached": 522,
+            "output": 61,
+            "total": 10355
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 732,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 19,
+      "type": "diagnostics",
+      "round": 5,
+      "order": [
+        "base",
+        "candidate"
+      ],
+      "base": {
+        "usage": {
+          "input": 20267,
+          "cached": 17951,
+          "uncached": 2316,
+          "output": 270,
+          "total": 20537
+        },
+        "records": [
+          {
+            "input": 9936,
+            "cached": 8192,
+            "uncached": 1744,
+            "output": 199,
+            "total": 10135
+          },
+          {
+            "input": 10331,
+            "cached": 9759,
+            "uncached": 572,
+            "output": 71,
+            "total": 10402
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 588,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 20115,
+          "cached": 17951,
+          "uncached": 2164,
+          "output": 275,
+          "total": 20390
+        },
+        "records": [
+          {
+            "input": 9925,
+            "cached": 8192,
+            "uncached": 1733,
+            "output": 221,
+            "total": 10146
+          },
+          {
+            "input": 10190,
+            "cached": 9759,
+            "uncached": 431,
+            "output": 54,
+            "total": 10244
+          }
+        ],
+        "childRecords": [],
+        "commands": 1,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 528,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    },
+    {
+      "number": 20,
+      "type": "release",
+      "round": 5,
+      "order": [
+        "candidate",
+        "base"
+      ],
+      "base": {
+        "usage": {
+          "input": 33873,
+          "cached": 29789,
+          "uncached": 4084,
+          "output": 359,
+          "total": 34232
+        },
+        "records": [
+          {
+            "input": 9822,
+            "cached": 8192,
+            "uncached": 1630,
+            "output": 81,
+            "total": 9903
+          },
+          {
+            "input": 11838,
+            "cached": 9762,
+            "uncached": 2076,
+            "output": 182,
+            "total": 12020
+          },
+          {
+            "input": 12213,
+            "cached": 11835,
+            "uncached": 378,
+            "output": 96,
+            "total": 12309
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 260,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      },
+      "candidate": {
+        "usage": {
+          "input": 40984,
+          "cached": 38582,
+          "uncached": 2402,
+          "output": 383,
+          "total": 41367
+        },
+        "records": [
+          {
+            "input": 9819,
+            "cached": 8192,
+            "uncached": 1627,
+            "output": 71,
+            "total": 9890
+          },
+          {
+            "input": 10214,
+            "cached": 9762,
+            "uncached": 452,
+            "output": 182,
+            "total": 10396
+          },
+          {
+            "input": 10420,
+            "cached": 10211,
+            "uncached": 209,
+            "output": 67,
+            "total": 10487
+          },
+          {
+            "input": 10531,
+            "cached": 10417,
+            "uncached": 114,
+            "output": 63,
+            "total": 10594
+          }
+        ],
+        "childRecords": [],
+        "commands": 2,
+        "edits": 1,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 236,
+        "commandSeen": true,
+        "answer": true,
+        "tests": true,
+        "patch": true,
+        "valid": true,
+        "stage": "complete"
+      }
+    }
+  ],
+  "traces": [
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10012,
+              "cached": 8192,
+              "uncached": 1820,
+              "output": 200,
+              "total": 10212
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10407,
+              "cached": 9752,
+              "uncached": 655,
+              "output": 62,
+              "total": 10469
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 495,
+                "tokens": 185,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10022,
+              "cached": 8192,
+              "uncached": 1830,
+              "output": 209,
+              "total": 10231
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10275,
+              "cached": 9763,
+              "uncached": 512,
+              "output": 54,
+              "total": 10329
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9985,
+              "cached": 8192,
+              "uncached": 1793,
+              "output": 276,
+              "total": 10261
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10513,
+              "cached": 9783,
+              "uncached": 730,
+              "output": 99,
+              "total": 10612
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 725,
+                "tokens": 242,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9985,
+              "cached": 8192,
+              "uncached": 1793,
+              "output": 310,
+              "total": 10295
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10339,
+              "cached": 9794,
+              "uncached": 545,
+              "output": 97,
+              "total": 10436
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9936,
+              "cached": 8192,
+              "uncached": 1744,
+              "output": 186,
+              "total": 10122
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10317,
+              "cached": 9759,
+              "uncached": 558,
+              "output": 68,
+              "total": 10385
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 491,
+                "tokens": 185,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9914,
+              "cached": 8192,
+              "uncached": 1722,
+              "output": 186,
+              "total": 10100
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10144,
+              "cached": 9748,
+              "uncached": 396,
+              "output": 54,
+              "total": 10198
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9844,
+              "cached": 8192,
+              "uncached": 1652,
+              "output": 91,
+              "total": 9935
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 11552,
+              "cached": 9784,
+              "uncached": 1768,
+              "output": 166,
+              "total": 11718
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 5353,
+                "tokens": 1607,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 11917,
+              "cached": 11549,
+              "uncached": 368,
+              "output": 103,
+              "total": 12020
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 493,
+                "tokens": 189,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9819,
+              "cached": 8192,
+              "uncached": 1627,
+              "output": 73,
+              "total": 9892
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10236,
+              "cached": 9762,
+              "uncached": 474,
+              "output": 203,
+              "total": 10439
+            },
+            "outputs": [
+              {
+                "tool": "search",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 1149,
+                "tokens": 334,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10483,
+              "cached": 10233,
+              "uncached": 250,
+              "output": 67,
+              "total": 10550
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 106,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10023,
+              "cached": 8192,
+              "uncached": 1831,
+              "output": 201,
+              "total": 10224
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10416,
+              "cached": 9763,
+              "uncached": 653,
+              "output": 87,
+              "total": 10503
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 495,
+                "tokens": 182,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10000,
+              "cached": 8192,
+              "uncached": 1808,
+              "output": 246,
+              "total": 10246
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10270,
+              "cached": 9741,
+              "uncached": 529,
+              "output": 145,
+              "total": 10415
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 49,
+                "tokens": 14,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10458,
+              "cached": 10267,
+              "uncached": 191,
+              "output": 65,
+              "total": 10523
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 97,
+                "tokens": 33,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9974,
+              "cached": 8192,
+              "uncached": 1782,
+              "output": 265,
+              "total": 10239
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10489,
+              "cached": 9772,
+              "uncached": 717,
+              "output": 92,
+              "total": 10581
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 724,
+                "tokens": 240,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9974,
+              "cached": 8192,
+              "uncached": 1782,
+              "output": 287,
+              "total": 10261
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10305,
+              "cached": 9783,
+              "uncached": 522,
+              "output": 58,
+              "total": 10363
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9925,
+              "cached": 8192,
+              "uncached": 1733,
+              "output": 199,
+              "total": 10124
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10148,
+              "cached": 9748,
+              "uncached": 400,
+              "output": 63,
+              "total": 10211
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 49,
+                "tokens": 14,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10405,
+              "cached": 10145,
+              "uncached": 260,
+              "output": 68,
+              "total": 10473
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 496,
+                "tokens": 184,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9914,
+              "cached": 8192,
+              "uncached": 1722,
+              "output": 227,
+              "total": 10141
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10185,
+              "cached": 9748,
+              "uncached": 437,
+              "output": 56,
+              "total": 10241
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9811,
+              "cached": 8192,
+              "uncached": 1619,
+              "output": 85,
+              "total": 9896
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 12082,
+              "cached": 9751,
+              "uncached": 2331,
+              "output": 161,
+              "total": 12243
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 7006,
+                "tokens": 2176,
+                "oversized": true
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 12434,
+              "cached": 12079,
+              "uncached": 355,
+              "output": 79,
+              "total": 12513
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 493,
+                "tokens": 181,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9841,
+              "cached": 8192,
+              "uncached": 1649,
+              "output": 69,
+              "total": 9910
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10234,
+              "cached": 9784,
+              "uncached": 450,
+              "output": 165,
+              "total": 10399
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 1119,
+                "tokens": 314,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10443,
+              "cached": 10231,
+              "uncached": 212,
+              "output": 51,
+              "total": 10494
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 106,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10023,
+              "cached": 8192,
+              "uncached": 1831,
+              "output": 199,
+              "total": 10222
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10417,
+              "cached": 9763,
+              "uncached": 654,
+              "output": 70,
+              "total": 10487
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 495,
+                "tokens": 185,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10022,
+              "cached": 0,
+              "uncached": 10022,
+              "output": 244,
+              "total": 10266
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10310,
+              "cached": 9763,
+              "uncached": 547,
+              "output": 57,
+              "total": 10367
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9985,
+              "cached": 0,
+              "uncached": 9985,
+              "output": 281,
+              "total": 10266
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10290,
+              "cached": 9783,
+              "uncached": 507,
+              "output": 100,
+              "total": 10390
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 49,
+                "tokens": 14,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10673,
+              "cached": 10287,
+              "uncached": 386,
+              "output": 99,
+              "total": 10772
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 861,
+                "tokens": 273,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9952,
+              "cached": 8192,
+              "uncached": 1760,
+              "output": 266,
+              "total": 10218
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10262,
+              "cached": 9761,
+              "uncached": 501,
+              "output": 84,
+              "total": 10346
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9947,
+              "cached": 0,
+              "uncached": 9947,
+              "output": 193,
+              "total": 10140
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10334,
+              "cached": 9770,
+              "uncached": 564,
+              "output": 68,
+              "total": 10402
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 491,
+                "tokens": 184,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9925,
+              "cached": 8192,
+              "uncached": 1733,
+              "output": 260,
+              "total": 10185
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10228,
+              "cached": 9759,
+              "uncached": 469,
+              "output": 54,
+              "total": 10282
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 97,
+                "tokens": 33,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9822,
+              "cached": 0,
+              "uncached": 9822,
+              "output": 75,
+              "total": 9897
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10515,
+              "cached": 9762,
+              "uncached": 753,
+              "output": 177,
+              "total": 10692
+            },
+            "outputs": [
+              {
+                "tool": "search",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 2155,
+                "tokens": 608,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10716,
+              "cached": 10512,
+              "uncached": 204,
+              "output": 99,
+              "total": 10815
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 49,
+                "tokens": 14,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 4,
+            "usage": {
+              "input": 11035,
+              "cached": 10713,
+              "uncached": 322,
+              "output": 82,
+              "total": 11117
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 590,
+                "tokens": 210,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9819,
+              "cached": 8192,
+              "uncached": 1627,
+              "output": 70,
+              "total": 9889
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10233,
+              "cached": 9762,
+              "uncached": 471,
+              "output": 189,
+              "total": 10422
+            },
+            "outputs": [
+              {
+                "tool": "search",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 1149,
+                "tokens": 334,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10466,
+              "cached": 10230,
+              "uncached": 236,
+              "output": 58,
+              "total": 10524
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 106,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10012,
+              "cached": 8192,
+              "uncached": 1820,
+              "output": 209,
+              "total": 10221
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10413,
+              "cached": 9752,
+              "uncached": 661,
+              "output": 63,
+              "total": 10476
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 495,
+                "tokens": 182,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10033,
+              "cached": 8192,
+              "uncached": 1841,
+              "output": 265,
+              "total": 10298
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10342,
+              "cached": 9774,
+              "uncached": 568,
+              "output": 45,
+              "total": 10387
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9985,
+              "cached": 8192,
+              "uncached": 1793,
+              "output": 278,
+              "total": 10263
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10515,
+              "cached": 9783,
+              "uncached": 732,
+              "output": 103,
+              "total": 10618
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 725,
+                "tokens": 242,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9974,
+              "cached": 8192,
+              "uncached": 1782,
+              "output": 321,
+              "total": 10295
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10338,
+              "cached": 9783,
+              "uncached": 555,
+              "output": 77,
+              "total": 10415
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 97,
+                "tokens": 33,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9925,
+              "cached": 0,
+              "uncached": 9925,
+              "output": 192,
+              "total": 10117
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10310,
+              "cached": 9748,
+              "uncached": 562,
+              "output": 69,
+              "total": 10379
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 491,
+                "tokens": 183,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9914,
+              "cached": 8192,
+              "uncached": 1722,
+              "output": 183,
+              "total": 10097
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10133,
+              "cached": 9748,
+              "uncached": 385,
+              "output": 54,
+              "total": 10187
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 78,
+                "tokens": 26,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9822,
+              "cached": 8192,
+              "uncached": 1630,
+              "output": 93,
+              "total": 9915
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 12318,
+              "cached": 9762,
+              "uncached": 2556,
+              "output": 149,
+              "total": 12467
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 7760,
+                "tokens": 2393,
+                "oversized": true
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 12663,
+              "cached": 12315,
+              "uncached": 348,
+              "output": 95,
+              "total": 12758
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 500,
+                "tokens": 186,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9830,
+              "cached": 8192,
+              "uncached": 1638,
+              "output": 68,
+              "total": 9898
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10277,
+              "cached": 9773,
+              "uncached": 504,
+              "output": 164,
+              "total": 10441
+            },
+            "outputs": [
+              {
+                "tool": "search",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 1250,
+                "tokens": 369,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10485,
+              "cached": 10274,
+              "uncached": 211,
+              "output": 59,
+              "total": 10544
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 106,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10023,
+              "cached": 8192,
+              "uncached": 1831,
+              "output": 192,
+              "total": 10215
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10410,
+              "cached": 9763,
+              "uncached": 647,
+              "output": 70,
+              "total": 10480
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 495,
+                "tokens": 185,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 10022,
+              "cached": 8192,
+              "uncached": 1830,
+              "output": 244,
+              "total": 10266
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10310,
+              "cached": 9763,
+              "uncached": 547,
+              "output": 57,
+              "total": 10367
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9985,
+              "cached": 8192,
+              "uncached": 1793,
+              "output": 277,
+              "total": 10262
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10513,
+              "cached": 9783,
+              "uncached": 730,
+              "output": 93,
+              "total": 10606
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 725,
+                "tokens": 241,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9963,
+              "cached": 8192,
+              "uncached": 1771,
+              "output": 287,
+              "total": 10250
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10294,
+              "cached": 9772,
+              "uncached": 522,
+              "output": 61,
+              "total": 10355
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9936,
+              "cached": 8192,
+              "uncached": 1744,
+              "output": 199,
+              "total": 10135
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10331,
+              "cached": 9759,
+              "uncached": 572,
+              "output": 71,
+              "total": 10402
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 498,
+                "tokens": 186,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9925,
+              "cached": 8192,
+              "uncached": 1733,
+              "output": 221,
+              "total": 10146
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10190,
+              "cached": 9759,
+              "uncached": 431,
+              "output": 54,
+              "total": 10244
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 104,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "base": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9822,
+              "cached": 8192,
+              "uncached": 1630,
+              "output": 81,
+              "total": 9903
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 11838,
+              "cached": 9762,
+              "uncached": 2076,
+              "output": 182,
+              "total": 12020
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 6225,
+                "tokens": 1925,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 12213,
+              "cached": 11835,
+              "uncached": 378,
+              "output": 96,
+              "total": 12309
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 493,
+                "tokens": 183,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      },
+      "candidate": {
+        "encoding": "o200k_base",
+        "partial": false,
+        "duplicateResponses": 0,
+        "unmatchedCalls": 0,
+        "trailingOutputs": 0,
+        "requests": [
+          {
+            "index": 1,
+            "usage": {
+              "input": 9819,
+              "cached": 8192,
+              "uncached": 1627,
+              "output": 71,
+              "total": 9890
+            },
+            "outputs": []
+          },
+          {
+            "index": 2,
+            "usage": {
+              "input": 10214,
+              "cached": 9762,
+              "uncached": 452,
+              "output": 182,
+              "total": 10396
+            },
+            "outputs": [
+              {
+                "tool": "search",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 1119,
+                "tokens": 314,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 3,
+            "usage": {
+              "input": 10420,
+              "cached": 10211,
+              "uncached": 209,
+              "output": 67,
+              "total": 10487
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 49,
+                "tokens": 14,
+                "oversized": false
+              }
+            ]
+          },
+          {
+            "index": 4,
+            "usage": {
+              "input": 10531,
+              "cached": 10417,
+              "uncached": 114,
+              "output": 63,
+              "total": 10594
+            },
+            "outputs": [
+              {
+                "tool": "exec",
+                "matched": true,
+                "failed": false,
+                "duplicate": false,
+                "bytes": 106,
+                "tokens": 34,
+                "oversized": false
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "aggregate": {
+    "scheduled": 20,
+    "attempted": 20,
+    "validPairs": 13,
+    "invalid": [
+      1,
+      5,
+      9,
+      10,
+      12,
+      13,
+      17
+    ],
+    "allAttempts": {
+      "pairs": 20,
+      "base": {
+        "input": 504981,
+        "cached": 415809,
+        "uncached": 89172,
+        "output": 6506,
+        "total": 511487,
+        "commands": 25,
+        "edits": 20,
+        "mcp": 0,
+        "failures": 1,
+        "retries": 0,
+        "sourceBytes": 13075,
+        "responses": 48,
+        "tools": 45,
+        "estimatedCredits": 28.49849,
+        "scheduled": 20,
+        "runs": 20,
+        "passed": 13,
+        "incompleteRecords": 0
+      },
+      "candidate": {
+        "input": 477072,
+        "cached": 422813,
+        "uncached": 54259,
+        "output": 6447,
+        "total": 483519,
+        "commands": 25,
+        "edits": 20,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 12255,
+        "responses": 47,
+        "tools": 45,
+        "estimatedCredits": 21.52693,
+        "scheduled": 20,
+        "runs": 20,
+        "passed": 19,
+        "incompleteRecords": 0
+      },
+      "reductionPct": {
+        "total": 5.467978658304121,
+        "uncached": 39.15242452787871,
+        "output": 0.906855210574854,
+        "responses": 2.0833333333333335,
+        "tools": 0,
+        "credits": 24.462910140151287
+      }
+    },
+    "byType": {
+      "feature": {
+        "pairs": 5,
+        "base": {
+          "input": 102156,
+          "cached": 89753,
+          "uncached": 12403,
+          "output": 1353,
+          "total": 103509,
+          "commands": 5,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 4875,
+          "responses": 10,
+          "tools": 10,
+          "estimatedCredits": 4.73113,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 0,
+          "incompleteRecords": 0
+        },
+        "candidate": {
+          "input": 112064,
+          "cached": 91839,
+          "uncached": 20225,
+          "output": 1631,
+          "total": 113695,
+          "commands": 5,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 4775,
+          "responses": 11,
+          "tools": 10,
+          "estimatedCredits": 6.59439,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 4,
+          "incompleteRecords": 0
+        },
+        "reductionPct": {
+          "total": -9.840690181530109,
+          "uncached": -63.06538740627268,
+          "output": -20.546932742054693,
+          "responses": -10,
+          "tools": 0,
+          "credits": -39.38298038734932
+        }
+      },
+      "bugfix": {
+        "pairs": 5,
+        "base": {
+          "input": 112907,
+          "cached": 91959,
+          "uncached": 20948,
+          "output": 1963,
+          "total": 114870,
+          "commands": 5,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 3960,
+          "responses": 11,
+          "tools": 10,
+          "estimatedCredits": 7.07219,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 4,
+          "incompleteRecords": 0
+        },
+        "candidate": {
+          "input": 101386,
+          "cached": 89853,
+          "uncached": 11533,
+          "output": 1848,
+          "total": 103234,
+          "commands": 5,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 3660,
+          "responses": 10,
+          "tools": 10,
+          "estimatedCredits": 5.05313,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 5,
+          "incompleteRecords": 0
+        },
+        "reductionPct": {
+          "total": 10.1297118481762,
+          "uncached": 44.944624785182356,
+          "output": 5.858380030565461,
+          "responses": 9.090909090909092,
+          "tools": 0,
+          "credits": 28.54928954114638
+        }
+      },
+      "diagnostics": {
+        "pairs": 5,
+        "base": {
+          "input": 111514,
+          "cached": 83505,
+          "uncached": 28009,
+          "output": 1376,
+          "total": 112890,
+          "commands": 5,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 2940,
+          "responses": 11,
+          "tools": 10,
+          "estimatedCredits": 7.81285,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 5,
+          "incompleteRecords": 0
+        },
+        "candidate": {
+          "input": 100472,
+          "cached": 89722,
+          "uncached": 10750,
+          "output": 1349,
+          "total": 101821,
+          "commands": 5,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 2640,
+          "responses": 10,
+          "tools": 10,
+          "estimatedCredits": 4.39622,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 5,
+          "incompleteRecords": 0
+        },
+        "reductionPct": {
+          "total": 9.805120028346177,
+          "uncached": 61.61947945303295,
+          "output": 1.9622093023255813,
+          "responses": 9.090909090909092,
+          "tools": 0,
+          "credits": 43.73090485546248
+        }
+      },
+      "release": {
+        "pairs": 5,
+        "base": {
+          "input": 178404,
+          "cached": 150592,
+          "uncached": 27812,
+          "output": 1814,
+          "total": 180218,
+          "commands": 10,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 1,
+          "retries": 0,
+          "sourceBytes": 1300,
+          "responses": 16,
+          "tools": 15,
+          "estimatedCredits": 8.88232,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 4,
+          "incompleteRecords": 0
+        },
+        "candidate": {
+          "input": 163150,
+          "cached": 151399,
+          "uncached": 11751,
+          "output": 1619,
+          "total": 164769,
+          "commands": 10,
+          "edits": 5,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 1180,
+          "responses": 16,
+          "tools": 15,
+          "estimatedCredits": 5.48319,
+          "scheduled": 5,
+          "runs": 5,
+          "passed": 5,
+          "incompleteRecords": 0
+        },
+        "reductionPct": {
+          "total": 8.572395654152194,
+          "uncached": 57.7484539047893,
+          "output": 10.749724366041896,
+          "responses": 0,
+          "tools": 0,
+          "credits": 38.26849291626512
+        }
+      }
+    },
+    "byOrder": {
+      "base": {
+        "pairs": 10,
+        "base": {
+          "input": 232186,
+          "cached": 195756,
+          "uncached": 36430,
+          "output": 2978,
+          "total": 235164,
+          "commands": 12,
+          "edits": 10,
+          "mcp": 0,
+          "failures": 1,
+          "retries": 0,
+          "sourceBytes": 6793,
+          "responses": 22,
+          "tools": 22,
+          "estimatedCredits": 12.22156,
+          "scheduled": 10,
+          "runs": 10,
+          "passed": 7,
+          "incompleteRecords": 0
+        },
+        "candidate": {
+          "input": 222988,
+          "cached": 191911,
+          "uncached": 31077,
+          "output": 3013,
+          "total": 226001,
+          "commands": 12,
+          "edits": 10,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 6385,
+          "responses": 22,
+          "tools": 22,
+          "estimatedCredits": 11.14751,
+          "scheduled": 10,
+          "runs": 10,
+          "passed": 10,
+          "incompleteRecords": 0
+        },
+        "reductionPct": {
+          "total": 3.896429725638278,
+          "uncached": 14.6939335712325,
+          "output": -1.175285426460712,
+          "responses": 0,
+          "tools": 0,
+          "credits": 8.788157976559457
+        }
+      },
+      "candidate": {
+        "pairs": 10,
+        "base": {
+          "input": 272795,
+          "cached": 220053,
+          "uncached": 52742,
+          "output": 3528,
+          "total": 276323,
+          "commands": 13,
+          "edits": 10,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 6282,
+          "responses": 26,
+          "tools": 23,
+          "estimatedCredits": 16.27693,
+          "scheduled": 10,
+          "runs": 10,
+          "passed": 6,
+          "incompleteRecords": 0
+        },
+        "candidate": {
+          "input": 254084,
+          "cached": 230902,
+          "uncached": 23182,
+          "output": 3434,
+          "total": 257518,
+          "commands": 13,
+          "edits": 10,
+          "mcp": 0,
+          "failures": 0,
+          "retries": 0,
+          "sourceBytes": 5870,
+          "responses": 25,
+          "tools": 23,
+          "estimatedCredits": 10.37942,
+          "scheduled": 10,
+          "runs": 10,
+          "passed": 9,
+          "incompleteRecords": 0
+        },
+        "reductionPct": {
+          "total": 6.805441458003858,
+          "uncached": 56.04641462212279,
+          "output": 2.6643990929705215,
+          "responses": 3.8461538461538463,
+          "tools": 0,
+          "credits": 36.23232390874692
+        }
+      }
+    },
+    "paired": {
+      "pairs": 13,
+      "base": {
+        "input": 329789,
+        "cached": 274999,
+        "uncached": 54790,
+        "output": 4240,
+        "total": 334029,
+        "commands": 17,
+        "edits": 13,
+        "mcp": 0,
+        "failures": 1,
+        "retries": 0,
+        "sourceBytes": 7148,
+        "responses": 31,
+        "tools": 30,
+        "estimatedCredits": 17.94799,
+        "scheduled": 13,
+        "runs": 13,
+        "passed": 13,
+        "incompleteRecords": 0
+      },
+      "candidate": {
+        "input": 314276,
+        "cached": 284837,
+        "uncached": 29439,
+        "output": 4149,
+        "total": 318425,
+        "commands": 17,
+        "edits": 13,
+        "mcp": 0,
+        "failures": 0,
+        "retries": 0,
+        "sourceBytes": 6512,
+        "responses": 31,
+        "tools": 30,
+        "estimatedCredits": 12.88517,
+        "scheduled": 13,
+        "runs": 13,
+        "passed": 13,
+        "incompleteRecords": 0
+      },
+      "reductionPct": {
+        "total": 4.671450682425777,
+        "uncached": 46.26939222485855,
+        "output": 2.1462264150943398,
+        "responses": 0,
+        "tools": 0,
+        "credits": 28.208284047405865
+      }
+    },
+    "bounds": null,
+    "meets40Pct": false,
+    "meets45Pct": false,
+    "meetsTarget": false
+  }
+}

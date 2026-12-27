@@ -12,27 +12,31 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { aggregate, checkReport, empty, metadata as prior, plan, types } from "./check-v314.mjs";
-import { delegatedSeries, measuredSeries, profiles, saveBase, trial } from "./host-v314.mjs";
+import { boundSeries, delegatedSeries, measuredSeries, profiles, saveBase, trial } from "./host-v314.mjs";
 import { isolated, prepare, root, tasks as original } from "./tasks-v314.mjs";
 
+// Bound series use the measured 3.19.0 baseline and an independently
+// reviewed .deploy/<series>/candidate-profile.toml for each candidate.
 // Keep the schedule, isolation and quality checks consistent across versions.
-const series=["--v315","--v316","--v317","--v318","--v319"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
+const series=["--v315","--v316","--v317","--v318","--v319","--v320","--v321","--v322","--v323"].includes(process.argv[2]) ? process.argv[2].slice(2) : "v314";
 const measured=measuredSeries(series);
 const delegated=delegatedSeries(series);
 const tasks=delegated ? (await import("./development-v316.mjs")).maintenance : original;
 const flags=process.argv.slice(series!=="v314"?3:2);
-const inputOnly=series==="v317" && flags[0]==="--input-only";
+const inputOnly=(series==="v317" || boundSeries(series)) && flags[0]==="--input-only";
 if(inputOnly) flags.shift();
-const version=series!=="v314" ? (await import("./check-"+series+".mjs")).metadata : prior;
-const metadata=inputOnly?{...version,mode:"input-only"}:version;
+const checker=series!=="v314" ? await import("./check-"+series+".mjs") : {metadata:prior};
+const metadata=inputOnly ? checker.inputMetadata??{...checker.metadata,mode:"input-only"} : checker.metadata;
 const args=flags.join(" ");
 assert.ok(["","--save-base","--probe","--live","--live --resume","--live --pilot"].includes(args));
 const live=args.startsWith("--live");
+const diagnostic=boundSeries(series) && inputOnly;
+if (diagnostic) assert.ok(live || args==="--probe");
 const shutdown=new AbortController();
 for (const signal of ["SIGINT","SIGTERM","SIGHUP"]) process.on(signal,()=>shutdown.abort());
 if (live) assert.notEqual(process.env.NIX_IR_LOCAL_ONLY,"1");
 assert.deepEqual(tasks.map(t=>t.type),types);
-const dir=join(root,".deploy",series), run=join(dir,"run.json");
+const dir=join(root,".deploy",series), run=join(dir,diagnostic?"input-only.json":"run.json");
 const interrupted=()=>({usage:empty(),records:[],...(delegated?{childRecords:[]}:{} ),commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
   commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"interrupted"});
 
@@ -87,7 +91,10 @@ async function measure(data) {
             const workload = await prepare(ctx,task);
             shutdown.signal.throwIfAborted();
             const capture=measured ? value=>{trace[key]=value;} : undefined;
-            pair[key]=await trial(ctx,key,data,workload,shutdown.signal,capture);
+            const observe=series==="v323" && !diagnostic ? counts=>{
+              console.error(JSON.stringify({pair:pair.number,key,observations:counts}));
+            } : undefined;
+            pair[key]=await trial(ctx,key,data,workload,shutdown.signal,capture,observe);
             await save();
           });
           const {stage,usage,records,commands,commandSeen,tests,patch}=pair[key];
@@ -103,7 +110,18 @@ async function measure(data) {
       const {traces:observations,...usage}=report;
       checkReport(usage,metadata);
       if (!halt && !shutdown.signal.aborted) {
-        if (limit===20) (await import("./check-"+series+".mjs")).verify(report);
+        if (limit===20) {
+          if (boundSeries(series)) {
+            // Reload independently of the saved report, including on resume.
+            // Refuse a changed host, payload, review profile or protocol.
+            const current=diagnostic ? undefined : await profiles(root,series,metadata.versions);
+            if (current) assert.equal(current.host,report.host);
+            const result=checker.verify(report,current?.digests);
+            const {mode,deploymentAllowed,blockedBy}=result;
+            console.error(JSON.stringify({mode,deploymentAllowed,blockedBy,experiment:result.experiment}));
+            if (!deploymentAllowed) process.exitCode=1;
+          } else checker.verify(report);
+        }
         else (await import("./check-v318.mjs")).measuredTools(report);
       }
     } else checkReport(report,metadata);
@@ -128,13 +146,21 @@ async function main() {
       return;
     }
   }
-  const data=await profiles(root,series,metadata.versions);
+  const data=await profiles(root,series,metadata.versions,{inputOnly});
   if(inputOnly) {
     const {contexts}=await import("./context-v317.mjs");
-    data.contexts=live ? await contexts(data,tasks) : new Map();
+    data.contexts=live || diagnostic ? await contexts(data,tasks) : new Map();
   }
   for (const key of ["base","candidate"]) await isolated(ctx=>trial(ctx,key,data));
-  if (!live) console.log(JSON.stringify({verified:true,mode:inputOnly?"input-probe":"probe",host:data.host,digests:data.digests}));
+  if (!live) {
+    const probe={verified:true,mode:inputOnly?"input-probe":"probe",host:data.host,digests:data.digests};
+    if (boundSeries(series)) probe.deploymentAllowed=false;
+    if (diagnostic) probe.sourceBytes=Object.fromEntries(tasks.map(({type,prompt})=>{
+      const {base,candidate}=data.contexts.get(prompt);
+      return [type,{base:Buffer.byteLength(base),candidate:Buffer.byteLength(candidate)}];
+    }));
+    console.log(JSON.stringify(probe));
+  }
   else await measure(data);
 }
 try { await main(); }

@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readFile, readdir, realpath, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, mkdir, open, readFile, readdir, realpath, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -13,7 +14,8 @@ import { versions, model, effort, counts, plus, empty } from "./check-v314.mjs";
 const privateFile = { mode:0o600, flag:"wx" };
 const hookFile = "hooks/hooks.json";
 const id = "nix-ir-local@personal";
-export const measuredSeries = series => series==="v318" || series==="v319";
+export const boundSeries = series => ["v320","v321","v322","v323"].includes(series);
+export const measuredSeries = series => ["v318","v319"].includes(series) || boundSeries(series);
 export const delegatedSeries = series => series==="v316" || series==="v317" || measuredSeries(series);
 
 async function payload(path, version) {
@@ -63,13 +65,21 @@ export async function saveBase(root,ctx,series="v314",pair=versions) {
   await writeFile(join(dir,"base-profile.toml"),config,privateFile);
 }
 
-export async function profiles(root,series="v314",pair=versions) {
+export async function reviewProfiles(root,series,inputOnly) {
+  const dir=join(root,".deploy",series);
+  // Bound runs use only separately supplied review snapshots. The diagnostic
+  // path loads no review sections at all and cannot start a plugin trial.
+  if (boundSeries(series) && inputOnly) return;
+  return {
+    base:await approved(join(dir,"base-profile.toml")),
+    candidate:await approved(boundSeries(series)?join(dir,"candidate-profile.toml"):join(codexHome,"config.toml")),
+  };
+}
+
+export async function profiles(root,series="v314",pair=versions,{inputOnly=false}={}) {
   const host = execFileSync(desktopCLI,["--version"],{stdio:"pipe",encoding:"utf8"}).trim();
   assert.match(host,/^codex-cli \d+\.\d+\.\d+(?:-alpha[.\d]+)?$/u);
-  const config = {
-    base:await approved(join(root,".deploy",series,"base-profile.toml")),
-    candidate:await approved(join(codexHome,"config.toml")),
-  };
+  const config = await reviewProfiles(root,series,inputOnly);
   const base = await payload(join(root,".deploy",series,"base"),pair.base);
   const candidate = await payload(join(root,"dist/plugins/nix-ir-local"),pair.candidate);
   // Reuse only the reviewed launcher paths, and only for otherwise identical
@@ -112,12 +122,30 @@ export async function profiles(root,series="v314",pair=versions) {
     protocol.set("check-v318",await readFile(join(root,"scripts/check-v318.mjs")));
     protocol.set("meter",await readFile(join(root,"dist/optimize/requestTrace.js")));
   }
-  if (series==="v319") {
+  if (series==="v319" || boundSeries(series)) {
     protocol.set("check-v319",await readFile(join(root,"scripts/check-v319.mjs")));
     protocol.set("tokens",await readFile(join(root,"dist/benchmark/tokens.js")));
     protocol.set("dependencies",await readFile(join(root,"pnpm-lock.yaml")));
   }
-  return {delegated,host,base,candidate,config,digests:{base:digest(base),candidate:digest(candidate),protocol:digest(protocol)}};
+  const baseDigest=digest(base);
+  if (boundSeries(series)) {
+    const {assertBaseDigest}=await import("./check-v320.mjs");
+    assertBaseDigest(baseDigest);
+    for (const name of ["check-v320","context-v317","installed-hooks"])
+      protocol.set(name,await readFile(join(root,"scripts",name+".mjs")));
+    if (boundSeries(series) && series!=="v320") protocol.set("check-v321",await readFile(join(root,"scripts/check-v321.mjs")));
+    if (series==="v322" || series==="v323") for (const name of ["check-v322","nonincrease"])
+      protocol.set(name,await readFile(join(root,"scripts",name+".mjs")));
+    if (series==="v323") {
+      for (const name of ["check-v323","exec-observations"])
+        protocol.set(name,await readFile(join(root,"scripts",name+".mjs")));
+      protocol.set("prior-trial",await readFile(join(root,"benchmarks/v3.22-live.json")));
+    }
+    protocol.set("mode",Buffer.from(inputOnly?"input-only":"live"));
+    if (!inputOnly) for (const key of ["base","candidate"])
+      protocol.set(key+"-review",Buffer.from(config[key]));
+  }
+  return {series,delegated,host,base,candidate,config,digests:{base:baseDigest,candidate:digest(candidate),protocol:digest(protocol)}};
 }
 
 async function profile(ctx, key, data, live) {
@@ -158,7 +186,7 @@ export function records(text, thread, turn) {
   return {rows:[...seen.values()],total};
 }
 
-async function native(home,thread,turn,usage,capture) {
+async function native(home,thread,turn,usage,capture,observe) {
   // app-server can flush the file slightly after turn/completed.
   const dir = join(home,"sessions");
   for (let i=0;i<40;i++) {
@@ -179,6 +207,10 @@ async function native(home,thread,turn,usage,capture) {
           if (!done && i<39) { await delay(100); continue; }
           const {traceRequests}=await import("../dist/optimize/requestTrace.js");
           capture(traceRequests(events,thread,turn)??null);
+          if (observe) {
+            const {execObservations}=await import("./exec-observations.mjs");
+            observe(execObservations(events));
+          }
         }
         return result.rows;
       }
@@ -200,7 +232,41 @@ export function verifiedSuite(item, task) {
     new RegExp("Tests\\s+"+task.tests+" passed\\s+\\("+task.tests+"\\)").test(text);
 }
 
-export async function trial(ctx, key, data, task, signal, capture) {
+// Bound runs require evidence from the measured tool as well as a fresh retest.
+// Never interpret arbitrary shell fragments or follow a model-selected path.
+function shellWrapper(command) {
+  return /^(?:\/bin\/)?(?:zsh|bash|sh) -(?:lc|c) (['"])(.*)\1$/u.exec(command);
+}
+
+export async function measuredSuite(item, task, tmp) {
+  if (item.status!=="completed" || item.exitCode!==0 || typeof item.command!=="string" ||
+      item.command.length>1024) return false;
+  const wrapped=shellWrapper(item.command);
+  const cmd=wrapped?.[2]??item.command;
+  if (cmd===task.command) return verifiedSuite(item,task);
+  if (!cmd.startsWith(task.command)) return false;
+  const suffix=cmd.slice(task.command.length);
+  if (String(item.aggregatedOutput??"").trim()) return false;
+  // For a literal null redirect, the isolated retest supplies the exact count.
+  if (/^ *> *\/dev\/null(?: +2>&1)?$/u.test(suffix)) return true;
+  const log=/^ *> *("?)\$TMPDIR\/([a-zA-Z0-9_-]{1,64}\.log)\1(?: +2>&1)?$/u.exec(suffix);
+  if (!log || wrapped?.[1]==='"') return false;
+  let file;
+  try {
+    const path=join(tmp,log[2]);
+    if (await realpath(path)!==path) return false;
+    file=await open(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+    const stat=await file.stat();
+    if (!stat.isFile() || stat.nlink!==1 || !stat.size || stat.size>65536) return false;
+    const {buffer,bytesRead}=await file.read(Buffer.alloc(stat.size+1),0,stat.size+1,0);
+    return bytesRead===stat.size && verifiedSuite({
+      command:task.command,aggregatedOutput:buffer.toString("utf8",0,bytesRead),
+    },task);
+  } catch { return false; }
+  finally { await file?.close(); }
+}
+
+export async function trial(ctx, key, data, task, signal, capture, observe) {
   const {cwd,env} = ctx;
   const home = env.CODEX_HOME;
   // Input-only trials never load a plugin, a trust profile or a hook.
@@ -228,6 +294,7 @@ export async function trial(ctx, key, data, task, signal, capture) {
   const timeout = setTimeout(()=>child.kill("SIGKILL"),task?240000:20000);
   const send = (method,params,id) => child.stdin.write(JSON.stringify({method,params,id})+"\n");
   let stage = "initialize", thread, turn, submissions=0, answered=false, tested;
+  const operations = {requestedChecks:0,reads:0,other:0,exactChecks:0,suiteEvidence:0};
   const spawned=new Set();
   const arm = {usage:empty(),records:[],...(data.delegated?{childRecords:[]}:{}),commands:0,edits:0,mcp:0,failures:0,retries:0,sourceBytes:0,
     commandSeen:false,answer:false,tests:false,patch:false,valid:false,stage:"initialize"};
@@ -299,10 +366,20 @@ export async function trial(ctx, key, data, task, signal, capture) {
           else tested=undefined;
         } else if (item.type==="commandExecution") {
           arm.commands++;
+          if (observe) {
+            const command=typeof item.command==="string" ? item.command : "";
+            if (command.includes(task.command)) {
+              operations.requestedChecks++;
+              if ((shellWrapper(command)?.[2]??command)===task.command) operations.exactChecks++;
+            }
+            else if (/(?:^|[\s'"])(?:cat|rg|grep|sed|head|tail|awk|nl|ls|find)\s/u.test(command)) operations.reads++;
+            else operations.other++;
+          }
           if (item.status!=="completed" || item.exitCode!==0) arm.failures++;
-          else if (item.cwd===cwd && String(item.command).includes(task.command)) {
-            // This records an attempted command only. Count and suite name
-            // are checked independently on the accepted final patch below.
+          else if (item.cwd===cwd && (boundSeries(data.series)
+            ? await measuredSuite(item,task,env.TMPDIR)
+            : String(item.command).includes(task.command))) {
+            if (observe) operations.suiteEvidence++;
             tested=await task.check();
           }
         } else if (item.type==="mcpToolCall") {
@@ -313,7 +390,8 @@ export async function trial(ctx, key, data, task, signal, capture) {
         assert.ok(params.turn.status==="completed" && params.turn.id===turn && submissions===(inputOnly ? 0 : 1));
         arm.answer=answered;
         stage="records";
-        arm.records=await native(home,thread,turn,arm.usage,capture);
+        arm.records=await native(home,thread,turn,arm.usage,capture,
+          observe ? signals=>observe({...signals,...operations}) : undefined);
         if (data.delegated) {
           const {descendants}=await import("./development-v316.mjs");
           const children=await descendants(home,thread,turn,spawned);

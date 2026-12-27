@@ -16,6 +16,7 @@ export type Stats = ReturnType<typeof report>;
 
 const count = z.number().int().nonnegative();
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const nodeWorkflow = hash("node-edit-advice/v1");
 const digest = z.string().regex(/^[0-9a-f]{64}$/u);
 const note = z.string().trim().min(1).max(160).refine(s =>
   !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}<>]/u.test(s) && !isSensitive(s));
@@ -68,6 +69,14 @@ const group = z.enum(["style", "code", "line", "multiple"]);
 export type ContextBudget = {
   group: z.infer<typeof group>; targets: string[]; lookup: number;
 };
+type ReducedContext = {
+  text: string; cost: number; hits: number; targets: string[]; pieces: string[];
+};
+type ContextReference = {
+  session: string; fingerprint: string; cost: number; excerpt?: Omit<ReadBase, "id">;
+  pieces?: string[];
+  narrow?: (seen: ReadonlySet<string>) => ReducedContext | undefined;
+};
 const assistance = z.object({
   requests: count, files: count, hits: count, addedTokens: count,
   reused: count.optional(), omittedTokens: count.optional(),
@@ -91,6 +100,7 @@ const state = metricsFields.extend({
     submittedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
     supplied: count.optional(), context: z.object({
       session: digest, fingerprint: digest, category: group.optional(),
+      pieces: z.array(digest).max(4).optional(),
       paths: z.array(digest).max(4).optional(), readAgain: z.literal(true).optional(),
     }).strict().optional(),
     withheld: z.literal(true).optional(),
@@ -272,27 +282,55 @@ export class Project {
   }
   // Only reuse previously delivered excerpts from a completed turn in
   // this session. A reference never becomes a new base or extends its TTL.
+  // This marker denotes advice followed by tool activity, not a successful edit
+  // or proof of current file contents. Never use it for read substitution.
+  async recentNodeWork(key: string, session: string) {
+    const now = Date.now(), id = hash(session);
+    return (await this.load(key)).permits.some(p => p.key !== key && !p.denied && !p.delegatedAt &&
+      p.supplied === 0 && p.context?.session === id && p.context.fingerprint === nodeWorkflow &&
+      !!p.submittedAt && !!p.postAt && p.postAt >= p.submittedAt && p.postAt <= now &&
+      p.expires > now && now - p.submittedAt < 600_000);
+  }
   async supply(key: string, files: number, hits: number, addedTokens: number,
-    reference?: { session: string; fingerprint: string; cost: number; excerpt?: Omit<ReadBase, "id"> }, budget?: ContextBudget) {
+    reference?: ContextReference, budget?: ContextBudget, nodeSession?: string) {
     const choice = await this.edit(s => {
       const now = Date.now();
       const p = s.permits.find(p => p.key === key && p.expires > now);
       if (!p || p.settled || p.denied || p.withheld || p.supplied !== undefined || !p.submittedAt) return noWrite;
       const session = reference && hash(reference.session);
-      const reuse = !!(reference && session && files && reference.cost < addedTokens &&
-        s.permits.some(other => other.key !== key && other.settled && !other.denied && !!other.supplied &&
-          other.context?.session === session && other.context.fingerprint === reference.fingerprint &&
-          !!other.submittedAt && other.submittedAt <= p.submittedAt! && other.submittedAt <= now &&
-          now - other.submittedAt < 10 * 60 * 1000 && other.expires > now));
+      const prior = reference && session && files ? s.permits.flatMap(other =>
+        other.key !== key && other.settled && !other.denied && !!other.supplied &&
+        other.context?.session === session && !!other.submittedAt && other.submittedAt <= p.submittedAt! &&
+        other.submittedAt <= now && now - other.submittedAt < 10 * 60 * 1000 && other.expires > now
+          ? [{ ...other.context, saved: other.autoSaved, files: other.supplied }] : []) : [];
+      const reuse = reference && reference.cost < addedTokens &&
+        prior.some(r => r.fingerprint === reference.fingerprint);
+      // Recheck live receipts under the same lock as admission. A compaction
+      // or a denied turn cannot supply the basis for a later reduction.
+      const partial = !reuse && prior.length && reference?.narrow
+        ? reference.narrow(new Set(prior.flatMap(r => r.pieces ?? []))) : undefined;
+      const cost = partial?.cost ?? addedTokens;
       const a = s.assistance ??= { requests: 0, files: 0, hits: 0, addedTokens: 0 };
       if (!reuse && budget) {
-        if (addedTokens > contextLimit(s, now, budget)) {
+        // Back off for one exact file in this session after two consecutive
+        // completed deliveries that prompted another read with zero measured
+        // savings. A fresh request can still use ordinary tools, and a cheap
+        // reference is never suppressed. Omitted turns cannot renew the pause.
+        const target = budget.targets.length === 1 && hash(budget.targets[0]);
+        const recent = target && !partial && files === 1 && reference?.pieces?.length === 1
+          ? prior.filter(r => r.files === 1 && r.category === budget.group && r.pieces?.length === 1 &&
+              r.paths?.length === 1 && r.paths[0] === target).slice(-2)
+          : [];
+        const pause = recent.length === 2 && recent.every(r => r.readAgain && r.saved === 0);
+        if (pause || cost > contextLimit(s, now, budget)) {
           p.withheld = true;
           a.withheld = (a.withheld ?? 0) + 1;
           return "withheld" as const;
         }
       }
-      p.supplied = reuse ? 0 : files;
+      p.supplied = reuse ? 0 : partial?.targets.length ?? files;
+      if (nodeSession && !files && !reference)
+        p.context = { session: hash(nodeSession), fingerprint: nodeWorkflow };
       a.requests++;
       if (reuse && reference) {
         a.reused = (a.reused ?? 0) + 1;
@@ -300,14 +338,21 @@ export class Project {
         a.addedTokens += reference.cost;
         return "reference" as const;
       }
-      if (reference && session && files) p.context = {
-        session, fingerprint: reference.fingerprint,
-        ...(budget && { category: budget.group, paths: budget.targets.map(hash) }),
+      if (reference && session && p.supplied) p.context = {
+        // An omitted section must never be certified again by a new receipt.
+        session, fingerprint: partial ? hash("partial:" + key) : reference.fingerprint,
+        pieces: partial?.pieces ?? reference.pieces,
+        ...(budget && { category: budget.group, paths: (partial?.targets ?? budget.targets).map(hash) }),
       };
-      if (session && files && reference?.excerpt) addBase(s, key, session, now, reference.excerpt);
-      a.files += files;
-      a.hits += hits;
-      a.addedTokens += addedTokens;
+      if (!partial && session && files && reference?.excerpt) addBase(s, key, session, now, reference.excerpt);
+      a.files += p.supplied;
+      a.hits += partial?.hits ?? hits;
+      a.addedTokens += cost;
+      if (partial) {
+        a.reused = (a.reused ?? 0) + 1;
+        a.omittedTokens = (a.omittedTokens ?? 0) + addedTokens - cost;
+        return { additionalContext: partial.text };
+      }
       return "full" as const;
     }, key);
     return choice === noWrite || choice === "withheld" ? undefined : choice;
