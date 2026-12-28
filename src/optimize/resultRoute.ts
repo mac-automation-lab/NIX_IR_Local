@@ -5,7 +5,8 @@ import { delegation, delegationDigest, implicitParents, type Binding } from "../
 import { safeReadOperand } from "./focus.js";
 import { delegatedRequest } from "./usage.js";
 import { canFold } from "./logs.js";
-import { active, Project } from "./project.js";
+import { resumedRequest } from "./resume.js";
+import { active, Project, turnKey } from "./project.js";
 
 // A parent never gains a new permit. Look up the exact session/turn receipt,
 // including denials, and never fall through a more specific receipt.
@@ -72,15 +73,32 @@ export function resultScope(root: string, owner: Binding, cwd: string) {
   return { accepts, releaseAccepts, valid };
 }
 
-// Missing UserPromptSubmit is never enough to authorize a result. A
-// pairing must pre-exist and the host must substantiate this active turn.
+// A missing submission is never sufficient. Require either a proven
+// interruption of an authorized turn or an explicit delegation pairing.
 // No new model request, working-set prefetch, memo or file action occurs.
 export async function resultAccess(root: string, cwd: string, local: Binding, key: string,
   session: string, turn: string) {
   const direct = await resultOwner(root, cwd, local, key);
   const prior = direct && await new Project(root, direct).evidence(key);
-  if (direct && prior?.state === "observed" && !prior.delegatedAt)
+  if (direct && prior?.state === "observed" && !prior.delegatedAt && !prior.resumedAt)
     return { binding: direct, valid: async () => true };
+  const proof = await resumedRequest(session, turn);
+  if (proof) {
+    const previous = turnKey({session_id:session, turn_id:proof.previous});
+    const binding = await active(root, proof.cwd);
+    if (!previous || !binding || !await inScope(root,binding,proof.cwd) ||
+        (direct && !isDeepStrictEqual(direct,binding)) || !await inScope(root,binding,cwd)) return;
+    const project = new Project(root, binding);
+    // Parallel tool callbacks may race to recover the same key.
+    if (prior?.state === "observed" && prior.resumedAt) {
+      if (!prior.eligible) return;
+    } else if (!await project.resume(previous, key, proof)) {
+      const other = await project.evidence(key);
+      if (other.state !== "observed" || !other.resumedAt || !other.eligible) return;
+    }
+    return { binding, valid: async () => isDeepStrictEqual(binding, await active(root,proof.cwd)) };
+  }
+  if (prior?.state === "observed" && prior.resumedAt) return;
   const pair = await delegation(root, session);
   if (!pair) return;
   const request = await delegatedRequest(session, turn);
@@ -91,7 +109,8 @@ export async function resultAccess(root: string, cwd: string, local: Binding, ke
   const valid = async () => await delegation(root, session) === pair;
   if (!await valid()) return;
   if (prior?.state !== "observed") {
-    await new Project(root, binding).permit(key, true, "raw_requested", session, true);
+    const verify = /^\[NIX-IR verify\](?=\s|$)/u.test(request.prompt);
+    await new Project(root, binding).permit(key, true, "raw_requested", session, true, verify);
   }
   return { binding, valid };
 }

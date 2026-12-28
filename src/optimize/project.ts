@@ -8,6 +8,7 @@ import { compressionEnabled, lookup, optimizationEnabled, v3Enabled, type Bindin
 import { isSensitive } from "../compress/rules.js";
 import { IRFailure } from "../schema/safety.js";
 import { isExcerptBase } from "./excerptReads.js";
+import type { ResumeProof } from "./resume.js";
 import { VERSION } from "../version.js";
 import { emptyCounters, report, skipReason, statsSchema, tally, type ReadKind, type SkipReason } from "./metrics.js";
 
@@ -97,7 +98,7 @@ const state = metricsFields.extend({
   permits: z.array(z.object({
     key: digest, expires: count, denied: z.literal(true).optional(),
     reason: denial.optional(),
-    submittedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
+    submittedAt: count.optional(), resumedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
     supplied: count.optional(), context: z.object({
       session: digest, fingerprint: digest, category: group.optional(),
       pieces: z.array(digest).max(4).optional(),
@@ -107,7 +108,7 @@ const state = metricsFields.extend({
     // Undefined denotes a pre-upgrade receipt. A zero is a measured zero.
     autoSaved: count.optional(), settled: z.literal(true).optional(),
   }).strict().refine(p => (!p.reason || p.denied) &&
-    (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.delegatedAt) !== undefined))).max(48),
+    (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.resumedAt ?? p.delegatedAt) !== undefined))).max(48),
 }).strict().refine(validMatch);
 type State = z.infer<typeof state>;
 
@@ -249,13 +250,13 @@ export class Project {
       ...(test && { verificationHooks: { ...test.stats, assistance: test.assistance,
         matched: test.matched ?? null, lastModel: test.lastModel ?? null } }) };
   }
-  async rememberModel(key: string, value: LastModel) {
+  async rememberModel(key: string, value: LastModel, shell = false) {
     if (!model.safeParse(value).success || value.at > Date.now()) return;
     // A completion can be discovered on a later day. Check the host's actual
     // completion time against this receipt, not the time of this lookup. A
     // replay with an evicted key cannot match a newly issued, later receipt.
-    const find = (s: State) => s.permits.find(p => p.key === key && !p.settled &&
-      (p.submittedAt ?? p.delegatedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
+    const find = (s: State) => s.permits.find(p => p.key === key && !p.settled && (!shell || !!p.postAt) &&
+      (p.submittedAt ?? p.resumedAt ?? p.delegatedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
     if (!find(await this.load(key))) return;
     await this.edit(s => {
       const receipt = find(s);
@@ -488,6 +489,26 @@ export class Project {
         ...(enabled ? {} : { denied: true, reason }) });
     }, key, verify);
   }
+  // A resumed task gets a fresh read cache and a separate usage delta. The
+  // original receipt determines the store, denial and absolute expiry.
+  async resume(previous: string, key: string, proof: ResumeProof) {
+    const base = await location(this.root, this.project, false);
+    const origin = await profile(base, previous);
+    const verify = origin.path.endsWith(verificationSuffix);
+    const result = await this.edit(s => {
+      const now = Date.now();
+      const prior = s.permits.find(p => p.key === previous);
+      const since = prior?.submittedAt ?? prior?.resumedAt;
+      if (!prior || !since || prior.delegatedAt || prior.settled || prior.denied ||
+          since < proof.started - 1000 || since > proof.interrupted || prior.expires <= now ||
+          (prior.postAt ?? 0) > proof.interrupted || s.permits.some(p => p.key === key)) return noWrite;
+      s.permits = s.permits.filter(p => p.expires > now);
+      if (s.permits.length >= 48) s.permits.shift();
+      s.permits.push({ key, resumedAt: now, expires: prior.expires, autoSaved: 0 });
+      return true;
+    }, key, verify);
+    return result === true;
+  }
   async allowed(key: string) {
     return (await this.load(key)).permits.some(p => p.key === key && !p.denied && !p.settled && p.expires > Date.now());
   }
@@ -509,8 +530,9 @@ export class Project {
 
   async evidence(key: string) {
     const receipt = (await this.load(key)).permits.find(p => p.key === key && p.expires > Date.now());
-    if (!receipt?.submittedAt && !receipt?.delegatedAt) return { state: "unconfirmed" as const };
+    if (!receipt?.submittedAt && !receipt?.resumedAt && !receipt?.delegatedAt) return { state: "unconfirmed" as const };
     return { state: "observed" as const, submittedAt: receipt.submittedAt,
+      ...(receipt.resumedAt && { resumedAt: receipt.resumedAt }),
       ...(receipt.delegatedAt && { delegatedAt: receipt.delegatedAt }), firstBashAt: receipt.postAt ?? null,
       eligible: !receipt.denied, automaticFolds: receipt.folded ?? 0,
       ...(receipt.denied && receipt.reason && { denialReason: receipt.reason }),
@@ -610,11 +632,43 @@ export async function dashboardDetails(root: string, history = false) {
   return { ...await collect(root, rows, history), rows };
 }
 
+// Derive a warning only from a host task with an actual shell call.
+// This diagnostic is never a permit and cannot settle usage.
+const health = z.object({
+  at: count.positive(), state: z.enum(["missingSubmission", "missingResult", "recovered", "active", "protected"]),
+}).strict();
+export type HookHealth = z.infer<typeof health>;
+async function readHealth(path: string) {
+  const item = health.safeParse(await readProfile(path + ".health", 256).catch(() => undefined));
+  if (item.success && item.data.at <= Date.now()) return item.data;
+}
+export async function noteHookHealth(root: string, binding: Binding, key: string, at: number) {
+  const path = await location(root,binding,false);
+  if (at > Date.now() || at < Date.now() - 14_400_000) return false;
+  // Never create projects from rollout discovery. Test tasks have separate
+  // receipts, including resumptions, and cannot silence a production warning.
+  const visible = state.safeParse(await readProfile(path).catch(() => undefined));
+  if (!visible.success || !visible.data.permits.length) return false;
+  const prior = await readHealth(path);
+  if (prior && prior.at >= at) return false;
+  const receipt = visible.data.permits.find(r => r.key === key);
+  if (!receipt && (await read(path + verificationSuffix)).permits.some(r => r.key === key)) return false;
+  if (receipt?.delegatedAt || !visible.data.permits.some(r => (r.submittedAt ?? r.resumedAt ?? Infinity) <= at)) return false;
+  const status: HookHealth = { at, state: !receipt ? "missingSubmission" : !receipt.postAt ?
+    "missingResult" : receipt.denied ? "protected" : receipt.resumedAt ? "recovered" : "active" };
+  const temp = path + "." + randomUUID();
+  try {
+    await writeFile(temp, JSON.stringify(health.parse(status)), {flag:"wx",mode:0o600});
+    await rename(temp,path+".health");
+  } finally { await rm(temp,{force:true}); }
+  return true;
+}
+
 // Composer-only diagnostics and input times. Read by the full
 // validated filename, never a path supplied by the UI or its short display ID.
 export async function menuActivity(root: string, rows: DashboardRow[]) {
   type Activity = { commands: number; reason?: string; count: number };
-  const result = new Map<string, { activity?: Activity; submissions?: number[] }>();
+  const result = new Map<string, { activity?: Activity; submissions?: number[]; health?: HookHealth }>();
   const ids = new Set(rows.map(row => row.id));
   if (!ids.size) return result;
   const now = Date.now();
@@ -639,7 +693,13 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
       p.submittedAt && !p.delegatedAt && p.submittedAt <= now && p.expires > now &&
       p.expires <= p.submittedAt + 14_400_000 ? [p.submittedAt] : []
     ).sort((a, b) => b - a).slice(0, 5);
-    const inputs = submissions?.length ? { submissions } : {};
+    const recorded = await readHealth(join(dir,file));
+    const newest = state.safeParse(raw).data?.permits
+      .filter(r => r.postAt && !r.delegatedAt && r.postAt > (recorded?.at ?? 0) && r.postAt <= now)
+      .sort((a,b) => b.postAt! - a.postAt!)[0];
+    const live: HookHealth | undefined = newest ? {at:newest.postAt!,
+      state:newest.denied ? "protected" : newest.resumedAt ? "recovered" : "active"} : recorded;
+    const inputs = { ...(submissions?.length && { submissions }), ...(live && {health: live}) };
     const stats = report(item.data.stats);
     if (stats.folds) { result.set(id, inputs); continue; }
     const { commands, reasons } = stats.auto;
@@ -654,7 +714,7 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
 // An old receipt without its own delta can only prove a measured zero if it
 // observed a result and never folded one. Keep diagnostics and sync aligned.
 export function pendingSince(p: State["permits"][number]) {
-  const since = p.submittedAt ?? p.delegatedAt;
+  const since = p.submittedAt ?? p.resumedAt ?? p.delegatedAt;
   const zero = !p.folded && p.submittedAt && p.postAt && p.submittedAt <= p.postAt;
   if (p.settled || !since || (p.autoSaved === undefined && !zero) || since > p.expires) return;
   return since;
@@ -712,8 +772,8 @@ export async function usageAudit(root: string, binding: Binding, verify = false)
   }
   const [submit, post] = await Promise.all([stamp("submit"), stamp("post")]);
   return { live, stats: report(stats), matched, lastModel, assistance, submit, post,
-    receipts: permits.map(({ key, submittedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied }) =>
-      ({ key, submittedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied })) };
+    receipts: permits.map(({ key, submittedAt, resumedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied }) =>
+      ({ key, submittedAt, resumedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied })) };
 }
 
 async function privateDir(path: string) {

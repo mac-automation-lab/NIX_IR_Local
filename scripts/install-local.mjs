@@ -98,7 +98,7 @@ async function status() {
   for (let i = 0; i < 10; i++) {
     if (running()) {
       const text = run(binary, ["--status"]).split("\n")[0];
-      if (text.includes("권한 필요") || text.includes("메뉴 막대의 NIX")) return "access";
+      if (text.includes("권한 필요") || text.includes("메뉴 막대의 ")) return "access";
       if (text.includes("작동 중")) return "active";
       if (text.includes("ChatGPT 대기 중")) return "waiting-for-app";
       if (text.includes("일시 정지")) return "paused";
@@ -154,7 +154,8 @@ export async function install(backup, state, ops = actions) {
   async function waitFor(phase, message) {
     state.phase = phase;
     await save(backup, state);
-    return { status: "waiting", phase, message, resume: "node scripts/install-local.mjs --resume " + backup.id };
+    const resume = process.env.NIX_IR_BREW === "1" ? "nix-ir-local resume " : "node scripts/install-local.mjs --resume ";
+    return { status: "waiting", phase, message, resume: resume + backup.id };
   }
   try {
     if (state.phase === "new") {

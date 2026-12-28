@@ -20,8 +20,21 @@ const binary = "Contents/MacOS/NixComposer";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: cmd === "/usr/bin/swiftc" ? 180000 : 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
-const version = "3.12.0";
+const { composerVersion: version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+async function buildIcon(out) {
+  const temp = await mkdtemp(join(tmpdir(), "nix-icon-"));
+  try {
+    const generator = join(temp, "render");
+    const icons = join(temp, "Composer.iconset");
+    run("/usr/bin/swiftc", ["-parse-as-library", "macos/Skull.swift", "scripts/composer-icon.swift", "-o", generator]);
+    run(generator, [icons]);
+    run("/usr/bin/iconutil", ["-c", "icns", "-o", join(out, "Resources/Composer.icns"), icons]);
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
 
 async function build() {
   run(process.execPath, ["scripts/build-plugin.mjs"]);
@@ -29,6 +42,7 @@ async function build() {
   await rm(app, { recursive: true, force: true });
   await mkdir(join(out, "MacOS"), { recursive: true });
   await mkdir(join(out, "Resources"), { recursive: true });
+  await buildIcon(out);
   // Separate from auto.cjs, which is also the reviewed plugin executable.
   await bundleWorker({
     entryPoints: [join(root, "src/compress/guardedWorker.ts")],
@@ -50,6 +64,7 @@ async function build() {
   const metadata = {
     CFBundleIdentifier: bundle, CFBundleName: "NIX-IR Composer", CFBundlePackageType: "APPL",
     CFBundleExecutable: "NixComposer", CFBundleShortVersionString: version, CFBundleVersion: version,
+    CFBundleIconFile: "Composer.icns",
     LSMinimumSystemVersion: "13.0", NixNode: resolve(process.execPath),
     NSAccessibilityUsageDescription: "Codex 작성란에서 Enter를 누를 때 문장을 로컬에서 줄입니다.",
   };
@@ -58,7 +73,8 @@ async function build() {
     "<key>LSUIElement</key><true/></dict></plist>\n");
   run("/usr/bin/swiftc", ["-O", "-parse-as-library", "macos/Composer.swift", "macos/Feedback.swift",
     "macos/ComposerGuard.swift", "macos/PauseShortcut.swift", "macos/DraftGuard.swift",
-    "macos/Dashboard.swift", "macos/InsightsWindow.swift", "macos/InsightsView.swift", "macos/ToolSavings.swift", "macos/Runner.swift", "macos/Preview.swift", "-o", join(app, binary)]);
+    "macos/Dashboard.swift", "macos/InsightsWindow.swift", "macos/InsightsView.swift", "macos/ToolSavings.swift",
+    "macos/Skull.swift", "macos/Runner.swift", "macos/Preview.swift", "-o", join(app, binary)]);
   run("/usr/bin/codesign", ["--force", "--sign", "-", app]);
   run("/usr/bin/codesign", ["--verify", "--strict", app]);
 }

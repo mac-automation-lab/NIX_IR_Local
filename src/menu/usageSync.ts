@@ -4,7 +4,8 @@ import { isAbsolute, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { isDeepStrictEqual } from "node:util";
 import { compressionEnabled, optimizationEnabled, v3Enabled } from "../auto/bindings.js";
-import { usageDirectory, active, pendingUsage, Project, projectDigest, turnKey } from "../optimize/project.js";
+import { inScope } from "../optimize/resultRoute.js";
+import { usageDirectory, active, noteHookHealth, pendingUsage, Project, projectDigest, turnKey } from "../optimize/project.js";
 import {
   childUsage, envelope, Reader, scan, sum, tailLimit, trusted, uuid, withRollout,
   type Model, type ParentTurn,
@@ -22,7 +23,8 @@ type Completion = { key: string; cwd: string; parent: ParentTurn; model: Model }
 // an in-flight turn. Never infer a project from the active window or file name.
 class Completions extends Reader {
   readonly found: Completion[] = [];
-  private context?: { key: string; cwd?: string; conflict?: boolean };
+  readonly checks: {key:string; cwd:string; at:number}[] = [];
+  private context?: { key: string; cwd?: string; conflict?: boolean; monitor?: boolean };
 
   constructor(private session: string, private pending: Pending) { super(session); }
 
@@ -51,14 +53,21 @@ class Completions extends Reader {
     super.accept(line, oversized);
     if (event === "task_started") {
       const key = turnKey({ session_id: this.session, turn_id: this.lastStarted });
-      this.context = key && this.pending.has(key) ? { key } : undefined;
+      const task = payload(line);
+      const monitor = task?.turn_attribution?.turn_id === task.turn_id && task.root_turn_id === task.turn_id &&
+        ["composer","resume_interrupted_task"].includes(task.turn_attribution.turn_trigger) &&
+        task.collaboration_mode_kind !== "plan";
+      this.context = key && (this.pending.has(key) || monitor) ? { key, monitor } : undefined;
     } else if (event === "turn_aborted") this.context = undefined;
     else if (event === "task_complete") {
       const context = this.context;
       this.context = undefined;
       const end = this.completed, started = this.completedStart;
       if (!context?.cwd || context.conflict || !end || !started || started > end.at) return;
-      const receipt = this.pending.get(context.key)!;
+      if (context.monitor && end.shell && end.at > Date.now()-14_400_000)
+        this.checks.push({key:context.key, cwd:context.cwd, at:end.at});
+      const receipt = this.pending.get(context.key);
+      if (!receipt) return;
       const usage = this.result();
       if (end.at < receipt.since || end.at > receipt.expires ||
           usage?.source !== "thread_token_usage" || !usage.lastCompleted) return;
@@ -135,6 +144,15 @@ export class UsageSync {
 
   private async settle(session: string, reader: Completions, pending: Pending) {
     let changed = false, retry = false;
+    // A missing or unreadable health indicator must not block accounting.
+    for (const {key,cwd,at} of reader.checks.slice(-48).reverse()) {
+      if (this.stopped()) break;
+      const binding = await active(this.root,cwd).catch(() => undefined);
+      if (binding && await inScope(this.root,binding,cwd).catch(() => false)) {
+        const updated = await noteHookHealth(this.root,binding,key,at).catch(() => false);
+        changed ||= updated;
+      }
+    }
     for (const { key, cwd, parent, model } of reader.found) {
       const receipt = pending.get(key);
       if (!receipt) continue;
@@ -151,7 +169,7 @@ export class UsageSync {
       }
       if (!await v3Enabled(this.root) || !isDeepStrictEqual(binding, await active(this.root, cwd))) continue;
       if (this.stopped()) break;
-      await new Project(this.root, binding).rememberModel(key, model);
+      await new Project(this.root, binding).rememberModel(key, model, parent.shell);
       pending.delete(key);
       changed = true;
     }
@@ -179,11 +197,13 @@ export class UsageSync {
       if (!this.known.has(key)) added = Math.min(added, p.since);
     }
     this.known = known;
-    if (!pending.size) { this.cursors.clear(); return false; }
+    // Monitor recent completions even when a skipped input hook left no
+    // pending receipt. Existing cursors avoid rescanning unchanged sessions.
+    since = Math.min(since, Date.now()-14_400_000);
     const files = await candidates(this.home);
     for (const id of this.cursors.keys()) if (!files.get(id)) this.cursors.delete(id);
     for (const [session, path] of files) {
-      if (!pending.size || this.stopped()) break;
+      if (this.stopped()) break;
       if (!path) continue;
       const st = await lstat(path).catch(() => undefined);
       if (!st || st.mtimeMs + 1000 < since) continue;

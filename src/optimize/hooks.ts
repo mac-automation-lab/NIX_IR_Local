@@ -55,7 +55,7 @@ export async function syncModel(root: string, cwd: string, session: unknown) {
   if (!current?.completed || !current.model) return current;
   const key = turnKey({ session_id: session, turn_id: current.completed.id });
   if (!key || !isDeepStrictEqual(binding, await active(root, cwd))) return;
-  await new Project(root, binding).rememberModel(key, current.model);
+  await new Project(root, binding).rememberModel(key, current.model, current.completed.shell);
   return current;
 }
 

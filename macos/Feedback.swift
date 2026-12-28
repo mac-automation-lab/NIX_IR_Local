@@ -129,13 +129,18 @@ struct Entry: Equatable {
     var summary: String {
         clockText + "  " + stage.rawValue + "  ·  " + detail
     }
-    var badge: String {
+    static func statusTitle(paused: Bool, last: Entry?, recent: Bool) -> String {
+        if paused { return "Ⅱ" }
+        guard let last, last.stage == .pending || recent else { return "" }
+        return last.badge
+    }
+    private var badge: String {
         switch stage {
-        case .confirmed: return "NIX ✓ −\(before-after)"
-        case .pending: return "NIX …"
-        case .unknown: return "NIX ?"
-        case .held: return "NIX !"
-        case .unchanged, .submitted: return "NIX ="
+        case .confirmed: return "✓ −\(before-after)"
+        case .pending: return "…"
+        case .unknown: return "?"
+        case .held: return "!"
+        case .unchanged, .submitted: return "="
         }
     }
 }

@@ -85,7 +85,7 @@ function snapshot(value: unknown) {
 // prompt or a tool response must never be accepted as a host usage event.
 const envelope = /^\s*\{\s*(?:"timestamp"\s*:\s*"[^"]*"\s*,\s*)?(?:"ordinal"\s*:\s*\d+\s*,\s*)?"type"\s*:\s*"(compacted|event_msg|token_usage_record)"(?:\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"([^"]+)")?/;
 const turnId = /"turn_id"\s*:\s*"([A-Za-z0-9_-]{1,128})"/;
-type Completed = { id: string; at: number; responses?: number };
+type Completed = { id: string; at: number; responses?: number; shell?: true };
 type ParentTurn = Completed & { started: number };
 type Child = { thread: string; parent: ParentTurn; seen: Set<string> };
 type ChildUsage = Counts & { threads: number; turns: number; responses?: number };
@@ -101,7 +101,7 @@ class Reader {
   private invalidLegacy = false;
   readonly responses = new Set<string>();
   private lastCompleted?: Counts;
-  private active?: { id: string; at: number; start?: Counts; turn?: Counts; responses: number; covered: boolean };
+  private active?: { id: string; at: number; shell?: true; start?: Counts; turn?: Counts; responses: number; covered: boolean };
 
   constructor(private readonly sessionId: string, private readonly child?: Child) {}
 
@@ -163,6 +163,17 @@ class Reader {
 
   accept(line: Buffer, oversized: boolean) {
     const prefix = line.subarray(0, 512).toString("utf8");
+    // Distinguish a missing shell hook from a turn that never ran a shell.
+    // Only inspect the call envelope, never a message or a quoted tool result.
+    if (this.active && !this.active.shell && !oversized &&
+        /^\s*\{[^{}]*"type"\s*:\s*"response_item"/u.test(prefix)) {
+      try {
+        const call = JSON.parse(line.toString("utf8")).payload;
+        if ((call?.type === "function_call" && ["shell","shell_command","exec_command"].includes(call.name)) ||
+            (call?.type === "custom_tool_call" && call.name === "exec" && typeof call.input === "string" &&
+              /\btools\.exec_command\s*\(/u.test(call.input))) this.active.shell = true;
+      } catch { /* A partial record is not positive shell evidence. */ }
+    }
     const match = envelope.exec(prefix);
     if (!match) return;
     if (match[1] === "token_usage_record") {
@@ -210,7 +221,7 @@ class Reader {
         this.lastCompleted = completed;
         const at = Date.parse(/^\s*\{\s*"timestamp"\s*:\s*"([^"]+)"/.exec(prefix)?.[1] ?? "");
         if (task.turn && at > 0 && at <= Date.now() + 60_000) {
-          this.completed = { id: task.id, at, ...(task.covered ? { responses: task.responses } : {}) };
+          this.completed = { id: task.id, at, ...(task.shell && {shell:task.shell}), ...(task.covered ? { responses: task.responses } : {}) };
           this.completedStart = task.at;
           if (this.child && task.at >= this.child.parent.started && task.at <= at &&
               at <= this.child.parent.at && !this.childTurns.has(task.id)) {

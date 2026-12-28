@@ -113,12 +113,32 @@ struct ToolActivity: Codable, Equatable, Sendable {
     }
 }
 
+struct HookHealth: Codable, Equatable, Sendable {
+    let at: Int
+    let state: String
+    var warning: Bool { state == "missingSubmission" || state == "missingResult" }
+    var label: String {
+        switch state {
+        case "missingSubmission": return "입력 훅 기록 없음"
+        case "missingResult": return "결과 훅 기록 없음"
+        case "recovered": return "재개 후 자동 복구"
+        case "protected": return "원문 보호 중"
+        case "active": return "도구 결과 수신"
+        default: return "연결 확인 필요"
+        }
+    }
+    var clock: String {
+        Date(timeIntervalSince1970: Double(at) / 1000).formatted(date:.abbreviated, time:.shortened)
+    }
+}
+
 struct ProjectRow: Codable, Equatable, Sendable, Identifiable {
     let id: String
     var label: String?
     let metrics: ToolSavings
     var inputKey: String?
     var submissions: [Int]?
+    var health: HookHealth?
 
     static func inputID(_ label: String, in rows: [ProjectRow]) -> String? {
         let value = label.trimmingCharacters(in: .whitespacesAndNewlines)

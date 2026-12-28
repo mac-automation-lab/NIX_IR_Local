@@ -125,8 +125,8 @@ import SwiftUI
         auto: ToolVolume(before: 8700, after: 2348, saved: 6352, folds: 13), manual: counters.manual,
         matched: MatchedUsage(turns: 5, total: 1_032_105, saved: 3569))
     let rows = [
-        ProjectRow(id: "fc2803b164ef", label: "project-a", metrics: first),
-        ProjectRow(id: "26ed569c4441", label: nil, metrics: second)
+        ProjectRow(id: "fc2803b164ef", label: "project-a", metrics: first, health: HookHealth(at: 1798416117000, state: "recovered")),
+        ProjectRow(id: "26ed569c4441", label: nil, metrics: second, health: HookHealth(at: 1798417294000, state: "missingSubmission"))
     ]
     precondition(ProjectSelection.name(at: 0, in: rows) == "project-a")
     precondition(ProjectSelection.name(at: 1, in: rows) == "이름 없는 프로젝트 2")
@@ -349,7 +349,10 @@ import SwiftUI
         report.update(sample)
         try checkTabControls(report, rows)
     }
-    precondition(Runner.frames.count == 5 && Runner.frames.allSatisfy { $0.isTemplate && $0.size.width == 22 })
+    precondition(Runner.frames.count == 5 && Runner.frames.allSatisfy { $0.isTemplate && $0.size == NSSize(width: 22, height: 18) })
+    precondition(Runner.sidebarIcon.isTemplate && Runner.sidebarIcon.size == NSSize(width: 26, height: 26))
+    let pulses = Runner.frames.compactMap { $0.tiffRepresentation }
+    precondition(Set(pulses).count == Runner.frames.count)
     for (name, data, dark, project) in [
         ("light", sample, false, false), ("dark", sample, true, false),
         ("development", dev, false, false), ("release", release, true, false),

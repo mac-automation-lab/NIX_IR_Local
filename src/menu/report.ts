@@ -78,7 +78,7 @@ export async function menuReport(root: string, codexHome: string) {
   const activity = await menuActivity(root, data.rows).catch(() => undefined);
   const rows = data.rows.map(row => ({
     id: row.id, label: row.label ?? names.get(row.id),
-    inputKey: current.get(row.id), submissions: activity?.get(row.id)?.submissions,
+    health: activity?.get(row.id)?.health, inputKey: current.get(row.id), submissions: activity?.get(row.id)?.submissions,
     metrics: { ...row.metrics, activity: row.metrics.folds ? undefined : activity?.get(row.id)?.activity },
   }));
   const history311 = old && (old.projects || old.skipped) ? {

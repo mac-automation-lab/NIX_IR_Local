@@ -265,11 +265,11 @@ export function restoreRead(original: string, feedback: string) {
 }
 
 export async function measureRead(text: string, feedback: string, kind: ReadReduction["kind"],
-  attached = false): Promise<ReadReduction | Skip> {
+  attached = false, exactInspection = false): Promise<ReadReduction | Skip> {
   const { countTokens } = await import("../benchmark/tokens.js");
   const before = countTokens(text), after = countTokens(feedback);
   // Attached source shares a 256-token budget with working-set guidance.
-  if (before - after < (attached ? 32 : 128) || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
+  if (before - after < (attached ? 32 : exactInspection ? 64 : 128) || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
   return { kind, feedback, before, after };
 }
 
@@ -290,7 +290,7 @@ export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Pro
     }
     check(digest(out) === read.snapshot.digest && out.length === rows.length &&
       out.every((line, i) => line === fingerprint(rows[i])));
-    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed");
+    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed", false, !!read.inspection);
   } catch { return skip("roundtrip_mismatch"); }
 }
 

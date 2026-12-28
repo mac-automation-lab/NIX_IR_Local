@@ -9,6 +9,13 @@ import { userInfo } from "node:os";
 import { parseArgs } from "node:util";
 
 const reviewedImages = new Set([
+  // Composer 3.25.1 synthetic dashboard and menu views with the skull icon.
+  "57e5e8304dd208ee485e4c5066e880cc762070c1c2be3ad30b58e07368b7b9dc",
+  "31ec7ad5f91f9440134d7f70f07c4363a75599053e586667264680c281cf5d58",
+  "f5a84cb7fc48d72f7a2a1dd1c5e1ebbdebfb9606b3e65f745a26dbfd410c7929",
+  "9c651264f669881424b2b64b1c6ca2c6f5c6115fe95f8c7570b9a3c83235ca8b",
+  "9e9c012cdf09c846a65a0a61b73de25b933783b17f7ad9fa7317239efa47a52a",
+  "d6c21d6608f1f730f8c78b648bb6b7ecd747dc0816809c34d997717b775b1b38",
   // Composer 3.12 synthetic dashboard and menu views.
   "ff7d924430fa47a2388c8f5e8f45babb0744b8dedfeea5a79b886993ff0f3acb",
   "bc69884f9a8c3a050bf45b505b9e4b3bcf480386c9c16de9c5474f0807a0e276",

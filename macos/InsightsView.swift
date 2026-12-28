@@ -117,8 +117,8 @@ private struct Slice: Identifiable {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 9) {
-                Image(nsImage: Runner.frames[0]).resizable().interpolation(.none).renderingMode(.template)
-                    .scaledToFit().foregroundStyle(ink.green).frame(width: 29, height: 26)
+                Image(nsImage: Runner.sidebarIcon).renderingMode(.template)
+                    .foregroundStyle(ink.green).frame(width: 29, height: 26).accessibilityHidden(true)
                 Text("NIX").font(.system(size: 21, weight: .bold, design: .rounded))
                 Text("LOCAL").font(.system(size: 10, weight: .bold)).tracking(1.1).foregroundStyle(ink.soft)
             }.padding(.leading, 9).padding(.bottom, 10)
@@ -363,6 +363,42 @@ private struct Slice: Identifiable {
                 note("개별 표시 가능한 프로젝트 \(rows.count)개를 보여줍니다. 전체는 \(n)개 기준입니다.")
             }
         }.modifier(Panel(ink:ink))
+    }
+
+    @ViewBuilder private var hookStatus: some View {
+        let selectionIndex = selection.index(rows)
+        let visible = rows.indices.filter { !selection.byProject || $0 == selectionIndex }
+        let warnings = visible.filter { rows[$0].health?.warning == true }
+        if !warnings.isEmpty {
+            VStack(alignment:.leading,spacing:7) {
+                Label("자동 축약 연결 확인 필요",systemImage:"exclamationmark.triangle.fill")
+                    .font(.system(size:14,weight:.semibold)).foregroundStyle(ink.amber)
+                ForEach(warnings,id: \.self) { i in
+                    if let health = rows[i].health {
+                        Button { state.choose(rows[i].id) } label: {
+                            HStack {
+                                Text(ProjectSelection.name(at:i,in:rows)).lineLimit(1)
+                                Text(health.label).foregroundStyle(ink.amber)
+                                Spacer()
+                                Text(health.clock).foregroundStyle(ink.soft)
+                            }.font(.system(size:12,weight:.medium))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Text("최근 명령을 실행한 작업에 훅 기록이 없습니다. 절감량은 미확인입니다. 설정 → Hooks → NIX-IR Local에서 활성 상태를 확인하세요.")
+                    .font(.system(size:12)).foregroundStyle(ink.soft).fixedSize(horizontal:false,vertical:true)
+            }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
+                .background(ink.amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))
+        } else if let latest = visible.compactMap({ rows[$0].health }).max(by: { $0.at < $1.at }) {
+            HStack(spacing:7) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(ink.green)
+                Text("최근 훅 기록 · " + latest.label).foregroundStyle(ink.text)
+                Spacer()
+                Text(latest.clock).foregroundStyle(ink.soft)
+            }.font(.system(size:12,weight:.medium))
+        } else {
+            note("최근 명령의 훅 연결 기록이 없습니다. 명령을 실행한 뒤 확인할 수 있습니다.")
+        }
     }
 
     private func totals(_ s: ToolSavings) -> some View {
@@ -712,6 +748,7 @@ private struct Slice: Identifiable {
         } else if state.page == .tests { tests }
         else if state.page == .history { history }
         else if let s = data {
+            if state.page == .overview || state.page == .tools || state.page == .model { hookStatus }
             if s.skipped > 0 { note("읽을 수 없는 프로젝트 \(s.skipped)개를 집계에서 제외했습니다.") }
             if state.page == .overview || state.page == .tools, let detail,
                detail.skipped > 0 || detail.projects != s.projects {

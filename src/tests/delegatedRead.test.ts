@@ -167,6 +167,14 @@ describe("delegated read request from a local Codex rollout", () => {
       auto: { reasons: { read_baseline: 1 } } });
   });
 
+  it("keeps authorized cross-thread checks out of production counters",async()=>{
+    const { project, authorize, post } = await prepare("[NIX-IR verify] Check repeated reads");
+    await authorize(true);
+    await post();
+    expect(await post()).toMatchObject({decision:"block"});
+    expect(await project.stats()).toMatchObject({commands:0, verificationHooks:{auto:{commands:2,folds:1}}});
+  });
+
   it.each(["pair", "folder", "compression"])("honors a %s opt-out after the first read", async kind => {
     const { app, root, project, authorize, post } = await prepare();
     await authorize(true);

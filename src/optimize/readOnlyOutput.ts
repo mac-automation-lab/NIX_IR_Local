@@ -72,6 +72,11 @@ export function stagePaths(words: string[], files = false): string[] | undefined
 
 export function parseReadOnly(command: unknown): ReadOnly | undefined {
   if (typeof command !== "string" || command.length > 1024 || /[\x00-\x09\x0b-\x1f\x7f]/u.test(command) || isSensitive(command)) return;
+  // Match only a single literal status target, never a pipeline or a
+  // make variable. This observes the completed output each time. It does
+  // not launch the target or substitute a previous result for execution.
+  if (/^make (?:[a-z][a-z0-9_-]{0,47}-)?status$/u.test(command))
+    return { kind:"inspection", paths:["."] };
   const groups = stages(command.replace(/ +$/u, ""));
   if (!groups?.length) return;
   const files = groups[0][0] === "cat";

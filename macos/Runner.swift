@@ -1,110 +1,11 @@
 import AppKit
 
-// Original 22 × 16 monochrome rabbit. Render each template once so AppKit
-// handles light/dark menu bars, highlighted states, and Retina scaling.
+// Keep the skull still while a compression event lights the eyes.
 final class Runner {
-    private static let poses = [
-        [
-            "         ##   ##",
-            "         ##   ##",
-            "         ###  ##",
-            "          ##  ##",
-            "          ######",
-            "         ########",
-            "        ####### ##",
-            "       ############",
-            "      #############",
-            "     ############",
-            " ##  ##########",
-            " ##############",
-            "  ## ##########",
-            "     ####### ##",
-            "     ####### ###",
-            "      ###### ###"
-        ],
-        [
-            "",
-            "",
-            "",
-            "       ###   ###",
-            "        ###  ###",
-            "         ### ###",
-            "          ######",
-            "       ##########",
-            "      ######### ##",
-            "  ##  #############",
-            "  #################",
-            "   ##############",
-            "     ##########",
-            "     ##########",
-            "     ####### ###",
-            "      ###### ####"
-        ],
-        [
-            "",
-            "",
-            "       ###",
-            "        ###   ###",
-            "         ### ###",
-            "          #######",
-            "         #########",
-            "       ######### ##",
-            "      ##############",
-            " ##  ###############",
-            " #################",
-            "  ##############",
-            "    ######### ###",
-            "    #######    ###",
-            "   ####         ###",
-            "  ###"
-        ],
-        [
-            "",
-            "",
-            "        ####   ###",
-            "          ### ###",
-            "           #######",
-            "       ############",
-            " ##   ########### ##",
-            " ####################",
-            "  ###################",
-            "   ################",
-            "  #### ######## ####",
-            " ####          ######",
-            "###               ###"
-        ],
-        [
-            "",
-            "",
-            "",
-            "        ###   ###",
-            "         ###  ###",
-            "          #######",
-            "    ##############",
-            "## ############# ##",
-            "####################",
-            "  ##################",
-            "   ###############",
-            "    ########### ##",
-            "     #####      ###",
-            "      ######     ##",
-            "        ####      ##",
-            "                  ##"
-        ]
-    ]
-    static let frames = poses.map { rows -> NSImage in
-        let image = NSImage(size: NSSize(width: 22, height: 16), flipped: true) { _ in
-            NSColor.black.setFill()
-            for (y, row) in rows.enumerated() {
-                for (x, cell) in row.enumerated() where cell == "#" {
-                    NSRect(x: x, y: y, width: 1, height: 1).fill()
-                }
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
+    static let frames: [NSImage] = [0, 0.25, 0.55, 0.85, 1].map {
+        Skull.template(size: NSSize(width: 22, height: 18), intensity: $0)
     }
+    static let sidebarIcon = Skull.template(size: NSSize(width: 26, height: 26))
 
     private weak var button: NSStatusBarButton?
     private var timer: Timer?
@@ -118,7 +19,7 @@ final class Runner {
 
     init(_ button: NSStatusBarButton?) {
         self.button = button
-        button?.imagePosition = .imageLeading
+        button?.imagePosition = .imageOnly
         button?.image = Self.frames[0]
     }
     func stop() {
@@ -130,10 +31,10 @@ final class Runner {
         stop()
         guard enabled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               entry.stage == .confirmed || entry.stage == .pending else { return }
-        // Animate only during a compression event. Faster hops for a larger reduction.
+        // Animate only during a compression event. Faster pulses for a larger reduction.
         let ratio = Double(entry.before - entry.after) / Double(max(1, entry.before))
         let speed = entry.stage == .pending ? 0.14 : max(0.065, 0.125 - ratio * 0.24)
-        let sequence = [1, 2, 3, 4, 1]
+        let sequence = [1, 2, 3, 4, 3, 2, 1, 0]
         index = 0
         let end = ProcessInfo.processInfo.systemUptime + (entry.stage == .pending ? 3 : 2)
         let timer = Timer(timeInterval: speed, repeats: true) { [weak self] timer in

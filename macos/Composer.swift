@@ -411,7 +411,7 @@ private final class UsageWatcher: @unchecked Sendable {
         composer = service
         runner = Runner(item.button)
         super.init()
-        item.button?.title = "NIX"
+        item.button?.setAccessibilityLabel("NIX-IR Composer")
         NSApplication.shared.delegate = self
         menu.delegate = self
         item.menu = menu
@@ -465,9 +465,10 @@ private final class UsageWatcher: @unchecked Sendable {
         let sync = watcherReady ? "사용량 자동 동기화 연결됨" : "사용량 자동 동기화 대기 중"
         item.button?.toolTip = "NIX-IR Composer · " + composer.status + " · " + shortcut.status + " · " + sync
             + (last.map { "\n" + $0.summary } ?? "")
-        if composer.pause { item.button?.title = "NIX Ⅱ" }
-        else if let last, last.stage == .pending || badgeUntil > stamp() { item.button?.title = last.badge }
-        else { item.button?.title = "NIX" }
+        let badge = Entry.statusTitle(paused: composer.pause, last: last, recent: badgeUntil > stamp())
+        item.button?.title = badge
+        item.button?.imagePosition = badge.isEmpty ? .imageOnly : .imageLeading
+        item.button?.setAccessibilityValue(composer.status)
     }
     func menuWillOpen(_ menu: NSMenu) {
         isOpen = true
@@ -498,7 +499,7 @@ private final class UsageWatcher: @unchecked Sendable {
         let visibility = settings.addItem(withTitle:"채팅할 때 결과 표시",action:#selector(toggleBanner),keyEquivalent:"")
         visibility.target = self
         visibility.state = showBanner ? .on : .off
-        let motion = settings.addItem(withTitle:"압축할 때 토끼 애니메이션",action:#selector(toggleMotion),keyEquivalent:"")
+        let motion = settings.addItem(withTitle:"압축할 때 해골 눈빛 애니메이션",action:#selector(toggleMotion),keyEquivalent:"")
         motion.target = self
         motion.state = runner.enabled ? .on : .off
         let login = settings.addItem(withTitle:Login.state == "approval" ? "로그인 시 열기 · 시스템 승인 필요" : "로그인 시 열기",
@@ -601,7 +602,13 @@ private func verifyFeedback(_ original: String, _ replacement: String, _ before:
     f.settle()
     guard f.recent.first?.stage == .confirmed, f.saved == before-after, f.confirmed == 1,
           try fm.contentsOfDirectory(atPath:dir.appendingPathComponent(".composer").path).isEmpty else { return false }
-    print(f.recent[0].badge, f.recent[0].summary)
+    guard Entry.statusTitle(paused: false, last: nil, recent: false).isEmpty,
+          Entry.statusTitle(paused: false, last: f.recent.first, recent: false).isEmpty,
+          Entry.statusTitle(paused: false, last: entry, recent: false) == "…",
+          Entry.statusTitle(paused: true, last: entry, recent: true) == "Ⅱ",
+          Entry.statusTitle(paused: false, last: f.recent.first, recent: true) == "✓ −\(before-after)"
+    else { return false }
+    print("Skull-only idle and compact status badges OK", f.recent[0].summary)
     f.record(entry,replacement:replacement)
     f.record(Entry(stage:.unchanged, note:"ime_composition", projectID:b))
     guard try submit(replacement) else { return false }
@@ -752,7 +759,7 @@ private enum NixApplication {
             }
             guard let running = apps.first else { print("NIX-IR Composer 실행 안 됨"); exit(1) }
             guard let bar = element(AXUIElementCreateApplication(running.processIdentifier),"AXExtrasMenuBar"),
-                  let item = children(bar).first else { print("실행 중 · 메뉴 막대의 NIX에서 상태 확인"); exit(0) }
+                  let item = children(bar).first else { print("실행 중 · 메뉴 막대의 해골 아이콘에서 상태 확인"); exit(0) }
             print(string(item,"AXHelp"))
             exit(0)
         }
