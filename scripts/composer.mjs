@@ -43,6 +43,11 @@ async function build() {
   await mkdir(join(out, "MacOS"), { recursive: true });
   await mkdir(join(out, "Resources"), { recursive: true });
   await buildIcon(out);
+  await bundleWorker({
+    entryPoints: [join(root, "scripts/updater.mjs")],
+    outfile: join(out, "Resources/updater.mjs"),
+    platform: "node", target: "node20", format: "esm", bundle: true,
+  });
   // Separate from auto.cjs, which is also the reviewed plugin executable.
   await bundleWorker({
     entryPoints: [join(root, "src/compress/guardedWorker.ts")],
@@ -74,7 +79,7 @@ async function build() {
   run("/usr/bin/swiftc", ["-O", "-parse-as-library", "macos/Composer.swift", "macos/Feedback.swift",
     "macos/ComposerGuard.swift", "macos/PauseShortcut.swift", "macos/DraftGuard.swift",
     "macos/Dashboard.swift", "macos/InsightsWindow.swift", "macos/InsightsView.swift", "macos/ToolSavings.swift",
-    "macos/Skull.swift", "macos/Runner.swift", "macos/Preview.swift", "-o", join(app, binary)]);
+    "macos/Skull.swift", "macos/Runner.swift", "macos/Updates.swift", "macos/Preview.swift", "-o", join(app, binary)]);
   run("/usr/bin/codesign", ["--force", "--sign", "-", app]);
   run("/usr/bin/codesign", ["--verify", "--strict", app]);
 }
@@ -251,6 +256,7 @@ async function verify(path, draft) {
       run(process.execPath, [join(path, "Contents/Resources/auto.cjs"), mode, "on"], env);
     }
     run(join(path, binary), ["--verify", ...(draft ? ["--draft"] : [])], env);
+    run(join(path, binary), ["--verify-updates"], env);
     verifyProtected(path, env);
     await verifyDashboard(path, temp, env);
     await verifyUsage(path, temp);

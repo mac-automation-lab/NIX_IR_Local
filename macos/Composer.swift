@@ -365,6 +365,7 @@ private final class UsageWatcher: @unchecked Sendable {
     let menu = NSMenu()
     let banner = Banner()
     private let shortcut = PauseShortcut()
+    private let updates = ComposerUpdates()
     private let runner: Runner
     private lazy var report = MenuReport(snapshot)
     private var window: InsightsWindow?
@@ -415,6 +416,7 @@ private final class UsageWatcher: @unchecked Sendable {
         NSApplication.shared.delegate = self
         menu.delegate = self
         item.menu = menu
+        DispatchQueue.main.async { [weak self] in self?.updates.start() }
         composer.feedback.changed = { [weak self] entry in
             // Never display a window or change focus inside the event tap.
             DispatchQueue.main.async {
@@ -487,6 +489,12 @@ private final class UsageWatcher: @unchecked Sendable {
         }
         // Keep the window action reachable on smaller displays.
         _ = action("대시보드 열기", "macwindow", #selector(openDashboard), "d")
+        if Login.installed {
+            _ = action(updates.menuTitle, "arrow.triangle.2.circlepath", #selector(updateComposer))
+            if let target = updates.availableVersion {
+                action("지금 업데이트 · " + target, "arrow.down.circle.fill", #selector(installVersion(_:))).representedObject = target
+            }
+        }
         menu.addItem(.separator())
         menu.addItem(report.item)
         menu.addItem(.separator())
@@ -502,6 +510,11 @@ private final class UsageWatcher: @unchecked Sendable {
         let motion = settings.addItem(withTitle:"압축할 때 해골 눈빛 애니메이션",action:#selector(toggleMotion),keyEquivalent:"")
         motion.target = self
         motion.state = runner.enabled ? .on : .off
+        if Login.installed {
+            let checks = settings.addItem(withTitle:"매일 새 버전 확인 및 알림", action:#selector(toggleUpdates),keyEquivalent:"")
+            checks.target = self
+            checks.state = updates.automatic ? .on : .off
+        }
         let login = settings.addItem(withTitle:Login.state == "approval" ? "로그인 시 열기 · 시스템 승인 필요" : "로그인 시 열기",
                                  action:#selector(toggleLogin),keyEquivalent:"")
         login.target = self
@@ -525,6 +538,11 @@ private final class UsageWatcher: @unchecked Sendable {
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    @objc func updateComposer() { updates.select() }
+    @objc func installVersion(_ sender: NSMenuItem) {
+        if let version = sender.representedObject as? String { updates.install(version) }
+    }
+    @objc func toggleUpdates() { updates.toggleAutomatic() }
     @objc func toggleMotion() { runner.enabled.toggle() }
     @objc func toggleBanner() {
         showBanner.toggle()
@@ -745,6 +763,12 @@ private enum NixApplication {
             print("login=" + state)
             exit(mode == "status" || state == (mode == "on" ? "enabled" : "disabled") ? 0 : 1)
         }
+        if CommandLine.arguments.dropFirst().first == "--verify-updates" {
+            _ = NSApplication.shared
+            let ok = ComposerUpdates.verify()
+            print(ok ? "Composer update UI and status validation OK" : "Composer update UI verification failed")
+            exit(ok ? 0 : 1)
+        }
         if CommandLine.arguments.contains("--verify") {
             let engine = Composer()
             let ok = verify(engine)
@@ -755,7 +779,8 @@ private enum NixApplication {
         if CommandLine.arguments.contains("--status") {
             let id = Bundle.main.bundleIdentifier ?? ""
             let apps = NSRunningApplication.runningApplications(withBundleIdentifier:id).filter {
-                $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                $0.processIdentifier != ProcessInfo.processInfo.processIdentifier &&
+                    $0.bundleURL?.standardizedFileURL.path == Bundle.main.bundleURL.standardizedFileURL.path
             }
             guard let running = apps.first else { print("NIX-IR Composer 실행 안 됨"); exit(1) }
             guard let bar = element(AXUIElementCreateApplication(running.processIdentifier),"AXExtrasMenuBar"),
@@ -765,6 +790,12 @@ private enum NixApplication {
         }
         let application = NSApplication.shared
         application.setActivationPolicy(.accessory)
+        if CommandLine.arguments.dropFirst().first == "--update-center" {
+            let updates = ComposerUpdates(standalone: true)
+            DispatchQueue.main.async { updates.start() }
+            withExtendedLifetime(updates) { application.run() }
+            return
+        }
         if CommandLine.arguments.contains("--request-access") && !AXIsProcessTrusted() {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary)
         }

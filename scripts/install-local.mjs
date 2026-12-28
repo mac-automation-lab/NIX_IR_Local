@@ -17,7 +17,13 @@ const app = join(homedir(), "Applications", "NIX-IR Composer.app");
 const built = join(root, "dist", "NIX-IR Composer.app");
 const binary = join(app, "Contents/MacOS/NixComposer");
 const worker = join(cacheDir, "auto.cjs");
-const notify = data => console.log(JSON.stringify(data));
+// Homebrew can buffer stdout until the installer exits. Stream unattended
+// setup progress on stderr so a permission request is visible while waiting.
+const notify = data => {
+  const stream = process.env.NIX_IR_BREW === "cask" && process.argv.includes("--auto") &&
+    data.status !== "verified" ? process.stderr : process.stdout;
+  stream.write(JSON.stringify(data) + "\n");
+};
 const hookMessage = "데스크톱 앱의 설정 → Hooks에서 NIX-IR Local의 UserPromptSubmit, PostToolUse, SessionStart 세 항목의 경로와 동작을 검토하고 신뢰 여부를 결정하세요. CLI 단독 환경은 /hooks를 사용하세요.";
 const accessMessage = "시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용(Device Control and Data Access)에서 ~/Applications/NIX-IR Composer.app만 확인하고 허용하세요.";
 
@@ -136,7 +142,9 @@ async function save(backup, state) {
 
 const actions = {
   prepare, pluginReady, appReady, trusted, enableFresh, status, running, stop,
-  start: (prompt = false) => run("/usr/bin/open", prompt ? [app, "--args", "--request-access"] : [app]),
+  // A standalone update window may still own the same bundle identifier.
+  // Callers first check that the installed executable is not already running.
+  start: (prompt = false) => run("/usr/bin/open", ["-n", app, ...(prompt ? ["--args", "--request-access"] : [])]),
   installPlugin: () => run(process.execPath, ["scripts/install-plugin.mjs"], 120000),
   installApp: () => run("pnpm", ["-s", "composer:install", "--built"], 180000),
   verifyPlugin: () => run("pnpm", ["-s", "plugin:verify"], 180000),
@@ -178,6 +186,7 @@ export async function install(backup, state, ops = actions) {
     if (!await ops.trusted()) return await waitFor("hooks", hookMessage);
     if (state.phase !== "access") {
       step = "composer";
+      if (state.auto) notify({step});
       if (!ops.appReady()) {
         state.wasRunning = !!ops.running();
         state.appChanged = true;
@@ -202,6 +211,7 @@ export async function install(backup, state, ops = actions) {
     let composer = await ops.status();
     if (composer === "access") return await waitFor("access", accessMessage);
     step = "plugin:verify";
+    if (state.auto) notify({step});
     await ops.verifyPlugin();
     step = "composer:verify";
     await ops.verifyApp();
