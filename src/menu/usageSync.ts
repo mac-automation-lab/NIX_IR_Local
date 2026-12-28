@@ -18,13 +18,14 @@ function payload(line: Buffer) {
 
 type Pending = Awaited<ReturnType<typeof pendingUsage>>;
 type Completion = { key: string; cwd: string; parent: ParentTurn; model: Model };
+type Trigger = "composer" | "resume_interrupted_task";
 
 // Collect every eligible completion in a burst, including the one preceding
 // an in-flight turn. Never infer a project from the active window or file name.
 class Completions extends Reader {
   readonly found: Completion[] = [];
-  readonly checks: {key:string; cwd:string; at:number}[] = [];
-  private context?: { key: string; cwd?: string; conflict?: boolean; monitor?: boolean };
+  readonly checks: { key: string; cwd: string; at: number; trigger: Trigger }[] = [];
+  private context?: { key: string; cwd?: string; conflict?: boolean; trigger?: Trigger };
 
   constructor(private session: string, private pending: Pending) { super(session); }
 
@@ -32,6 +33,8 @@ class Completions extends Reader {
     const prefix = line.subarray(0, 512).toString("utf8");
     if (this.context && /^\s*\{[^{}]*"type"\s*:\s*"turn_context"/u.test(prefix)) {
       const p = !oversized && payload(line);
+      // A refreshed context can reveal plan mode even when the start omitted it.
+      if (p?.collaboration_mode?.mode === "plan") this.context.trigger = undefined;
       if (!p || p.turn_id !== this.lastStarted || typeof p.cwd !== "string" ||
           !isAbsolute(p.cwd) || p.cwd.length > 4096 || /[\p{Cc}]/u.test(p.cwd) ||
           (this.context.cwd && this.context.cwd !== p.cwd) ||
@@ -54,18 +57,19 @@ class Completions extends Reader {
     if (event === "task_started") {
       const key = turnKey({ session_id: this.session, turn_id: this.lastStarted });
       const task = payload(line);
-      const monitor = task?.turn_attribution?.turn_id === task.turn_id && task.root_turn_id === task.turn_id &&
-        ["composer","resume_interrupted_task"].includes(task.turn_attribution.turn_trigger) &&
-        task.collaboration_mode_kind !== "plan";
-      this.context = key && (this.pending.has(key) || monitor) ? { key, monitor } : undefined;
+      const attribution = task.turn_attribution;
+      const trigger = attribution?.turn_id === task.turn_id && task.root_turn_id === task.turn_id &&
+        (attribution.turn_trigger === "composer" || attribution.turn_trigger === "resume_interrupted_task") &&
+        task.collaboration_mode_kind !== "plan" ? attribution.turn_trigger : undefined;
+      this.context = key && (this.pending.has(key) || trigger) ? { key, trigger } : undefined;
     } else if (event === "turn_aborted") this.context = undefined;
     else if (event === "task_complete") {
       const context = this.context;
       this.context = undefined;
       const end = this.completed, started = this.completedStart;
       if (!context?.cwd || context.conflict || !end || !started || started > end.at) return;
-      if (context.monitor && end.shell && end.at > Date.now()-14_400_000)
-        this.checks.push({key:context.key, cwd:context.cwd, at:end.at});
+      if (context.trigger && end.shell && end.at > Date.now()-14_400_000)
+        this.checks.push({ key: context.key, cwd: context.cwd, at: end.at, trigger: context.trigger });
       const receipt = this.pending.get(context.key);
       if (!receipt) return;
       const usage = this.result();
@@ -145,11 +149,11 @@ export class UsageSync {
   private async settle(session: string, reader: Completions, pending: Pending) {
     let changed = false, retry = false;
     // A missing or unreadable health indicator must not block accounting.
-    for (const {key,cwd,at} of reader.checks.slice(-48).reverse()) {
+    for (const {key,cwd,at,trigger} of reader.checks.slice(-48).reverse()) {
       if (this.stopped()) break;
       const binding = await active(this.root,cwd).catch(() => undefined);
       if (binding && await inScope(this.root,binding,cwd).catch(() => false)) {
-        const updated = await noteHookHealth(this.root,binding,key,at).catch(() => false);
+        const updated = await noteHookHealth(this.root,binding,key,at,trigger).catch(() => false);
         changed ||= updated;
       }
     }

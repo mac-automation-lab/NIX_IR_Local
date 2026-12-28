@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { disable, setAll, setCompression, setOptimization } from "../auto/bindings.js";
 import { lifecycle, submitted } from "../optimize/hooks.js";
-import { active, Project, turnKey, usageAudit } from "../optimize/project.js";
+import { active, initializeLive, noteHookHealth, Project, turnKey, usageAudit } from "../optimize/project.js";
 import { resumedRequest } from "../optimize/resume.js";
 import { developmentHint, handoff } from "../optimize/handoff.js";
 import { menuReport } from "../menu/report.js";
@@ -29,6 +29,14 @@ function history(prompt="Implement the change",trigger="resume_interrupted_task"
     start(next,trigger),row("compacted",{resume_metadata:{last_started_turn_id:next,
       turn_attribution:{turn_id:next,turn_trigger:trigger}}}),context(next)];
 }
+function close(turn: string) {
+  const n={input_tokens:5,cached_input_tokens:2,output_tokens:1,total_tokens:6};
+  return [
+    row("response_item",{type:"custom_tool_call",name:"exec",input:"await tools.exec_command({cmd:'ls'})"}),
+    row("token_usage_record",{session_id:s,thread_id:s,turn_id:turn,response_id:"a",usage:n,turn_token_usage:n,thread_token_usage:n}),
+    row("event_msg",{type:"task_complete",turn_id:turn})];
+}
+const typed = () => [history()[0], start(next,"composer"), context(next), msg(next,"Implement the change")];
 async function save(rows: ReturnType<typeof row>[], torn=false) {
   await writeFile(file,rows.map(x=>JSON.stringify(x)).join("\n")+(torn?"":"\n"),{mode:0o600});
 }
@@ -48,7 +56,63 @@ beforeEach(async()=>{
   for (const setter of [setAll,setOptimization,setCompression]) await setter(root,true);
   project=new Project(root,(await active(root,cwd))!);
 });
-afterEach(async()=>{vi.unstubAllEnvs();await rm(root,{force:true,recursive:true});});
+afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();await rm(root,{force:true,recursive:true});});
+
+function ordinary(prompt = "Fix the search field") {
+  return [history()[0], row("event_msg",{...start(next,"composer").payload,collaboration_mode_kind:"default"}),
+    context(next),msg(next,prompt)];
+}
+describe("missing submit recovery",()=>{
+  it("recovers only on a result without fabricating an input receipt", async()=>{
+    await initializeLive(root);
+    await save(ordinary("입력 훅 기록이 누락되는 원인을 찾아서 수정해줘"));
+    expect(await post()).toBeUndefined();
+    expect((await post())?.reason).toContain("NIX-IR file duplicate");
+    const report = await usageAudit(root,(await active(root,cwd))!);
+    expect(report.submit).toBeUndefined();
+    expect(report.post?.key).toBe(key(next));
+    expect(report.receipts[0].submittedAt).toBeUndefined();
+    expect(report.receipts[0].recoveredAt).toBeGreaterThan(0);
+    expect((await menuReport(root,home)).rows[0].health?.state).toBe("recovered");
+    await save([...ordinary(),...close(next)]);
+    await new UsageSync(root,home).reconcile();
+    expect((await project.stats()).auto.folds).toBe(1);
+    expect(await post()).toBeUndefined();
+  });
+  it("rechecks the native task before each result and respects later denials", async()=>{
+    const initial=ordinary();
+    await save(initial);await post();
+    await save([...initial,msg(next,"누락 없이 전부 보여줘")]);expect(await post()).toBeUndefined();
+    await save([...initial,row("event_msg",{type:"turn_aborted",turn_id:next})]);expect(await post()).toBeUndefined();
+    await save(initial);await submit("압축 없이 보여줘",next);
+    expect(await post()).toBeUndefined();
+    expect(await project.allowed(key(next))).toBe(false);
+  });
+  it("isolates parallel verification callbacks", async()=>{
+    await save(ordinary("[NIX-IR verify] Inspect data.js"));
+    await Promise.all([post(),post(),post()]);
+    const a=await usageAudit(root,(await active(root,cwd))!,true);
+    expect(a.receipts).toHaveLength(1);
+    expect(a.stats.auto.commands).toBe(3);
+    expect((await project.stats()).auto.commands).toBe(0);
+  });
+  it("never authorizes plan, forwarded, foreign, sensitive, raw, torn or ambiguous tasks",async()=>{
+    const [m,a,c,q]=ordinary();
+    for (const rows of [
+      ordinary("입력 훅 기록이 누락되는 원인 및 로그 누락 없이 알려줘"),ordinary("전체 출력"),ordinary("password=private"),
+      ordinary("<forwarded>"),[m,start(next,"app_tool_send_message"),c,q],[m,a,c,msg(prev,"read")],
+      [m,a,c,q,row("compacted",{})],[m,a,c,q,msg(next,"another")],[m,a,c],
+      [m,a,context(next,{cwd:root}),q],[m,a,context(next,{collaboration_mode:{mode:"plan"}}),q],
+      [m,a,context(next,{disabled_plugin_ids:["nix-ir-local@personal"]}),q],
+      [m,a,c,row("response_item",{...q.payload,content:[{type:"input_image"}]})],
+      [m,a,c,q,...close(next)],
+    ]) {
+      await save(rows);await post();expect(await project.allowed(key(next))).toBe(false);
+    }
+    await save(ordinary(),true);await post();expect(await project.allowed(key(next))).toBe(false);
+    await save(ordinary());await disable(root,cwd);await post();expect(await project.allowed(key(next))).toBe(false);
+  });
+});
 
 describe("authorized recovery",()=>{
   it("recovers a switched model after compaction with a fresh baseline and separate counters",async()=>{
@@ -65,6 +129,9 @@ describe("authorized recovery",()=>{
     const info=await menuReport(root,home);
     expect(info.rows[0].health?.state).toBe("recovered");
     expect(info.rows[0].submissions).toHaveLength(1);
+    await save([...records,...close(next)]);
+    await new UsageSync(root,home).reconcile();
+    expect((await menuReport(root,home)).rows[0].health?.state).toBe("recovered");
   });
   it("rejects delayed results after a resumed turn ends or its context changes",async()=>{
     await submit();await save(history());await post();
@@ -111,26 +178,85 @@ describe("authorized recovery",()=>{
     await save(history(),true);expect(await post()).toBeUndefined();
     expect(await project.allowed(key(next))).toBe(false);
   });
-  it("alerts on missing input or result receipts, never claims zero or saves commands",async()=>{
+  it("distinguishes an unconfirmed resume from a skipped input hook",async()=>{
     await submit();
-    const n={input_tokens:5,cached_input_tokens:2,output_tokens:1,total_tokens:6};
-    const close=(turn:string)=>[
-      row("response_item",{type:"custom_tool_call",name:"exec",input:"await tools.exec_command({cmd:'ls'})"}),
-      row("token_usage_record",{session_id:s,thread_id:s,turn_id:turn,response_id:"a",usage:n,turn_token_usage:n,thread_token_usage:n}),
-      row("event_msg",{type:"task_complete",turn_id:turn})];
     await save([...history(),...close(next)]);
+    await new UsageSync(root,home).reconcile();
+    const report=await menuReport(root,home);
+    expect(report.rows[0].health).toEqual({at:expect.any(Number),state:"missingRecovery"});
+    expect(report.matched).toBeUndefined();
+    expect(await project.allowed(key(next))).toBe(false);
+  });
+  it("shows recovery from a direct result without inventing an input timestamp",async()=>{
+    const rows=typed();
+    expect(await project.recover(key(next),Date.parse(rows[1].timestamp),false)).toBe(true);
+    await project.observeResult(key(next));
+    const live=await menuReport(root,home);
+    expect(live.rows[0].health?.state).toBe("recovered");
+    expect(live.rows[0].submissions).toBeUndefined();
+    await save([...rows,...close(next)]);
+    await new UsageSync(root,home).reconcile();
+    const report=await menuReport(root,home);
+    expect(report.rows[0].health).toEqual({at:expect.any(Number),state:"recovered"});
+    expect(report.rows[0].submissions).toBeUndefined();
+  });
+  it("alerts on missing input or result receipts in another session without claiming zero",async()=>{
+    await project.permit(turnKey({session_id:randomUUID(),turn_id:randomUUID()})!);
+    await save([...typed(),...close(next)]);
     await new UsageSync(root,home).reconcile();
     const a=await menuReport(root,home);
     expect(a.rows[0].health?.state).toBe("missingSubmission");
     expect(a.matched).toBeUndefined();
     await submit("Implement the change",next);
-    await save([...history(),...close(next)]);
+    await save([...typed(),...close(next)]);
     await new UsageSync(root,home).reconcile();
     const b=await menuReport(root,home);
     expect(b.rows[0].health?.state).toBe("missingResult");
     expect(b.matched).toBeUndefined();
     expect(JSON.stringify(b)).not.toContain("exec_command");
+    expect(JSON.stringify(b)).not.toContain(key(next));
     expect((await readFile(file,"utf8")).length).toBeGreaterThan(400);
+  });
+  it("avoids plan warnings even if a refreshed context reveals the mode",async()=>{
+    await submit();
+    const rows=typed();
+    await save([...rows,context(next,{collaboration_mode:{mode:"plan"}}),...close(next)]);
+    await new UsageSync(root,home).reconcile();
+    expect((await menuReport(root,home)).rows[0].health).toBeUndefined();
+    Object.assign(rows[1].payload,{collaboration_mode_kind:"plan"});
+    await save([...rows,...close(next)]);
+    await new UsageSync(root,home).reconcile();
+    expect((await menuReport(root,home)).rows[0].health).toBeUndefined();
+  });
+  it("corrects a warning only for stronger evidence from the exact turn at the same time",async()=>{
+    const binding=(await active(root,cwd))!;
+    const at=Date.now();
+    vi.spyOn(Date,"now").mockReturnValue(at);
+    const note=(turn:string)=>noteHookHealth(root,binding,key(turn),at);
+    const status=async()=>(await menuReport(root,home)).rows[0].health;
+    await project.permit(key(prev));
+    await project.observeResult(key(prev));
+    expect(await note(next)).toBe(true);
+    expect(await note(prev)).toBe(false);
+    expect(await status()).toEqual({at,state:"missingSubmission"});
+    await project.permit(key(next));
+    expect(await status()).toEqual({at,state:"missingResult"});
+    expect(await note(next)).toBe(true);
+    expect(await note(next)).toBe(false);
+    await project.observeResult(key(next));
+    expect(await status()).toEqual({at,state:"active"});
+    expect(await note(next)).toBe(true);
+    expect(await note(next)).toBe(false);
+  });
+  it("expires warnings and live result indicators together after four hours",async()=>{
+    const binding=(await active(root,cwd))!;
+    await submit();await post(prev);
+    const at=Date.now();
+    expect(await noteHookHealth(root,binding,key(next),at)).toBe(true);
+    expect((await menuReport(root,home)).rows[0].health?.state).toBe("missingSubmission");
+    vi.spyOn(Date,"now").mockReturnValue(at+14_400_001);
+    expect((await menuReport(root,home)).rows[0].health).toBeUndefined();
+    expect(await noteHookHealth(root,binding,key(next),at)).toBe(false);
   });
   it("uses the actual status result every time and passes a changed one", async()=>{
     const status="worker ready on local port 3100\n".repeat(14);

@@ -135,6 +135,9 @@ export function canFold(prompt: string) {
 // decision. Keep the rest of the message subject to every raw-output rule.
 function decisionMentions(text: string) {
   return text
+    // A missing hook record is a diagnostic subject. Keep any separate
+    // no-omission instruction, even when both occur in the same sentence.
+    .replace(/(^|[\s(])(?:입력|결과|제출) *훅 *기록(?:이|의)? *누락(?=(?:되는|된|됐던|된다는)? *(?:원인|이유|문제|현상|오류))/gu, "$1훅 상태")
     .replace(/(^|[\s(])왜\s+[“"'‘`]?원문\s*유지[”"'’`]?(?=(?:로|라고)\s*(?:판정|분류|표시|처리)(?:된|됐|되었|했|되나요|되는지))/gu, "$1왜 상태")
     .replace(/(^|[\s(])[“"'‘`]?원문\s*유지[”"'’`]?(?=(?:(?:로|라고)\s*(?:판정|분류|표시|처리)(?:된|되는)|\s*판정(?:의)?)\s*(?:사유|원인|이유))/gu, "$1상태");
 }

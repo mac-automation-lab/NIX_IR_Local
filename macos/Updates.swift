@@ -70,7 +70,7 @@ private struct UpdateStatus: Decodable, Equatable {
         case .hooks: return "Codex 설정 → Hooks에서 NIX-IR Local 훅 3개를 검토하세요. 승인하면 설치가 이어집니다."
         case .access: return "개인정보 보호 및 보안에서 NIX-IR Composer만 허용하세요. 이전 권한이 남아 있다면 앱을 다시 등록하세요."
         case .verifying: return "플러그인과 Composer, 로컬 통계가 작동하는지 확인하고 있습니다."
-        case .verified: return "플러그인과 Composer의 설치 검증을 통과했습니다."
+        case .verified: return "설치 검증을 통과했습니다. 기존 대화에만 기록이 없으면 앱 설정 → Hooks에서 NIX-IR Local의 UserPromptSubmit을 껐다 켜세요."
         case .failed:
             switch code {
             case "network": return "GitHub에 연결할 수 없습니다. 네트워크 상태를 확인하세요."

@@ -26,6 +26,8 @@ const notify = data => {
 };
 const hookMessage = "데스크톱 앱의 설정 → Hooks에서 NIX-IR Local의 UserPromptSubmit, PostToolUse, SessionStart 세 항목의 경로와 동작을 검토하고 신뢰 여부를 결정하세요. CLI 단독 환경은 /hooks를 사용하세요.";
 const accessMessage = "시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용(Device Control and Data Access)에서 ~/Applications/NIX-IR Composer.app만 확인하고 허용하세요.";
+const verifyMessage = "실제 대화 확인은 사용자가 같은 작성란에 NIX-IR 통계만 입력합니다.";
+const desktopMessage = "공유 데몬 갱신은 별도 데스크톱 창에 적용되지 않습니다. 기존 대화에서 통계가 나오지 않으면 앱 설정 → Hooks → NIX-IR Local에서 UserPromptSubmit을 껐다 켠 뒤 다시 확인하세요.";
 
 // No process output, environment values or config contents in the agent log.
 function run(program, args, timeout = 60000) {
@@ -151,7 +153,18 @@ const actions = {
   verifyApp: () => run("pnpm", ["-s", "composer:verify", "--installed"], 180000),
   splitUsage: () => run(process.execPath, [worker, "split-usage"]),
   stats: () => verifyStats({ worker, cwd: process.cwd(), threadId: process.env.CODEX_THREAD_ID }),
+  refreshHooks: () => JSON.parse(run(process.execPath, ["scripts/refresh-hooks.mjs", "--apply"], 50000)),
 };
+
+// Only refresh the shared daemon after successful verification. The helper
+// checks every loaded thread before reloading. Never forward raw diagnostics.
+async function refreshDaemon(ops) {
+  try {
+    const { status } = await ops.refreshHooks();
+    if (["reloaded", "already-current", "no-loaded-threads"].includes(status)) return status;
+  } catch { /* Desktop-only installs may have no shared daemon. */ }
+  return "unavailable";
+}
 
 async function revert(backup, state, ops) {
   if (state.appStarted) await ops.stop();
@@ -178,7 +191,10 @@ export async function install(backup, state, ops = actions) {
     if (state.phase === "new") {
       await ops.prepare();
       step = "plugin";
-      if (!await ops.pluginReady()) await backup.track("plugin", ops.installPlugin);
+      if (!await ops.pluginReady()) {
+        await backup.track("plugin", ops.installPlugin);
+        state.pluginChanged = true;
+      }
     }
     step = "verify-plugin-source";
     if (!await ops.pluginReady()) throw Error("설치 패키지와 Codex 캐시가 일치하지 않습니다.");
@@ -228,8 +244,9 @@ export async function install(backup, state, ops = actions) {
     await ops.splitUsage?.();
     state.phase = "verified";
     await save(backup, state);
+    const refresh = state.auto && state.pluginChanged ? { hookRefresh: await refreshDaemon(ops) } : {};
     return { status: "verified", hooks: 3, composer, settings: state.fresh ? "initial" : "preserved",
-      stats, next: "실제 대화 확인은 사용자가 같은 작성란에 NIX-IR 통계만 입력합니다." };
+      stats, ...refresh, next: refresh.hookRefresh ? verifyMessage + " " + desktopMessage : verifyMessage };
   } catch (error) {
     const rollback = await revert(backup, state, ops);
     return { status: "failed", step, cause: safeReason(error), rollback };

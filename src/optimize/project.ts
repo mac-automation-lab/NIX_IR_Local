@@ -98,7 +98,7 @@ const state = metricsFields.extend({
   permits: z.array(z.object({
     key: digest, expires: count, denied: z.literal(true).optional(),
     reason: denial.optional(),
-    submittedAt: count.optional(), resumedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
+    submittedAt: count.optional(), recoveredAt: count.optional(), resumedAt: count.optional(), delegatedAt: count.optional(), postAt: count.optional(), folded: count.optional(),
     supplied: count.optional(), context: z.object({
       session: digest, fingerprint: digest, category: group.optional(),
       pieces: z.array(digest).max(4).optional(),
@@ -108,7 +108,7 @@ const state = metricsFields.extend({
     // Undefined denotes a pre-upgrade receipt. A zero is a measured zero.
     autoSaved: count.optional(), settled: z.literal(true).optional(),
   }).strict().refine(p => (!p.reason || p.denied) &&
-    (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.resumedAt ?? p.delegatedAt) !== undefined))).max(48),
+    (p.autoSaved === undefined ? !p.settled : (p.submittedAt ?? p.recoveredAt ?? p.resumedAt ?? p.delegatedAt) !== undefined))).max(48),
 }).strict().refine(validMatch);
 type State = z.infer<typeof state>;
 
@@ -263,7 +263,7 @@ export class Project {
     // completion time against this receipt, not the time of this lookup. A
     // replay with an evicted key cannot match a newly issued, later receipt.
     const find = (s: State) => s.permits.find(p => p.key === key && !p.settled && (!shell || !!p.postAt) &&
-      (p.submittedAt ?? p.resumedAt ?? p.delegatedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
+      (p.submittedAt ?? p.recoveredAt ?? p.resumedAt ?? p.delegatedAt ?? 0) <= value.at && (p.postAt ?? 0) <= value.at && value.at <= p.expires);
     if (!find(await this.load(key))) return;
     await this.edit(s => {
       const receipt = find(s);
@@ -496,6 +496,21 @@ export class Project {
         ...(enabled ? {} : { denied: true, reason }) });
     }, key, verify);
   }
+  // A real PostToolUse may be the first callback after a hot reload. This
+  // record is never a UserPromptSubmit observation. Don't overwrite any
+  // concurrent decision or extend the lifetime of the host's original turn.
+  async recover(key: string, started: number, verify: boolean) {
+    return await this.edit(s => {
+      const now = Date.now(), expires = started + 4 * 3600_000;
+      if (!Number.isSafeInteger(started) || started > now || expires <= now ||
+          s.permits.some(p => p.key === key)) return noWrite;
+      s.permits = s.permits.filter(p => p.expires > now);
+      if (s.permits.length >= 48) s.permits.shift();
+      s.permits.push({ key, recoveredAt: now, expires, autoSaved: 0 });
+      return true;
+    }, key, verify) === true;
+  }
+
   // A resumed task gets a fresh read cache and a separate usage delta. The
   // original receipt determines the store, denial and absolute expiry.
   async resume(previous: string, key: string, proof: ResumeProof) {
@@ -505,7 +520,7 @@ export class Project {
     const result = await this.edit(s => {
       const now = Date.now();
       const prior = s.permits.find(p => p.key === previous);
-      const since = prior?.submittedAt ?? prior?.resumedAt;
+      const since = prior?.submittedAt ?? prior?.recoveredAt ?? prior?.resumedAt;
       if (!prior || !since || prior.delegatedAt || prior.settled || prior.denied ||
           since < proof.started - 1000 || since > proof.interrupted || prior.expires <= now ||
           (prior.postAt ?? 0) > proof.interrupted || s.permits.some(p => p.key === key)) return noWrite;
@@ -537,8 +552,9 @@ export class Project {
 
   async evidence(key: string) {
     const receipt = (await this.load(key)).permits.find(p => p.key === key && p.expires > Date.now());
-    if (!receipt?.submittedAt && !receipt?.resumedAt && !receipt?.delegatedAt) return { state: "unconfirmed" as const };
+    if (!receipt?.submittedAt && !receipt?.recoveredAt && !receipt?.resumedAt && !receipt?.delegatedAt) return { state: "unconfirmed" as const };
     return { state: "observed" as const, submittedAt: receipt.submittedAt,
+      ...(receipt.recoveredAt && { recoveredAt: receipt.recoveredAt }),
       ...(receipt.resumedAt && { resumedAt: receipt.resumedAt }),
       ...(receipt.delegatedAt && { delegatedAt: receipt.delegatedAt }), firstBashAt: receipt.postAt ?? null,
       eligible: !receipt.denied, automaticFolds: receipt.folded ?? 0,
@@ -642,30 +658,51 @@ export async function dashboardDetails(root: string, history = false) {
 // Derive a warning only from a host task with an actual shell call.
 // This diagnostic is never a permit and cannot settle usage.
 const health = z.object({
-  at: count.positive(), state: z.enum(["missingSubmission", "missingResult", "recovered", "active", "protected"]),
+  at: count.positive(), state: z.enum(["missingSubmission", "missingRecovery", "missingResult", "recovered", "active", "protected"]),
 }).strict();
 export type HookHealth = z.infer<typeof health>;
+// Keep the turn digest local. Legacy indicators have no key and cannot be
+// corrected by matching a timestamp alone.
+const storedHealth = health.extend({ key: digest.optional() });
+const healthWindow = 4 * 60 * 60 * 1000;
 async function readHealth(path: string) {
-  const item = health.safeParse(await readProfile(path + ".health", 256).catch(() => undefined));
-  if (item.success && item.data.at <= Date.now()) return item.data;
+  const item = storedHealth.safeParse(await readProfile(path + ".health", 256).catch(() => undefined));
+  const now = Date.now();
+  if (item.success && item.data.at <= now && item.data.at > now - healthWindow) return item.data;
 }
-export async function noteHookHealth(root: string, binding: Binding, key: string, at: number) {
+type Receipt = State["permits"][number];
+function receiptHealth(r: Receipt): HookHealth["state"] {
+  if (!r.postAt) return "missingResult";
+  if (r.denied) return "protected";
+  return r.resumedAt || r.recoveredAt ? "recovered" : "active";
+}
+function improvesHealth(prior: HookHealth, receipt: Receipt) {
+  if (prior.state === "missingResult") return !!receipt.postAt;
+  return (prior.state === "missingSubmission" || prior.state === "missingRecovery") &&
+    !!(receipt.submittedAt || receipt.resumedAt || receipt.recoveredAt || receipt.postAt);
+}
+export async function noteHookHealth(root: string, binding: Binding, key: string, at: number,
+  trigger: "composer" | "resume_interrupted_task" = "composer") {
   const path = await location(root,binding,false);
-  if (at > Date.now() || at < Date.now() - 14_400_000) return false;
+  const now = Date.now();
+  if (at > now || at <= now - healthWindow) return false;
   // Never create projects from rollout discovery. Test tasks have separate
   // receipts, including resumptions, and cannot silence a production warning.
   const visible = state.safeParse(await readProfile(path).catch(() => undefined));
   if (!visible.success || !visible.data.permits.length) return false;
   const prior = await readHealth(path);
-  if (prior && prior.at >= at) return false;
+  if (prior && prior.at > at) return false;
   const receipt = visible.data.permits.find(r => r.key === key);
+  if (prior?.at === at && (prior.key !== key || !receipt || !improvesHealth(prior, receipt))) return false;
   if (!receipt && (await read(path + verificationSuffix)).permits.some(r => r.key === key)) return false;
-  if (receipt?.delegatedAt || !visible.data.permits.some(r => (r.submittedAt ?? r.resumedAt ?? Infinity) <= at)) return false;
-  const status: HookHealth = { at, state: !receipt ? "missingSubmission" : !receipt.postAt ?
-    "missingResult" : receipt.denied ? "protected" : receipt.resumedAt ? "recovered" : "active" };
+  if (receipt?.delegatedAt || !visible.data.permits.some(r =>
+    (r.submittedAt ?? r.resumedAt ?? r.recoveredAt ?? Infinity) <= at)) return false;
+  // Resuming an interrupted task does not send another UserPromptSubmit.
+  const status = { at, key, state: receipt ? receiptHealth(receipt) :
+    trigger === "resume_interrupted_task" ? "missingRecovery" : "missingSubmission" };
   const temp = path + "." + randomUUID();
   try {
-    await writeFile(temp, JSON.stringify(health.parse(status)), {flag:"wx",mode:0o600});
+    await writeFile(temp, JSON.stringify(storedHealth.parse(status)), {flag:"wx",mode:0o600});
     await rename(temp,path+".health");
   } finally { await rm(temp,{force:true}); }
   return true;
@@ -701,11 +738,15 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
       p.expires <= p.submittedAt + 14_400_000 ? [p.submittedAt] : []
     ).sort((a, b) => b - a).slice(0, 5);
     const recorded = await readHealth(join(dir,file));
-    const newest = state.safeParse(raw).data?.permits
-      .filter(r => r.postAt && !r.delegatedAt && r.postAt > (recorded?.at ?? 0) && r.postAt <= now)
+    const receipts = state.safeParse(raw).data?.permits;
+    const newest = receipts
+      ?.filter(r => r.postAt && !r.delegatedAt && r.postAt > (recorded?.at ?? now - healthWindow) && r.postAt <= now)
       .sort((a,b) => b.postAt! - a.postAt!)[0];
-    const live: HookHealth | undefined = newest ? {at:newest.postAt!,
-      state:newest.denied ? "protected" : newest.resumedAt ? "recovered" : "active"} : recorded;
+    // Hook files can arrive after the rollout cursor has passed this completion.
+    const late = recorded?.key && receipts?.find(r => r.key === recorded.key && !r.delegatedAt &&
+      (r.postAt ?? 0) <= now && improvesHealth(recorded, r));
+    const live: HookHealth | undefined = newest ? { at: newest.postAt!, state: receiptHealth(newest) } :
+      recorded && { at: recorded.at, state: late ? receiptHealth(late) : recorded.state };
     const inputs = { ...(submissions?.length && { submissions }), ...(live && {health: live}) };
     const stats = report(item.data.stats);
     if (stats.folds) { result.set(id, inputs); continue; }
@@ -721,7 +762,7 @@ export async function menuActivity(root: string, rows: DashboardRow[]) {
 // An old receipt without its own delta can only prove a measured zero if it
 // observed a result and never folded one. Keep diagnostics and sync aligned.
 export function pendingSince(p: State["permits"][number]) {
-  const since = p.submittedAt ?? p.resumedAt ?? p.delegatedAt;
+  const since = p.submittedAt ?? p.recoveredAt ?? p.resumedAt ?? p.delegatedAt;
   const zero = !p.folded && p.submittedAt && p.postAt && p.submittedAt <= p.postAt;
   if (p.settled || !since || (p.autoSaved === undefined && !zero) || since > p.expires) return;
   return since;
@@ -779,8 +820,8 @@ export async function usageAudit(root: string, binding: Binding, verify = false)
   }
   const [submit, post] = await Promise.all([stamp("submit"), stamp("post")]);
   return { live, stats: report(stats), matched, lastModel, assistance, submit, post,
-    receipts: permits.map(({ key, submittedAt, resumedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied }) =>
-      ({ key, submittedAt, resumedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied })) };
+    receipts: permits.map(({ key, submittedAt, recoveredAt, resumedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied }) =>
+      ({ key, submittedAt, recoveredAt, resumedAt, delegatedAt, expires, postAt, settled, autoSaved, folded, denied })) };
 }
 
 async function privateDir(path: string) {

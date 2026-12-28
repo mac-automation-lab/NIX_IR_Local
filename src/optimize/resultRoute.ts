@@ -5,7 +5,7 @@ import { delegation, delegationDigest, implicitParents, type Binding } from "../
 import { safeReadOperand } from "./focus.js";
 import { delegatedRequest } from "./usage.js";
 import { canFold } from "./logs.js";
-import { resumedRequest } from "./resume.js";
+import { recoveryRequest } from "./resume.js";
 import { active, Project, turnKey } from "./project.js";
 
 // A parent never gains a new permit. Look up the exact session/turn receipt,
@@ -73,16 +73,29 @@ export function resultScope(root: string, owner: Binding, cwd: string) {
   return { accepts, releaseAccepts, valid };
 }
 
-// A missing submission is never sufficient. Require either a proven
-// interruption of an authorized turn or an explicit delegation pairing.
+// The normal path requires a direct receipt. Recovery needs a validated
+// host task, or an explicitly paired delegation. A warning is never proof.
 // No new model request, working-set prefetch, memo or file action occurs.
 export async function resultAccess(root: string, cwd: string, local: Binding, key: string,
   session: string, turn: string) {
   const direct = await resultOwner(root, cwd, local, key);
   const prior = direct && await new Project(root, direct).evidence(key);
-  if (direct && prior?.state === "observed" && !prior.delegatedAt && !prior.resumedAt)
+  if (direct && prior?.state === "observed" && !prior.delegatedAt && !prior.resumedAt && !prior.recoveredAt)
     return { binding: direct, valid: async () => true };
-  const proof = await resumedRequest(session, turn);
+  const proof = await recoveryRequest(session, turn);
+  if (proof && !("previous" in proof)) {
+    if (prior?.state === "observed" && !prior.recoveredAt) return;
+    const binding = await active(root, proof.cwd);
+    if (!binding || (direct && !isDeepStrictEqual(direct,binding)) ||
+        !await inScope(root,binding,proof.cwd) || !await inScope(root,binding,cwd)) return;
+    const project = new Project(root,binding);
+    if (prior?.state !== "observed") await project.recover(key, proof.started, proof.verify);
+    const receipt = await project.evidence(key);
+    if (receipt.state !== "observed" || !receipt.recoveredAt || !receipt.eligible) return;
+    return { binding, valid: async () => isDeepStrictEqual(binding, await active(root,proof.cwd)) &&
+      isDeepStrictEqual(proof, await recoveryRequest(session,turn)) };
+  }
+  if (prior?.state === "observed" && prior.recoveredAt) return;
   if (proof) {
     const previous = turnKey({session_id:session, turn_id:proof.previous});
     const binding = await active(root, proof.cwd);

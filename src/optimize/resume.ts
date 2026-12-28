@@ -9,10 +9,10 @@ export type ResumeProof = { cwd: string; previous: string; started: number; inte
 
 // Read only local host envelopes. A summary, a tool output and a nested copy
 // of an old transcript can never identify a continuation.
-export async function resumedRequest(session: string, turn: string,
+export async function recoveryRequest(session: string, turn: string,
   home = process.env.CODEX_HOME ?? join(homedir(), ".codex")) {
   if (!uuid.test(session) || !uuid.test(turn)) return;
-  return withSessionFile(session, home, async (file, size, deadline): Promise<ResumeProof | undefined> => {
+  return withSessionFile(session, home, async (file, size, deadline): Promise<ResumeProof | DirectProof | undefined> => {
     const head = Buffer.alloc(Math.min(size, 256 * 1024));
     const end = head.subarray(0, (await file.read(head, 0, head.length, 0)).bytesRead).indexOf(10);
     if (end < 0) return;
@@ -34,6 +34,15 @@ export async function resumedRequest(session: string, turn: string,
       if (/^\s*\{[^{}]*"type"\s*:\s*"event_msg"\s*,\s*"payload"\s*:\s*\{\s*"type"\s*:\s*"task_started"/u.test(prefix))
         starts.push(at);
       at = nl + 1;
+    }
+    const last = starts.at(-1);
+    if (last === undefined) return;
+    const start = JSON.parse(bytes.subarray(last, bytes.indexOf(10, last)).toString("utf8")).payload;
+    if (start.turn_id !== turn) return;
+    if (start.turn_attribution?.turn_trigger === "composer") {
+      const direct = directProof(bytes, last, turn, m.cwd, deadline);
+      if (direct && (await file.stat()).size === size && performance.now() < deadline) return direct;
+      return;
     }
     if (starts.length < 2) return;
     let previous = "", started = 0, interrupted = 0, resumed = 0;
@@ -104,4 +113,59 @@ export async function resumedRequest(session: string, turn: string,
         now - started > 4 * 3600_000 || (await file.stat()).size !== size || performance.now() >= deadline) return;
     return { cwd: m.cwd, previous, started, interrupted, resumed };
   });
+}
+
+export async function resumedRequest(session: string, turn: string, home?: string) {
+  const proof = await recoveryRequest(session, turn, home);
+  return proof && "previous" in proof ? proof : undefined;
+}
+
+type DirectProof = { cwd: string; started: number; verify: boolean };
+
+// The active native task is the sole source of this proof. A matching string
+// in an assistant message, tool output or summary is never a user submission.
+// Reject ambiguous input and re-check on subsequent result callbacks.
+function directProof(bytes: Buffer, at: number, turn: string, cwd: string, deadline: number): DirectProof | undefined {
+  const now = Date.now();
+  let started = 0, context = false, input = false, verify = false;
+  while (at < bytes.length) {
+    const nl = bytes.indexOf(10, at);
+    if (nl < at || performance.now() >= deadline) return;
+    const row = JSON.parse(bytes.subarray(at, nl).toString("utf8"));
+    at = nl + 1;
+    const p = row.payload, time = Date.parse(row.timestamp);
+    if (!p || !Number.isFinite(time) || time < started || time > now + 1000) return;
+    if (!started) {
+      const a = p.turn_attribution;
+      if (row.type !== "event_msg" || p.type !== "task_started" || p.turn_id !== turn || p.root_turn_id !== turn ||
+          a?.turn_id !== turn || a.root_turn_id !== turn || a.turn_trigger !== "composer" ||
+          a.parent_turn_id !== null || a.initiating_agent_path !== null || p.collaboration_mode_kind !== "default" ||
+          time > now || now - time >= 4 * 3600_000) return;
+      started = time;
+    } else if (row.type === "session_meta" || row.type === "compacted") return;
+    else if (row.type === "event_msg") {
+      if (["task_started","task_complete","turn_aborted","user_message"].includes(p.type)) return;
+    } else if (row.type === "turn_context") {
+      if (context || p.cwd !== cwd || p.turn_id !== turn || p.root_turn_id !== turn ||
+          !Array.isArray(p.disabled_plugin_ids) || p.disabled_plugin_ids.includes("nix-ir-local@personal") ||
+          p.collaboration_mode?.mode === "plan") return;
+      context = true;
+    } else if (row.type === "response_item" && p.role === "user") {
+      if (!context || p.type !== "message" || p.internal_chat_message_metadata_passthrough?.turn_id !== turn ||
+          !Array.isArray(p.content) || p.content.length !== 1 || p.content[0]?.type !== "input_text") return;
+      const text = p.content[0].text;
+      if (typeof text !== "string" || !text.trim() || text.length > 32768 || text.includes("\ufffd") ||
+          !canFold(text)) return;
+      // Question replies are checked in full, including the quoted question.
+      // Never take a forwarded prompt or an extra steering message as consent.
+      if (input) {
+        if (!text.trimStart().startsWith("<send_user_message_question_reply>")) return;
+      } else {
+        if (text.trimStart().startsWith("<")) return;
+        verify = /^\[NIX-IR verify\](?=\s|$)/u.test(text);
+        input = true;
+      }
+    }
+  }
+  return input ? { cwd, started, verify } : undefined;
 }

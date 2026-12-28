@@ -111,7 +111,7 @@ async function currentThread(cwd: string, audit: Audit | undefined, now: number,
     const tasks = [...reader.tasks.values()].filter(t => t.scoped && !t.conflict && !t.aborted);
     if (!tasks.length) return;
     const receipt = (task: Task, source = audit) => source?.receipts.find(r => r.key === task.key &&
-      (!task.completed || ((r.submittedAt ?? r.delegatedAt ?? 0) <= task.completed &&
+      (!task.completed || ((r.submittedAt ?? r.recoveredAt ?? r.resumedAt ?? r.delegatedAt ?? 0) <= task.completed &&
         (r.postAt ?? 0) <= task.completed && task.completed <= r.expires)));
     const latestKey = turnKey({ session_id: id, turn_id: reader.lastStarted });
     const latest = tasks.find(t => t.key === latestKey);

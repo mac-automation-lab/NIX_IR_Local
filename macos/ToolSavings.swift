@@ -116,12 +116,13 @@ struct ToolActivity: Codable, Equatable, Sendable {
 struct HookHealth: Codable, Equatable, Sendable {
     let at: Int
     let state: String
-    var warning: Bool { state == "missingSubmission" || state == "missingResult" }
+    var warning: Bool { state == "missingSubmission" || state == "missingRecovery" || state == "missingResult" }
     var label: String {
         switch state {
         case "missingSubmission": return "입력 훅 기록 없음"
+        case "missingRecovery": return "재개 복구 미확인"
         case "missingResult": return "결과 훅 기록 없음"
-        case "recovered": return "재개 후 자동 복구"
+        case "recovered": return "자동 복구 완료"
         case "protected": return "원문 보호 중"
         case "active": return "도구 결과 수신"
         default: return "연결 확인 필요"

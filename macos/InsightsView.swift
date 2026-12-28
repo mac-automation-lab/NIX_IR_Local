@@ -385,7 +385,7 @@ private struct Slice: Identifiable {
                         }.buttonStyle(.plain)
                     }
                 }
-                Text("최근 명령을 실행한 작업에 훅 기록이 없습니다. 절감량은 미확인입니다. 설정 → Hooks → NIX-IR Local에서 활성 상태를 확인하세요.")
+                Text("최근 작업의 자동 축약 여부와 절감량을 확인할 수 없습니다. 설정 → Hooks → NIX-IR Local에서 활성 상태를 확인하세요.")
                     .font(.system(size:12)).foregroundStyle(ink.soft).fixedSize(horizontal:false,vertical:true)
             }.padding(14).frame(maxWidth:.infinity,alignment:.leading)
                 .background(ink.amber.opacity(0.09),in:RoundedRectangle(cornerRadius:12))

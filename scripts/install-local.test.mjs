@@ -46,6 +46,7 @@ async function fixture(t, existing = false) {
     trusted: () => true, status: () => "active",
     verifyPlugin() { calls.push("verifyPlugin"); }, verifyApp() { calls.push("verifyApp"); },
     stats() { calls.push("stats"); return { modelCalls: 0 }; },
+    refreshHooks() { calls.push("refreshHooks"); return { status: "reloaded" }; },
   };
   return { home, ops, backup, state, calls, config, folder, plugin, binary, flag };
 }
@@ -66,6 +67,7 @@ test("review and OS access checkpoints resume without rebuilding, reinstalling o
   const final = await resume();
   assert.equal(final.status, "verified");
   assert.equal(final.stats.modelCalls, 0);
+  assert.ok(!("hookRefresh" in final));
   assert.deepEqual(calls.slice(5), ["verifyPlugin", "verifyApp", "stats"]);
 });
 
@@ -116,10 +118,57 @@ test("one brew setup waits for both external approvals and verifies once without
   const result = await run();
   assert.equal(result.status, "verified");
   assert.equal(result.stats.modelCalls, 0);
+  assert.equal(result.hookRefresh, "reloaded");
+  assert.match(result.next, /UserPromptSubmit/);
   assert.deepEqual(shown, ["hooks", "access"]);
-  assert.deepEqual(f.calls, ["prepare", "plugin", "app", "flags", "start", "verifyPlugin", "verifyApp", "stats"]);
+  assert.deepEqual(f.calls, ["prepare", "plugin", "app", "flags", "start", "verifyPlugin", "verifyApp", "stats", "refreshHooks"]);
   assert.equal((await readFile(f.config, "utf8")), "# custom user config\n# managed");
 });
+
+test("unchanged plugin skips automatic refresh", async t => {
+  const f = await fixture(t, true);
+  const result = await approvalRun(f).run();
+  assert.equal(result.status, "verified");
+  assert.ok(!("hookRefresh" in result));
+  assert.ok(!f.calls.includes("refreshHooks"));
+});
+
+test("automatic update refreshes only after a saved trust checkpoint passes and preserves settings", async t => {
+  const f = await fixture(t, true);
+  const { ctx, run } = approvalRun(f);
+  f.ops.pluginReady = () => f.calls.includes("plugin");
+  f.ops.trusted = () => false;
+  const wait = await run();
+  assert.equal(wait.phase, "hooks");
+  assert.equal(wait.timedOut, true);
+  assert.deepEqual(f.calls, ["prepare", "plugin"]);
+  const reopened = await openBackup(f.backup.id, { home: f.home });
+  const saved = JSON.parse(await readFile(join(reopened.dir, "state.json"), "utf8"));
+  f.ops.trusted = () => true;
+  const result = await automatic(reopened, saved, ctx);
+  assert.equal(result.status, "verified");
+  assert.equal(result.settings, "preserved");
+  assert.equal(result.hookRefresh, "reloaded");
+  assert.deepEqual(f.calls, ["prepare", "plugin", "verifyPlugin", "verifyApp", "stats", "refreshHooks"]);
+  assert.equal(await readFile(join(f.folder, "project-a.json"), "utf8"), "false");
+  assert.equal(await readFile(join(f.folder, "no-v3.json"), "utf8"), "true");
+  await assert.rejects(readFile(f.flag), { code: "ENOENT" });
+});
+
+for (const [status, expected] of [["no-loaded-threads", "no-loaded-threads"], ["already-current", "already-current"],
+  ["private-error", "unavailable"], [null, "unavailable"]]) {
+  test("automatic refresh is best effort and only reports safe values for " + status, async t => {
+    const f = await fixture(t);
+    f.ops.refreshHooks = async () => {
+      if (!status) throw Error("private-error");
+      return { status, detail: "private-error" };
+    };
+    const result = await approvalRun(f).run();
+    assert.equal(result.status, "verified");
+    assert.equal(result.hookRefresh, expected);
+    assert.doesNotMatch(JSON.stringify(result), /private-error/);
+  });
+}
 
 test("timed out approval keeps a matching checkpoint and resumes the same backup", async t => {
   const f = await fixture(t);
@@ -140,14 +189,15 @@ test("timed out approval keeps a matching checkpoint and resumes the same backup
   await assert.rejects(readFile(ctx.pointer), {code:"ENOENT"});
 });
 
-test("missing trust after plugin verification does not report success", async t => {
-  const f = await fixture(t, true);
+test("missing trust after plugin verification prevents refresh and does not report success", async t => {
+  const f = await fixture(t);
   const { run } = approvalRun(f);
   f.ops.trusted = () => !f.calls.includes("verifyApp");
   const result = await run();
   assert.equal(result.phase, "hooks");
   assert.equal(result.timedOut, true);
   assert.ok(!f.calls.includes("stats"));
+  assert.ok(!f.calls.includes("refreshHooks"));
 });
 
 test("automatic setup stops when the checkpoint changes, including rollback", async t => {
