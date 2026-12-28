@@ -809,7 +809,7 @@ macOS와 zsh 기준입니다. Node.js 20.11 이상, pnpm 10, Git을 사용합니
 
 **필수 환경**은 macOS 13 이상, Node.js 20.11 이상, pnpm 10, Git, Xcode Command Line Tools의 Swift 컴파일러, `codex plugin add`를 지원하는 Codex CLI입니다. 기본 저장 위치는 `~/.nix-ir`입니다. 사용자 지정 `CODEX_HOME`은 절대 경로만 사용합니다. GUI와 CLI의 저장 위치가 달라지는 사용자 지정 `NIX_IR_HOME`에서는 설치를 중단합니다.
 
-**Composer 3.26.4 빌드**에서는 Swift 6 이상 도구 모음이 감지되면 앱과 아이콘 생성기에 `-swift-version 6 -strict-concurrency=complete`를 함께 적용합니다. 컴파일 실패 시 설정을 낮춰 재시도하지 않습니다. Swift 5 도구 모음은 기존 언어 모드를 사용합니다. 실행 파일과 앱 정보의 최소 macOS 버전은 모두 13.0입니다.
+**Composer 3.26.5 빌드**에서는 Swift 6 이상 도구 모음이 감지되면 앱과 아이콘 생성기에 `-swift-version 6 -strict-concurrency=complete`를 함께 적용합니다. 컴파일 실패 시 설정을 낮춰 재시도하지 않습니다. Swift 5 도구 모음은 기존 언어 모드를 사용합니다. 실행 파일과 앱 정보의 최소 macOS 버전은 모두 13.0입니다.
 
 3.26.3은 상세 통계 조회를 백그라운드 큐에서 실행하고 결과만 메인 액터에서 표시합니다. 이전 버전에서 화면 렌더링 검사만으로 발견되지 않던 종료 문제를 잡기 위해, 빌드와 설치 검증에서 보이지 않는 실제 창을 열어 임시 통계의 전체 조회, 프로젝트 전환, 연속 새로고침과 닫기 중 취소를 확인합니다. 이 검사는 현재 입력 포커스를 가져오지 않습니다.
 
@@ -911,6 +911,8 @@ pnpm plugin:verify
 
 #### Cask 업데이트가 중단된 경우
 
+- **손쉬운 사용 재허용** · 설정의 스위치가 켜져 있어도 새 서명의 앱이 권한을 받지 못할 수 있습니다. 메뉴가 계속 권한을 요청하면 시스템 설정에서 기존 NIX-IR Composer 항목만 제거하고 `~/Applications/NIX-IR Composer.app`을 다시 추가해 허용하세요. 설치기가 승인 대기 중이면 자동으로 검증을 재개합니다.
+- **`Unexpected MCP runtime`** · 손쉬운 사용과 별개의 검사입니다. 이전 검증기는 ChatGPT 내장 Codex가 추가하는 `PLUGIN_ROOT`와 `PLUGIN_DATA`도 거부했습니다. 3.26.5부터는 두 경로를 검사하고 검증용 서버에는 전달하지 않습니다. 직접 검증할 때는 `node -p "process.execPath"`로 Node 경로를 확인하세요. `codex mcp get nix-ir-local --json`의 `transport.command`가 이 경로이거나, `node`이고 `transport.env.PATH`가 해당 Node 폴더와 `:/usr/bin:/bin`으로 구성돼야 합니다. 출력에 개인 경로가 포함될 수 있으므로 전체 내용을 공개하지 마세요. Codex의 등록 경로나 보안 검사를 임의로 바꿀 필요는 없습니다.
 - **승인 대기** · `waiting`이면 기존 터미널에서 기다립니다. 데스크톱 앱에서 변경된 훅을 검토하고, macOS가 요청한 경우에만 현재 Composer의 권한을 허용하세요. CLI와 앱에서 훅 신뢰 상태가 다를 수 있습니다.
 - **승인 시간 초과** · 백업 ID와 대상 버전을 보관합니다. `brew info --cask mac-automation-lab/nix-ir-local/nix-ir`로 대상 버전을 확인하세요. 이전 Cask가 설치된 상태라면 같은 버전으로 `brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir`를 재시도합니다. 버전별 대기 기록이 남아 있으면 이를 재사용합니다. 이때 구버전의 `nix-ir-setup setup`을 실행하면 이전 설치본이 적용될 수 있습니다.
 - **실패 또는 충돌** · 설치기가 보고한 단계와 복구 결과를 확인합니다. `conflict`가 표시되면 다른 변경을 덮어쓰지 말고 `~/.nix-ir-install-backups/`의 해당 백업을 대조하세요. 대기 중인 버전을 취소할 때는 그 설치기가 출력한 복구 명령을 사용합니다.

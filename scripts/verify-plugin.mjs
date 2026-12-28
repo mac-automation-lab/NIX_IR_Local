@@ -2,18 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { cacheDir } from "./installed-hooks.mjs";
+import { join } from "node:path";
+import { checkedMcpRuntime } from "./install-mcp.mjs";
 
 const config = JSON.parse(execFileSync("codex", ["mcp", "get", "nix-ir-local", "--json"], { encoding: "utf8" }));
-assert.equal(config.enabled, true);
-assert.equal(config.transport.type, "stdio");
-const { command, cwd, args, env } = config.transport;
-assert.equal(resolve(cwd), resolve(cacheDir), "Unexpected MCP plugin location.");
-assert.deepEqual(args, ["./server.cjs"]);
-assert.ok((command === process.execPath && !Object.keys(env ?? {}).length) ||
-  (command === "node" && Object.keys(env ?? {}).length === 1 &&
-   env.PATH === dirname(process.execPath) + ":/usr/bin:/bin"), "Unexpected MCP runtime.");
+const { command, cwd, args, env } = checkedMcpRuntime(config);
 const manifest = JSON.parse(await readFile(join(cwd, "plugin.json"), "utf8"));
 assert.equal(manifest.version, JSON.parse(await readFile("package.json", "utf8")).version);
 const hookFile = manifest.extensions["com.openai"].hooks;
@@ -40,7 +33,8 @@ function exchange(messages) {
   const input = [...handshake, ...calls].map(m => JSON.stringify({ jsonrpc: "2.0", ...m })).join("\n") + "\n";
   const response = execFileSync(command, args, {
     cwd, input, encoding: "utf8", timeout: 12000,
-    env: { ...process.env, ...env, NIX_IR_HOME: root, NIX_IR_AUTO_LEARN: "1" },
+    env: { ...process.env, ...env, PLUGIN_ROOT: undefined, PLUGIN_DATA: undefined,
+      NIX_IR_HOME: root, NIX_IR_AUTO_LEARN: "1" },
   });
   const [init, list, ...answers] = response.trim().split("\n").map(line => JSON.parse(line));
   assert.equal(init.result.serverInfo.name, "nix-ir-local");

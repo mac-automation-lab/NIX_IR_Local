@@ -149,7 +149,8 @@ const actions = {
   start: (prompt = false) => run("/usr/bin/open", ["-n", app, ...(prompt ? ["--args", "--request-access"] : [])]),
   installPlugin: () => run(process.execPath, ["scripts/install-plugin.mjs"], 120000),
   installApp: () => run("pnpm", ["-s", "composer:install", "--built"], 180000),
-  verifyPlugin: () => run("pnpm", ["-s", "plugin:verify"], 180000),
+  // Keep the Node executable used to generate and check the installed manifests.
+  verifyPlugin: () => run(process.execPath, ["scripts/verify-plugin.mjs"], 180000),
   verifyApp: () => run("pnpm", ["-s", "composer:verify", "--installed"], 180000),
   splitUsage: () => run(process.execPath, [worker, "split-usage"]),
   stats: () => verifyStats({ worker, cwd: process.cwd(), threadId: process.env.CODEX_THREAD_ID }),

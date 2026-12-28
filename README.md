@@ -1,6 +1,6 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.26.1` · Composer 및 설치기 `3.26.4` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인** · `v3.26.1` · Composer 및 설치기 `3.26.5` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
@@ -107,9 +107,9 @@ nix-ir-local setup
 
 ## 기존 사용자 업데이트
 
-**Composer 3.26.4**에서 대시보드의 **축약 상세 → 한눈에 보기** 전환 후 외부 접근성 도구가 화면 전체를 읽을 때 앱이 종료되던 문제를 수정했습니다. 숫자는 화면에서 선택할 수 있고 접근성 도구는 축약 전 값을 읽습니다. 일별 그래프의 Swift 타입 검사 부담도 줄였습니다. [재현 조건과 검증 방법](docs/REFERENCE.md#대시보드-접근성-검증)을 확인하세요.
+**3.26.5에서 `Unexpected MCP runtime` 오류를 수정했습니다.** 이전 검증기는 ChatGPT 내장 Codex가 플러그인 경로 두 개를 추가하면 정상 설치도 거부했습니다. 이제 설치할 때 사용한 Node로 검증하고, `PLUGIN_ROOT`와 `PLUGIN_DATA`가 예상한 위치를 가리키는지 검사합니다. 두 값은 검증용 서버로 전달하지 않습니다.
 
-플러그인과 기존 훅 3개는 3.26.1을 유지합니다. macOS가 새 서명을 확인하면 Composer의 손쉬운 사용 권한을 다시 요청할 수 있습니다.
+플러그인과 훅 3개는 **3.26.1**을 유지합니다. Composer에는 [3.26.4의 대시보드 종료 수정](docs/REFERENCE.md#대시보드-접근성-검증)이 포함됩니다. 앱 버전이 바뀌면 macOS가 손쉬운 사용 권한을 다시 요청할 수 있습니다.
 
 ### 해골 메뉴에서 업데이트하기
 
@@ -124,7 +124,9 @@ nix-ir-local setup
 
 실행 중인 Composer가 기본적으로 하루 한 번 GitHub의 [공개 배포 정보](Casks/nix-ir.rb)를 확인합니다. 새 버전 알림은 버전마다 한 번 표시됩니다. **해골 → 설정 → 매일 새 버전 확인 및 알림**에서 끌 수 있습니다. 수동 확인은 계속 사용할 수 있습니다. 확인 요청에는 대화·코드·프로젝트명·통계를 보내지 않습니다. 설치는 버튼을 누른 뒤에만 시작됩니다.
 
-**권한을 승인했는데도 멈춰 있다면** `~/Applications/NIX-IR Composer.app`이 권한을 받은 설치본인지 확인하세요. 이전 빌드 폴더의 사본에서 업데이트를 시작하면 새 설치본의 권한을 확인하지 못할 수 있습니다. 이전 사본에 추가 권한을 줄 필요는 없습니다.
+**손쉬운 사용 승인 필요**가 계속 뜨면 **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**(일부 macOS의 **Device Control and Data Access**)에서 **NIX-IR Composer**만 확인하세요. 이전 서명의 스위치가 이미 켜져 있다면 해당 항목만 제거하고 `~/Applications/NIX-IR Composer.app`을 다시 추가해 허용하세요. 승인 대기 중인 설치기는 자동으로 검증을 재개합니다.
+
+**MCP 런타임 오류**는 손쉬운 사용 권한과 별개입니다. 3.26.5에서도 발생하면 [Node와 설치 경로 점검 방법](docs/REFERENCE.md#cask-업데이트가-중단된-경우)을 확인하세요.
 
 단계별 승인 시간이 15분을 넘었거나 설치가 중단된 경우, 설치된 앱의 해골 메뉴에서 **업데이트 확인… → 다시 확인 → 설치 재개**를 선택하세요. 이미 **설치 재개**가 보이면 바로 누르세요. **업데이트 및 검증 완료**가 표시되면 끝입니다. [업데이트 경로와 복구](docs/REFERENCE.md#업데이트와-제거) · [이미 열려 있는 대화 확인](#이미-열려-있는-대화)
 
@@ -163,7 +165,7 @@ brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir
 | 상황 | 처리 방식 |
 |---|---|
 | 입력 기록 복구 3.26.1 | 입력 기록이 없는 일반 요청은 결과 훅이 같은 대화·턴·작업 폴더와 보호 조건을 확인한 뒤에만 자동 축약합니다. 대시보드는 복구와 실제 입력 접수를 구분합니다. |
-| 메뉴 업데이트 3.26.4 | [지금 업데이트](#기존-사용자-업데이트)를 누르고 변경된 권한을 검토합니다. 설치 검증 후 연결 가능한 공유 데몬의 설정을 갱신합니다. |
+| 메뉴 업데이트 3.26.5 | [지금 업데이트](#기존-사용자-업데이트)를 누르고 변경된 권한을 검토합니다. 설치 검증 후 연결 가능한 공유 데몬의 설정을 갱신합니다. |
 | 설치와 통계 3.25.3 | 한 줄 설치 후 권한을 승인하면 자동 검증합니다. 여러 훅이 통계 파일을 동시에 교체하면 새 파일을 다시 열고 검사합니다. |
 | Composer 3.25.3 | 메뉴 막대에는 평소 해골 아이콘만 표시됩니다. 일시 정지하면 `Ⅱ`가 붙고 압축문 접수가 확인되면 `✓ −3`처럼 절감량이 잠시 표시됩니다. **NIX → 설정 → 압축할 때 해골 눈빛 애니메이션**에서 끌 수 있습니다. |
 | 모델 변경 후 중단된 작업 재개 | 첫 명령 결과에서 Codex의 `resume_interrupted_task` 기록과 직전 요청의 유효한 접수 기록을 대조합니다. 같은 대화와 작업 폴더, 동일한 실행 권한이 확인될 때만 복구합니다. |
@@ -499,13 +501,13 @@ node scripts/check-v324.mjs
 {
   "name": "NIX-IR Local",
   "version": "3.26.1",
-  "composer": "3.26.4",
+  "composer": "3.26.5",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
   "storage": "local text",
   "install": "README.md#ai로-자동-설치",
   "homebrew": "README.md#homebrew로-설치",
-  "installer": "3.26.4",
+  "installer": "3.26.5",
   "menu_update": {"check_hours": 24, "auto_install": false, "requires_click": true, "verify_after_approval": true},
   "homebrew_command": "brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir",
   "homebrew_update": "brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir",
