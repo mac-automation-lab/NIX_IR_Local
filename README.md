@@ -1,6 +1,6 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.25.3` · Composer 및 설치기 `3.26.0` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인** · `v3.26.1` · Composer 및 설치기 `3.26.1` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
@@ -156,11 +156,12 @@ brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir
 
 | 상황 | 처리 방식 |
 |---|---|
-| Composer 및 설치기 3.26.0 | [메뉴에서 업데이트](#기존-사용자-업데이트)를 확인하고 승인 후 검증까지 진행합니다. 플러그인과 훅은 3.25.3을 유지합니다. |
+| 입력 기록 복구 3.26.1 | 입력 기록이 없는 일반 요청은 결과 훅이 같은 대화·턴·작업 폴더와 보호 조건을 확인한 뒤에만 자동 축약합니다. 대시보드는 복구와 실제 입력 접수를 구분합니다. |
+| 메뉴 업데이트 3.26.1 | [지금 업데이트](#기존-사용자-업데이트)를 누르고 변경된 권한을 검토합니다. 설치 검증 후 연결 가능한 공유 데몬의 설정을 갱신합니다. |
 | 설치와 통계 3.25.3 | 한 줄 설치 후 권한을 승인하면 자동 검증합니다. 여러 훅이 통계 파일을 동시에 교체하면 새 파일을 다시 열고 검사합니다. |
 | Composer 3.25.3 | 메뉴 막대에는 평소 해골 아이콘만 표시됩니다. 일시 정지하면 `Ⅱ`가 붙고 압축문 접수가 확인되면 `✓ −3`처럼 절감량이 잠시 표시됩니다. **NIX → 설정 → 압축할 때 해골 눈빛 애니메이션**에서 끌 수 있습니다. |
 | 모델 변경 후 중단된 작업 재개 | 첫 명령 결과에서 Codex의 `resume_interrupted_task` 기록과 직전 요청의 유효한 접수 기록을 대조합니다. 같은 대화와 작업 폴더, 동일한 실행 권한이 확인될 때만 복구합니다. |
-| 자동 축약 상태 확인 | 대시보드의 **한눈에 보기**에서 최근 훅 상태와 시각을 확인합니다. 명령 실행 근거가 있는데 접수 기록이 빠졌다면 해당 프로젝트에 **입력 훅 기록 없음** 또는 **결과 훅 기록 없음**이 표시됩니다. 이때 절감량은 미확인입니다. |
+| 자동 축약 상태 확인 | 대시보드의 **한눈에 보기**에서 최근 훅 상태와 시각을 확인합니다. 명령 실행 근거가 있는데 접수 기록이 빠졌다면 해당 프로젝트에 **입력 훅 기록 없음**, **재개 복구 미확인**, **결과 훅 기록 없음**을 구분합니다. 이때 절감량은 미확인입니다. |
 | 상태 명령 반복 | `make status`, `make server-status`처럼 인자가 없는 단일 상태 조회의 실제 결과를 비교합니다. 매번 명령을 실행하고 이전과 완전히 같은 안전한 출력만 줄입니다. |
 | 검토 위임 | 진행 상황을 확인하고 개선하는 요청에는 관련 조회를 묶고 검토 범위를 나누도록 안내합니다. `handoff`에 이미 배정한 경로 배열 `assigned`를 전달하면 겹치는 파일을 제외합니다. 모두 겹치면 `skip: true`가 반환되므로 호출자는 위임을 생략할 수 있습니다. |
 
@@ -455,7 +456,9 @@ NO_COLOR=1 CI=1 pnpm -s test | node "$nix_ir" release-tests
 
 ### 이미 열려 있는 대화
 
-기존 창에서 처리 건수가 멈췄다면 **설정 → Hooks → NIX-IR Local → UserPromptSubmit**만 껐다 켠 뒤 같은 대화에서 다시 확인합니다. 새 설치본의 신뢰 여부와 이 창에서의 자동 축약을 따로 확인하세요.
+3.26.1에서는 명령 결과가 돌아올 때 현재 턴의 입력 기록을 다시 확인합니다. 원문 유지 요청, 민감정보, 모호한 입력, 제외 폴더와 계획 모드는 보호합니다. 중단 후 재개한 작업은 직전 턴의 유효한 기록이 있어야 합니다. 대시보드에서 최근 4시간의 연결 상태를 확인할 수 있습니다. [복구 조건과 한계](docs/REFERENCE.md#이미-열려-있는-대화)
+
+**설치 완료 후에도 기존 창에서만 처리 건수가 멈췄다면** 앱의 **설정 → Hooks → NIX-IR Local → UserPromptSubmit**만 껐다 켠 뒤 같은 대화에서 다시 확인합니다. 입력과 결과 훅이 모두 호출되지 않는 창은 플러그인 자체가 복구할 수 없습니다. 이미 전송한 내용을 소급해 축약하지 않습니다.
 
 | 증상 | 확인할 내용 |
 |---|---|
@@ -489,14 +492,14 @@ node scripts/check-v324.mjs
 ```json
 {
   "name": "NIX-IR Local",
-  "version": "3.25.3",
-  "composer": "3.26.0",
+  "version": "3.26.1",
+  "composer": "3.26.1",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
   "storage": "local text",
   "install": "README.md#ai로-자동-설치",
   "homebrew": "README.md#homebrew로-설치",
-  "installer": "3.26.0",
+  "installer": "3.26.1",
   "menu_update": {"check_hours": 24, "auto_install": false, "requires_click": true, "verify_after_approval": true},
   "homebrew_command": "brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir",
   "homebrew_update": "brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir",
