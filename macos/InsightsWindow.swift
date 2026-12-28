@@ -259,6 +259,14 @@ extension InsightsWindow {
         window.refresh(snapshot, connected: true, readDetails: true)
         state.choose(nil)
         guard settled(nil, projects: data.projects) else { return false }
+        // Recreate the metric cards after their original text views have left
+        // the hierarchy. External accessibility traversal is tested separately.
+        for page in [InsightsPage.overview, .model, .tools, .overview] {
+            state.page = page
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.025))
+            window.panel.contentView?.layoutSubtreeIfNeeded()
+            guard window.isVisible, state.page == page, state.scope == nil else { return false }
+        }
         window.refresh(snapshot, connected: true, readDetails: true)
         guard state.pending else { return false }
         window.panel.close()

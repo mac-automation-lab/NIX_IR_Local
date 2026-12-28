@@ -9,6 +9,21 @@ private enum Figure: View, ExpressibleByStringLiteral {
     case count(Int?, String = "")
     case text(String)
     nonisolated init(stringLiteral value: String) { self = .text(value) }
+    // macOS can recurse while resolving an overridden accessibilityLabel on
+    // selectable Text after a page change. Give AX its own plain text node.
+    @ViewBuilder var selectable: some View {
+        switch self {
+        case .count(let n?, let unit):
+            let exact = fullCount(n) + unit
+            Text(verbatim: countText(n) + unit)
+                .textSelection(.enabled)
+                .help(exact)
+                .accessibilityRepresentation { Text(verbatim: exact) }
+        case .count(nil, _): Text("—")
+        case .text(let value): Text(verbatim: value).textSelection(.enabled)
+        }
+    }
+
     var body: some View {
         switch self {
         case .count(let n?, let unit): countLabel(n, unit)
@@ -118,14 +133,23 @@ private struct Slice: Identifiable {
         }.buttonStyle(Hover(color: ink.text)).help(title)
             .accessibilityAddTraits(chosen ? .isSelected : [])
     }
+    private var connectionStatus: some View {
+        HStack(spacing: 7) {
+            Circle().fill(state.connected ? ink.teal : ink.amber).frame(width: 7,height: 7)
+            Text(state.connected ? "자동 동기화 연결됨" : "자동 동기화 대기 중").fontWeight(.medium)
+        }.padding(.horizontal, 9).font(.system(size: 12))
+    }
+    private var brand: some View {
+        HStack(spacing: 9) {
+            Image(nsImage: Runner.sidebarIcon).renderingMode(.template)
+                .foregroundStyle(ink.green).frame(width: 29, height: 26).accessibilityHidden(true)
+            Text("NIX").font(.system(size: 21, weight: .bold, design: .rounded))
+            Text("LOCAL").font(.system(size: 10, weight: .bold)).tracking(1.1).foregroundStyle(ink.soft)
+        }.padding(.leading, 9).padding(.bottom, 10)
+    }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 9) {
-                Image(nsImage: Runner.sidebarIcon).renderingMode(.template)
-                    .foregroundStyle(ink.green).frame(width: 29, height: 26).accessibilityHidden(true)
-                Text("NIX").font(.system(size: 21, weight: .bold, design: .rounded))
-                Text("LOCAL").font(.system(size: 10, weight: .bold)).tracking(1.1).foregroundStyle(ink.soft)
-            }.padding(.leading, 9).padding(.bottom, 10)
+            brand
             ForEach(InsightsPage.allCases, id:\.self) { section in
                 if section == .tests { divider.padding(.vertical, 6) }
                 sideLink(section.rawValue, symbol: section.symbol, chosen: state.page == section) {
@@ -162,10 +186,7 @@ private struct Slice: Identifiable {
                 }
             }
             divider.padding(.vertical, 10)
-            HStack(spacing: 7) {
-                Circle().fill(state.connected ? ink.teal : ink.amber).frame(width: 7,height: 7)
-                Text(state.connected ? "자동 동기화 연결됨" : "자동 동기화 대기 중").fontWeight(.medium)
-            }.padding(.horizontal, 9).font(.system(size: 12))
+            connectionStatus
             Text(state.snapshot.status).font(.system(size: 11)).foregroundStyle(ink.soft)
                 .padding(.leading, 9).padding(.top, 3).lineLimit(2)
         }.padding(.horizontal, 14).padding(.top, 45).padding(.bottom, 19)
@@ -212,8 +233,8 @@ private struct Slice: Identifiable {
                 Image(systemName:icon).foregroundStyle(tint).font(.system(size:13,weight:.semibold))
                 Text(title).foregroundStyle(ink.soft).fontWeight(.medium)
             }
-            value.font(.system(size:26,weight:.bold,design:.rounded)).monospacedDigit()
-                .minimumScaleFactor(0.60).textSelection(.enabled)
+            value.selectable.font(.system(size:26,weight:.bold,design:.rounded)).monospacedDigit()
+                .minimumScaleFactor(0.60)
             Text(verbatim:caption).font(.system(size:12)).foregroundStyle(ink.soft).minimumScaleFactor(0.75)
         }.lineLimit(1).modifier(Panel(ink:ink))
     }
@@ -251,8 +272,8 @@ private struct Slice: Identifiable {
             VStack(alignment:.leading,spacing:10) {
                 title("자동으로 줄인 본문 · 추정",target:.tools)
                 HStack(alignment:.firstTextBaseline,spacing:6) {
-                    countLabel(s.auto.saved).font(.system(size:28,weight:.bold,design:.rounded)).monospacedDigit()
-                        .foregroundStyle(ink.green).textSelection(.enabled)
+                    Figure.count(s.auto.saved).selectable.font(.system(size:28,weight:.bold,design:.rounded)).monospacedDigit()
+                        .foregroundStyle(ink.green)
                     Text("토큰").fontWeight(.medium).foregroundStyle(ink.soft)
                 }.lineLimit(1).minimumScaleFactor(0.65)
                 if s.auto.folds == 0 {
@@ -282,23 +303,26 @@ private struct Slice: Identifiable {
         default: return "원문을 안전하게 복원할 수 있는 결과만 줄입니다."
         }
     }
+    private func skipRow(_ c: ActivityDetail.Channel, code: String, first: String) -> some View {
+        let n = c.reasons[code] ?? 0
+        let row = ToolActivity(commands:c.commands,reason:code,count:n)
+        return HStack(spacing:9) {
+            Text(row.reasonLabel ?? "기타").frame(width:117,alignment:.leading)
+            GeometryReader { g in
+                Capsule().fill(ink.line).overlay(alignment:.leading) {
+                    Capsule().fill(code == first ? ink.blue : ink.blue.opacity(0.55))
+                        .frame(width:g.size.width * CGFloat(n) / CGFloat(max(1,c.kept)))
+                }
+            }.frame(height:7)
+            countLabel(n,"건").monospacedDigit().frame(minWidth:50,alignment:.trailing)
+        }.font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)
+    }
     private var skipPanel: some View {
         VStack(alignment:.leading,spacing:12) {
             title("왜 원문을 유지했나요?",target:.tools)
             if let c = detail?.auto, let first = c.ranked.first {
                 ForEach(Array(c.ranked.prefix(3)),id:\.self) { code in
-                    let n = c.reasons[code] ?? 0
-                    let row = ToolActivity(commands:c.commands,reason:code,count:n)
-                    HStack(spacing:9) {
-                        Text(row.reasonLabel ?? "기타").frame(width:117,alignment:.leading)
-                        GeometryReader { g in
-                            Capsule().fill(ink.line).overlay(alignment:.leading) {
-                                Capsule().fill(code == first ? ink.blue : ink.blue.opacity(0.55))
-                                    .frame(width:g.size.width * CGFloat(n) / CGFloat(max(1,c.kept)))
-                            }
-                        }.frame(height:7)
-                        countLabel(n,"건").monospacedDigit().frame(minWidth:50,alignment:.trailing)
-                    }.font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    skipRow(c, code: code, first: first)
                 }
                 note(guidance(first))
             } else if let c = detail?.auto {
@@ -369,6 +393,18 @@ private struct Slice: Identifiable {
         }.modifier(Panel(ink:ink))
     }
 
+    @ViewBuilder private func warningRow(_ i: Int) -> some View {
+        if let health = rows[i].health {
+            Button { state.choose(rows[i].id) } label: {
+                HStack {
+                    Text(ProjectSelection.name(at:i,in:rows)).lineLimit(1)
+                    Text(health.label).foregroundStyle(ink.amber)
+                    Spacer()
+                    Text(health.clock).foregroundStyle(ink.soft)
+                }.font(.system(size:12,weight:.medium))
+            }.buttonStyle(.plain)
+        }
+    }
     @ViewBuilder private var hookStatus: some View {
         let selectionIndex = selection.index(rows)
         let visible = rows.indices.filter { !selection.byProject || $0 == selectionIndex }
@@ -378,16 +414,7 @@ private struct Slice: Identifiable {
                 Label("자동 축약 연결 확인 필요",systemImage:"exclamationmark.triangle.fill")
                     .font(.system(size:14,weight:.semibold)).foregroundStyle(ink.amber)
                 ForEach(warnings,id: \.self) { i in
-                    if let health = rows[i].health {
-                        Button { state.choose(rows[i].id) } label: {
-                            HStack {
-                                Text(ProjectSelection.name(at:i,in:rows)).lineLimit(1)
-                                Text(health.label).foregroundStyle(ink.amber)
-                                Spacer()
-                                Text(health.clock).foregroundStyle(ink.soft)
-                            }.font(.system(size:12,weight:.medium))
-                        }.buttonStyle(.plain)
-                    }
+                    warningRow(i)
                 }
                 Text("최근 작업의 자동 축약 여부와 절감량을 확인할 수 없습니다. 설정 → Hooks → NIX-IR Local에서 활성 상태를 확인하세요.")
                     .font(.system(size:12)).foregroundStyle(ink.soft).fixedSize(horizontal:false,vertical:true)
@@ -472,6 +499,11 @@ private struct Slice: Identifiable {
             }
         }.frame(height: 197).modifier(Panel(ink:ink))
     }
+    private func volumeSummary(_ s: ToolSavings) -> some View {
+        Text("축약된 본문 " + countText(s.before) + " → " + countText(s.after) + " 토큰")
+            .font(.system(size:12)).foregroundStyle(ink.soft).lineLimit(1).minimumScaleFactor(0.75)
+            .help("축약된 본문 \(fullCount(s.before)) → \(fullCount(s.after)) 토큰")
+    }
     private func distribution(_ s: ToolSavings) -> some View {
         let slices = cut(s)
         return VStack(alignment:.leading,spacing:8) {
@@ -503,16 +535,14 @@ private struct Slice: Identifiable {
                     }
                 }.frame(maxWidth:.infinity)
             }.frame(maxHeight:.infinity).padding(.horizontal,5)
-            Text("축약된 본문 " + countText(s.before) + " → " + countText(s.after) + " 토큰")
-                .font(.system(size:12)).foregroundStyle(ink.soft).lineLimit(1).minimumScaleFactor(0.75)
-                .help("축약된 본문 \(fullCount(s.before)) → \(fullCount(s.after)) 토큰")
+            volumeSummary(s)
         }.frame(height:197).modifier(Panel(ink:ink))
     }
     private func field(_ name: String, _ value: Figure, _ color: Color? = nil) -> some View {
         VStack(alignment:.leading,spacing:6) {
             Text(name).font(.system(size:12)).foregroundStyle(ink.soft)
-            value.font(.system(size:17,weight:.semibold,design:.rounded))
-                .monospacedDigit().foregroundStyle(color ?? ink.text).textSelection(.enabled)
+            value.selectable.font(.system(size:17,weight:.semibold,design:.rounded))
+                .monospacedDigit().foregroundStyle(color ?? ink.text)
         }.frame(maxWidth:.infinity,alignment:.leading).lineLimit(1).minimumScaleFactor(0.65)
     }
     private func latest(_ s: ToolSavings) -> some View {
@@ -744,6 +774,26 @@ private struct Slice: Identifiable {
             note("저장된 이전 기록이 없습니다.").modifier(Panel(ink:ink))
         }
     }
+    @ViewBuilder private func pageContent(_ s: ToolSavings) -> some View {
+        switch state.page {
+        case .overview:
+            automatic(s)
+            HStack(alignment:.top,spacing:13) { skipPanel; modelPanel(s) }.fixedSize(horizontal:false,vertical:true)
+            if selection.byProject { activityRows(s) } else { projectActivity }
+        case .model:
+            totals(s)
+            latest(s)
+            if !selection.byProject { projectTable }
+        case .tools:
+            note("자동·수동 합계입니다. 기간을 바꾸면 도구 활동 추이와 일별 상세만 바뀝니다.")
+            HStack(spacing:13) { trend; distribution(s) }
+            reasons
+            activityRows(s)
+            dailyList
+        case .input: input
+        case .tests, .history: EmptyView()
+        }
+    }
     @ViewBuilder private var content: some View {
         if case .unavailable = state.snapshot.tools {
             note("로컬 통계를 읽을 수 없습니다. 잠시 후 새로고침하세요.").modifier(Panel(ink:ink))
@@ -758,24 +808,7 @@ private struct Slice: Identifiable {
                detail.skipped > 0 || detail.projects != s.projects {
                 note("일별 추이와 미축약 사유는 상세 기록을 읽은 프로젝트 \(detail.projects)개 기준입니다.")
             }
-            switch state.page {
-            case .overview:
-                automatic(s)
-                HStack(alignment:.top,spacing:13) { skipPanel; modelPanel(s) }.fixedSize(horizontal:false,vertical:true)
-                if selection.byProject { activityRows(s) } else { projectActivity }
-            case .model:
-                totals(s)
-                latest(s)
-                if !selection.byProject { projectTable }
-            case .tools:
-                note("자동·수동 합계입니다. 기간을 바꾸면 도구 활동 추이와 일별 상세만 바뀝니다.")
-                HStack(spacing:13) { trend; distribution(s) }
-                reasons
-                activityRows(s)
-                dailyList
-            case .input: input
-            case .tests, .history: EmptyView()
-            }
+            pageContent(s)
         } else { note("선택한 프로젝트의 기록을 찾을 수 없습니다. 왼쪽에서 프로젝트를 다시 선택하세요.") }
     }
     var body: some View {
@@ -804,6 +837,15 @@ private struct DailyBars: View {
     let color: Color
     let ink: Palette
     @Binding var highlighted: String?
+
+    private struct Point: Identifiable {
+        var id: String { date }
+        let date: String
+        let tick: String
+        let value: Int?
+        let exact: String
+    }
+
     private var dates: [String] {
         let f = DateFormatter()
         f.locale = Locale(identifier:"en_US_POSIX")
@@ -813,42 +855,83 @@ private struct DailyBars: View {
             f.calendar.date(byAdding:.day,value:day-period,to:ending).map(f.string)
         }
     }
-    var body: some View {
-        let points = dates
-        let largest = days.map(measure).max() ?? 0
-        GeometryReader { geo in
-            let height = max(10,geo.size.height-23)
-            let width = geo.size.width / CGFloat(period)
-            ZStack(alignment:.topLeading) {
-                ForEach(0..<4,id:\.self) { tick in
-                    Rectangle().fill(ink.line).frame(height:1).offset(y:height*CGFloat(tick)/3)
+
+    private var points: [Point] {
+        dates.enumerated().map { i, date in
+            let value: Int? = days.first { $0.date == date }.map(measure)
+            let exact = value.map { fullCount($0) + unit } ?? "기록 없음"
+            let label = String(date.suffix(5)).replacingOccurrences(of:"-",with:"/")
+            return Point(date:date, tick:period == 7 || i % 6 == 0 ? label : " ",
+                         value:value, exact:exact)
+        }
+    }
+
+    private func grid(height: CGFloat) -> some View {
+        ForEach(0..<4,id:\.self) { tick in
+            Rectangle().fill(ink.line).frame(height:1)
+                .offset(y:height * CGFloat(tick) / 3)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private struct Column: View {
+        let point: Point
+        let width: CGFloat
+        let height: CGFloat
+        let maximum: CGFloat
+        let color: Color
+        let ink: Palette
+        @Binding var highlighted: String?
+
+        private var bar: some View {
+            ZStack(alignment:.bottom) {
+                Color.clear
+                if let value = point.value {
+                    let fill: Color = value == 0 ? ink.soft.opacity(0.4) : color
+                    let active = highlighted == nil || highlighted == point.date
+                    let size: CGFloat = max(2, height * CGFloat(value) / maximum)
+                    RoundedRectangle(cornerRadius:min(5,width / 5),style:.continuous)
+                        .fill(fill.opacity(active ? 1 : 0.55))
+                        .frame(width:min(33,width * 0.65),height:size)
                 }
+            }.frame(height:height)
+        }
+
+        private var plottedColumn: some View {
+            VStack(spacing:5) {
+                bar
+                Text(verbatim:point.tick)
+                    .font(.system(size:10)).monospacedDigit().foregroundStyle(ink.soft)
+                    .fixedSize().frame(width:width,height:16)
+            }.frame(width:width).contentShape(Rectangle())
+                .onHover { inside in
+                    if inside { highlighted = point.date }
+                    else if highlighted == point.date { highlighted = nil }
+                }
+        }
+
+        var body: some View {
+            let description = point.date + "  " + point.exact
+            plottedColumn
+                .help(description)
+                .accessibilityElement(children:.ignore)
+                .accessibilityAddTraits(.isStaticText)
+                .accessibilityLabel(Text(verbatim: description))
+        }
+    }
+
+    var body: some View {
+        let series = points
+        let maximum = CGFloat(max(1,days.map(measure).max() ?? 0))
+        GeometryReader { geo in
+            let height: CGFloat = max(10,geo.size.height - 23)
+            let width: CGFloat = geo.size.width / CGFloat(period)
+            ZStack(alignment:.topLeading) {
+                grid(height:height)
                 HStack(alignment:.bottom,spacing:0) {
-                    ForEach(points.indices,id:\.self) { i in
-                        let date = points[i]
-                        let value = days.first { $0.date == date }.map(measure)
-                        let bar = height * CGFloat(value ?? 0) / CGFloat(max(largest,1))
-                        let label = String(date.suffix(5)).replacingOccurrences(of:"-",with:"/")
-                        VStack(spacing:5) {
-                            ZStack(alignment:.bottom) {
-                                Color.clear
-                                if value != nil {
-                                    RoundedRectangle(cornerRadius: min(5,width/5),style:.continuous)
-                                        .fill((value == 0 ? ink.soft.opacity(0.4) : color)
-                                            .opacity(highlighted == nil || highlighted == date ? 1 : 0.55))
-                                        .frame(width:min(33,width*0.65),height:max(2,bar))
-                                }
-                            }.frame(height:height)
-                            Text(period == 7 || i%6 == 0 ? label : " ")
-                                .font(.system(size:10)).monospacedDigit().foregroundStyle(ink.soft)
-                                .fixedSize().frame(width:width,height:16)
-                        }.frame(width:width).contentShape(Rectangle())
-                            .onHover { inside in
-                                if inside { highlighted = date } else if highlighted == date { highlighted = nil }
-                            }
-                            .help(date+"  "+(value.map { fullCount($0)+unit } ?? "기록 없음"))
-                            .accessibilityElement(children:.ignore)
-                            .accessibilityLabel(date+"  "+(value.map { fullCount($0)+unit } ?? "기록 없음"))
+                    ForEach(series) { point in
+                        Column(point:point, width:width, height:height, maximum:maximum,
+                               color:color, ink:ink, highlighted:$highlighted)
                     }
                 }
             }
