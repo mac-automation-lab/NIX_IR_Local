@@ -123,6 +123,7 @@ async function verifyDashboard(path, temp, env) {
   await profile("b", { folds: 1, before: 300, after: 50, repeats: 7, queries: 0, last: 0 });
   await profile("c", {});
   const report = read();
+  run(join(path, binary), ["--verify-refresh"], env);
   assert.deepEqual([report.projects, report.skipped, report.before, report.after, report.saved, report.folds],
     [2, 1, 3200, 590, 2610, 5]);
   assert.deepEqual([report.logs.saved, report.duplicate.saved, report.changed.saved], [1050, 960, 600]);

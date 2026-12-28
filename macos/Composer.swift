@@ -764,6 +764,12 @@ private enum NixApplication {
             print("login=" + state)
             exit(mode == "status" || state == (mode == "on" ? "enabled" : "disabled") ? 0 : 1)
         }
+        if CommandLine.arguments.dropFirst().first == "--verify-refresh" {
+            _ = NSApplication.shared
+            let ok = InsightsWindow.verifyRefresh(root: root)
+            print(ok ? "Dashboard window refresh, project switch and close OK" : "Dashboard refresh failed")
+            exit(ok ? 0 : 1)
+        }
         if CommandLine.arguments.dropFirst().first == "--verify-updates" {
             _ = NSApplication.shared
             let ok = ComposerUpdates.verify()
