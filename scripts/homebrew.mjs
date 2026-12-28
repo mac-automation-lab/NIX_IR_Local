@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { composerVersion } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 
+// The Formula marker and the Cask archive metadata are distribution-only.
+export const payload = ["benchmarks", "macos", "plugins", "scripts", "src", "NOTICE", "package.json",
+  "pnpm-lock.yaml", "tsconfig.json", "tsconfig.build.json"];
+
 export function installerArgs([command, ...args]) {
   if (args.length === 0 && command === "setup") return [];
   if (args.length === 0 && ["check", "verify"].includes(command)) return ["--" + command];
@@ -24,9 +28,13 @@ async function privateDir(path) {
   }
 }
 
-async function checkSource(source, target) {
+async function checkSource(source, target, selected) {
   const entries = await readdir(source, { withFileTypes: true });
+  if (selected && selected.some(name => !entries.some(entry => entry.name === name))) {
+    throw Error("Incomplete Homebrew release.");
+  }
   for (const entry of entries) {
+    if (selected && !selected.includes(entry.name)) continue;
     const from = join(source, entry.name), to = join(target, entry.name);
     const info = await lstat(to);
     if (entry.isDirectory() && info.isDirectory()) await checkSource(from, to);
@@ -36,7 +44,7 @@ async function checkSource(source, target) {
   }
 }
 
-export async function workspace(source, base, version, create) {
+export async function workspace(source, base, version, create, selected) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error("Invalid release version.");
   const dest = join(base, version);
   if (create) await mkdir(base, { mode: 0o700, recursive: true });
@@ -47,7 +55,7 @@ export async function workspace(source, base, version, create) {
     if (e.code !== "ENOENT" || !create) throw e;
     const stage = await mkdtemp(join(base, ".stage-"));
     try {
-      for (const file of await readdir(source)) {
+      for (const file of selected ?? await readdir(source)) {
         await cp(join(source, file), join(stage, file), { recursive: true, force: false, errorOnExist: true });
       }
       await rename(stage, dest);
@@ -56,7 +64,7 @@ export async function workspace(source, base, version, create) {
     }
     await privateDir(dest);
   }
-  await checkSource(source, dest);
+  await checkSource(source, dest, selected);
   return dest;
 }
 
@@ -71,7 +79,7 @@ async function main() {
   // A rollback needs only the installer and the user-owned backup. It
   // must still work after a brew upgrade or removal of a previous build.
   const cwd = ["--check", "--rollback"].includes(args[0]) ? root :
-    await workspace(root, base, composerVersion, !args.length);
+    await workspace(root, base, composerVersion, !args.length, payload);
   const result = spawnSync(process.execPath, [join(cwd, "scripts/install-local.mjs"), ...args], {
     cwd, stdio: "inherit", env: { ...process.env, NIX_IR_BREW: "1" },
   });

@@ -3,7 +3,8 @@ import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { test } from "node:test";
-import { install } from "./install-local.mjs";
+import { automatic, composerState, install } from "./install-local.mjs";
+import { withSetupLock } from "./install-approvals.mjs";
 import { createBackup, openBackup } from "./install-backup.mjs";
 
 async function fixture(t, existing = false) {
@@ -93,3 +94,98 @@ for (const failure of ["prepare", "installPlugin", "installApp", "enableFresh", 
     for (const path of [plugin, binary, flag]) await assert.rejects(readFile(path), { code: "ENOENT" });
   });
 }
+
+function approvalRun(f) {
+  let clock = 0;
+  const shown = [];
+  f.state.auto = true;
+  const ctx = {
+    pointer: join(f.home, ".approval-id"), ops: f.ops, timeout: 20000,
+    now: () => clock, sleep: async ms => { clock += ms; },
+    report: ({ phase }) => shown.push(phase),
+  };
+  return { ctx, shown, run: () => automatic(f.backup, f.state, ctx) };
+}
+
+test("one brew setup waits for both external approvals and verifies once without repeating writes", async t => {
+  const f = await fixture(t);
+  const { shown, run } = approvalRun(f);
+  let trustChecks = 0, statusChecks = 0;
+  f.ops.trusted = () => ++trustChecks >= 3;
+  f.ops.status = () => ++statusChecks >= 4 ? "active" : "access";
+  const result = await run();
+  assert.equal(result.status, "verified");
+  assert.equal(result.stats.modelCalls, 0);
+  assert.deepEqual(shown, ["hooks", "access"]);
+  assert.deepEqual(f.calls, ["prepare", "plugin", "app", "flags", "start", "verifyPlugin", "verifyApp", "stats"]);
+  assert.equal((await readFile(f.config, "utf8")), "# custom user config\n# managed");
+});
+
+test("timed out approval keeps a matching checkpoint and resumes the same backup", async t => {
+  const f = await fixture(t);
+  const { ctx, run } = approvalRun(f);
+  f.ops.status = () => "access";
+  const wait = await run();
+  assert.equal(wait.status, "waiting");
+  assert.equal(wait.timedOut, true);
+  assert.equal(wait.phase, "access");
+  const id = await readFile(ctx.pointer, "utf8");
+  assert.equal(id, f.backup.id);
+  assert.ok(!f.calls.includes("stats"));
+  f.ops.status = () => "active";
+  const reopened = await openBackup(id, { home: f.home });
+  const saved = JSON.parse(await readFile(join(reopened.dir, "state.json"), "utf8"));
+  assert.equal((await automatic(reopened, saved, ctx)).status, "verified");
+  assert.equal(f.calls.filter(c => c === "prepare" || c === "app").length, 2);
+  await assert.rejects(readFile(ctx.pointer), {code:"ENOENT"});
+});
+
+test("missing trust after plugin verification does not report success", async t => {
+  const f = await fixture(t, true);
+  const { run } = approvalRun(f);
+  f.ops.trusted = () => !f.calls.includes("verifyApp");
+  const result = await run();
+  assert.equal(result.phase, "hooks");
+  assert.equal(result.timedOut, true);
+  assert.ok(!f.calls.includes("stats"));
+});
+
+test("automatic setup stops when the checkpoint changes, including rollback", async t => {
+  const f = await fixture(t);
+  const { run, ctx } = approvalRun(f);
+  f.ops.trusted = () => false;
+  ctx.sleep = () => writeFile(join(f.backup.dir,"state.json"), JSON.stringify({phase:"restored"}));
+  assert.equal((await run()).status, "interrupted");
+  assert.deepEqual(f.calls, ["prepare", "plugin"]);
+});
+
+test("changed app during approval aborts and rolls back the installer", async t => {
+  const f = await fixture(t);
+  const { ctx, run } = approvalRun(f);
+  f.ops.status = () => "access";
+  ctx.sleep = async () => { f.ops.appReady = () => false; };
+  const result = await run();
+  assert.equal(result.status, "failed");
+  assert.equal(result.step, "verify-composer-source");
+  assert.equal(await readFile(f.config,"utf8"), "# custom user config");
+  assert.ok(!f.calls.includes("stats"));
+});
+
+test("one setup lock excludes concurrent installs and releases on errors", async t => {
+  const f = await fixture(t);
+  const path = join(f.home, ".lock");
+  await withSetupLock(path, async () => {
+    await assert.rejects(withSetupLock(path, () => assert.fail()), /진행 중/);
+  });
+  await assert.rejects(withSetupLock(path, async () => {throw Error("fixture");}), /fixture/);
+  assert.equal(await withSetupLock(path, async () => "ok"), "ok");
+});
+
+test("access status is never inferred from the paused shortcut or a timeout", () => {
+  assert.equal(composerState("NIX-IR Composer · 작동 중지 · 일시 정지"), undefined);
+  assert.equal(composerState("NIX-IR Composer · 시간 초과 · 일시 정지 후 재개하세요"), undefined);
+  assert.equal(composerState("실행 중 · 메뉴 막대의 해골 아이콘에서 상태 확인"), "access");
+  assert.equal(composerState("NIX-IR Composer · 손쉬운 사용 권한 필요"), "access");
+  assert.equal(composerState("NIX-IR Composer · 일시 정지 · ⌃⌥⌘P"), "paused");
+  assert.equal(composerState("NIX-IR Composer · Codex 작성란에서 작동 중"), "active");
+});

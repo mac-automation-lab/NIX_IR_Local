@@ -1,7 +1,7 @@
 // Only Node built-ins until the frozen dependency install has completed.
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile, realpath, rename, writeFile } from "node:fs/promises";
+import { readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,6 +10,7 @@ import { createBackup, openBackup } from "./install-backup.mjs";
 import { pluginMatches } from "./install-plugin.mjs";
 import { cacheDir, codexHome, desktopCLI, installedHook } from "./installed-hooks.mjs";
 import { verifyStats } from "./install-stats.mjs";
+import { awaitApprovals, withSetupLock } from "./install-approvals.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const app = join(homedir(), "Applications", "NIX-IR Composer.app");
@@ -17,7 +18,7 @@ const built = join(root, "dist", "NIX-IR Composer.app");
 const binary = join(app, "Contents/MacOS/NixComposer");
 const worker = join(cacheDir, "auto.cjs");
 const notify = data => console.log(JSON.stringify(data));
-const hookMessage = "Codex /hooks에서 NIX-IR Local의 UserPromptSubmit, PostToolUse, SessionStart 세 항목의 실행 경로와 동작을 검토하고 신뢰 여부를 결정하세요.";
+const hookMessage = "데스크톱 앱의 설정 → Hooks에서 NIX-IR Local의 UserPromptSubmit, PostToolUse, SessionStart 세 항목의 경로와 동작을 검토하고 신뢰 여부를 결정하세요. CLI 단독 환경은 /hooks를 사용하세요.";
 const accessMessage = "시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용(Device Control and Data Access)에서 ~/Applications/NIX-IR Composer.app만 확인하고 허용하세요.";
 
 // No process output, environment values or config contents in the agent log.
@@ -94,15 +95,21 @@ async function stop() {
   throw Error("Composer가 종료되지 않았습니다.");
 }
 
+export function composerState(text) {
+  if (text.startsWith("실행 중 · 메뉴 막대의 ")) return "access";
+  const state = text.split(" · ")[1];
+  if (state === "손쉬운 사용 권한 필요") return "access";
+  if (state === "Codex 작성란에서 작동 중") return "active";
+  if (state === "ChatGPT 대기 중") return "waiting-for-app";
+  if (state === "일시 정지") return "paused";
+  if (state === "설정 꺼짐") return "disabled";
+}
+
 async function status() {
   for (let i = 0; i < 10; i++) {
     if (running()) {
-      const text = run(binary, ["--status"]).split("\n")[0];
-      if (text.includes("권한 필요") || text.includes("메뉴 막대의 ")) return "access";
-      if (text.includes("작동 중")) return "active";
-      if (text.includes("ChatGPT 대기 중")) return "waiting-for-app";
-      if (text.includes("일시 정지")) return "paused";
-      if (text.includes("설정 꺼짐")) return "disabled";
+      const current = composerState(run(binary, ["--status"]).split("\n")[0]);
+      if (current) return current;
     }
     await delay(500);
   }
@@ -129,7 +136,7 @@ async function save(backup, state) {
 
 const actions = {
   prepare, pluginReady, appReady, trusted, enableFresh, status, running, stop,
-  start: () => run("/usr/bin/open", [app]),
+  start: (prompt = false) => run("/usr/bin/open", prompt ? [app, "--args", "--request-access"] : [app]),
   installPlugin: () => run(process.execPath, ["scripts/install-plugin.mjs"], 120000),
   installApp: () => run("pnpm", ["-s", "composer:install", "--built"], 180000),
   verifyPlugin: () => run("pnpm", ["-s", "plugin:verify"], 180000),
@@ -154,7 +161,9 @@ export async function install(backup, state, ops = actions) {
   async function waitFor(phase, message) {
     state.phase = phase;
     await save(backup, state);
-    const resume = process.env.NIX_IR_BREW === "1" ? "nix-ir-local resume " : "node scripts/install-local.mjs --resume ";
+    const resume = state.auto ? "brew install --cask mac-automation-lab/nix-ir-local/nix-ir" :
+      process.env.NIX_IR_BREW === "1" ? "nix-ir-local resume " : "node scripts/install-local.mjs --resume ";
+    if (state.auto) return { status: "waiting", phase, message, resume };
     return { status: "waiting", phase, message, resume: resume + backup.id };
   }
   try {
@@ -185,17 +194,24 @@ export async function install(backup, state, ops = actions) {
     step = "verify-composer-source";
     if (!ops.appReady()) throw Error("서명된 Composer 빌드가 변경됐습니다.");
     if (!ops.running()) {
-      ops.start();
+      ops.start(!!state.auto);
       state.appStarted = true;
       await save(backup, state);
     }
     step = "accessibility";
-    const composer = await ops.status();
+    let composer = await ops.status();
     if (composer === "access") return await waitFor("access", accessMessage);
     step = "plugin:verify";
     await ops.verifyPlugin();
     step = "composer:verify";
     await ops.verifyApp();
+    if (state.auto) {
+      step = "review-after-verification";
+      if (!await ops.pluginReady() || !ops.appReady()) throw Error("검증 중 설치본이 변경됐습니다.");
+      if (!await ops.trusted()) return await waitFor("hooks", hookMessage);
+      composer = await ops.status();
+      if (composer === "access") return await waitFor("access", accessMessage);
+    }
     step = "stats";
     const stats = await ops.stats();
     step = "split-usage";
@@ -217,9 +233,52 @@ function safeReason(error) {
   return error.code || "경로·권한 또는 설치 대상 검사 실패";
 }
 
+const pendingFile = join(root, ".approval-id");
+const readState = async backup => JSON.parse(await readFile(join(backup.dir, "state.json"), "utf8"));
+
+function showApproval({ phase, message }, id) {
+  notify({ status: "waiting", phase, message, autoResume: true, minutes: 15, backup: id });
+  console.log("승인하면 자동으로 이어집니다. 터미널에 입력하지 마세요.");
+  if (phase === "access") {
+    // Open only the settings pane. User approval stays entirely in macOS.
+    spawnSync("/usr/bin/open", ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"],
+      { stdio: "ignore", timeout: 10000 });
+  }
+}
+
+export async function automatic(backup, state, {
+  ops = actions, pointer = pendingFile, report = showApproval, sleep, now, timeout,
+} = {}) {
+  const result = await awaitApprovals({
+    sleep, now, timeout,
+    advance: () => install(backup, state, ops),
+    pending: async phase => (await readState(backup)).phase === phase,
+    show: async result => {
+      if (!existsSync(pointer)) await writeFile(pointer, backup.id, { flag: "wx", mode: 0o600 });
+      report(result, backup.id);
+    },
+    ready: async phase => {
+      try {
+        if (phase === "hooks") return await ops.trusted();
+        if (!ops.running() || !ops.appReady()) return true; // Recheck before launching.
+        return await ops.status() !== "access";
+      } catch {
+        // Re-enter normal verification and its rollback path on a real error.
+        return true;
+      }
+    },
+  });
+  if (result.status === "waiting") {
+    result.rollback = 'node "' + join(root, "scripts/install-local.mjs") + '" --rollback ' + backup.id;
+  } else if (existsSync(pointer) && await readFile(pointer, "utf8") === backup.id) {
+    await unlink(pointer);
+  }
+  return result;
+}
+
 async function main(args) {
-  const [mode, id] = args;
-  if (args.length > 2 || !(args.length === 0 || args.length === 1 && ["--check", "--verify"].includes(mode)
+  const [mode, requested] = args;
+  if (args.length > 2 || !(args.length === 0 || args.length === 1 && ["--check", "--verify", "--auto"].includes(mode)
       || args.length === 2 && ["--resume", "--rollback"].includes(mode))) throw Error("설치 명령 인수를 확인하세요.");
   if (mode !== "--rollback") preflight();
   if (mode === "--check") return { status: "ready" };
@@ -232,10 +291,21 @@ async function main(args) {
     if (composer === "access") return { status: "waiting", message: accessMessage };
     return { status: "verified", composer, hooks: 3, stats: await actions.stats() };
   }
+  const auto = mode === "--auto";
+  let id = requested;
+  if (auto && existsSync(pendingFile)) {
+    id = await readFile(pendingFile, "utf8");
+    const prior = await readState(await openBackup(id));
+    if (!prior.auto) throw Error("자동 설치 기록을 확인하세요.");
+    if (["restored", "verified"].includes(prior.phase)) {
+      await unlink(pendingFile);
+      id = undefined;
+    }
+  }
   const backup = id ? await openBackup(id) : await createBackup();
   notify({ step: "backup", id: backup.id, directory: "~/.nix-ir-install-backups/" + backup.id });
-  const state = id ? JSON.parse(await readFile(join(backup.dir, "state.json"), "utf8")) : {
-    phase: "new", fresh: !["bindings", "plugin", "composer", "cache"].some(name => backup.existed(name)),
+  const state = id ? await readState(backup) : {
+    phase: "new", auto, fresh: !["bindings", "plugin", "composer", "cache"].some(name => backup.existed(name)),
   };
   if (mode === "--rollback") {
     if (state.phase === "restored") return { status: "restored" };
@@ -244,14 +314,16 @@ async function main(args) {
   }
   if (id && !["hooks", "access"].includes(state.phase)) throw Error("대기 상태의 설치만 재개할 수 있습니다.");
   await save(backup, state);
-  return install(backup, state);
+  return auto ? automatic(backup, state) : install(backup, state);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const result = await main(process.argv.slice(2));
+    const args = process.argv.slice(2);
+    const result = args[0] === "--auto" || existsSync(pendingFile)
+      ? await withSetupLock(join(root, ".approval-lock"), () => main(args)) : await main(args);
     notify(result);
-    process.exitCode = result.status === "waiting" ? 2 : ["failed", "conflict"].includes(result.status) ? 1 : 0;
+    process.exitCode = result.status === "waiting" ? 2 : ["failed", "conflict", "interrupted"].includes(result.status) ? 1 : 0;
   } catch (error) {
     notify({ status: "failed", cause: safeReason(error) });
     process.exitCode = 1;

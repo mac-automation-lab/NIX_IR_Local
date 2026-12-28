@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+# A cask installer starts with Homebrew's PATH, which can hide an existing
+# NVM or desktop runtime. Only use absolute directories from the caller.
+prefix=${HOMEBREW_PREFIX:-}
+if [[ -z "$prefix" ]]; then
+  if [[ $(/usr/bin/uname -m) == arm64 ]]; then prefix=/opt/homebrew; else prefix=/usr/local; fi
+fi
+IFS=: read -r -a dirs <<< "${HOMEBREW_PATH:-$PATH}"
+search=""
+for dir in "${dirs[@]}"; do
+  if [[ "$dir" == /* ]]; then search="$search$dir:"; fi
+done
+export PATH="$search$prefix/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+chat=/Applications/ChatGPT.app/Contents/Resources
+desktop=/Applications/Codex.app/Contents/Resources
+export PATH="$PATH:$chat/codex-cli/CodexCLI.app/Contents/MacOS:$desktop"
+for runtime in "$(command -v node || true)" "$prefix/bin/node" "$chat/node" "$desktop/node"; do
+  if [[ -x "$runtime" ]] && "$runtime" -e 'const [m,n]=process.versions.node.split(".").map(Number);process.exit(m>20 || m===20 && n>=11 ? 0 : 1)'; then
+    export PATH="$(dirname "$runtime"):$PATH"
+    export NIX_IR_PNPM_BIN="$prefix/opt/pnpm@10/bin"
+    here=$("$runtime" -p 'require("node:path").dirname(require("node:fs").realpathSync(process.argv[1]))' "$0")
+    exec "$runtime" "$here/cask.mjs" "$@"
+  fi
+done
+echo "Node.js 20.11 이상이 필요합니다. brew install node 후 다시 시도하세요." >&2
+exit 1

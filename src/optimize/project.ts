@@ -157,14 +157,21 @@ async function location(root: string, project: Binding, create: boolean) {
 }
 
 async function readProfile(path: string, limit = maxStateBytes): Promise<unknown> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const s = await file.stat();
-    if (!s.isFile() || s.uid !== process.getuid!() || (s.mode & 0o077) || s.nlink !== 1 || s.size > limit) invalid();
-    return JSON.parse(await file.readFile("utf8"));
-  } finally {
-    await file.close();
+  // Writers publish by atomic rename. A previously opened descriptor may
+  // lose its last link before fstat. Never consume it or relax hard-link checks.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const s = await file.stat();
+      if (!s.isFile() || s.uid !== process.getuid!() || (s.mode & 0o077) || s.size > limit) invalid();
+      if (s.nlink === 0) continue;
+      if (s.nlink !== 1) invalid();
+      return JSON.parse(await file.readFile("utf8"));
+    } finally {
+      await file.close();
+    }
   }
+  return invalid();
 }
 
 async function read(path: string): Promise<State> {
