@@ -9,7 +9,8 @@ import { canFold, evaluateTool } from "./logs.js";
 import { commandInput } from "./commandInput.js";
 import { coverage } from "./metrics.js";
 import { resultAccess, resultScope } from "./resultRoute.js";
-import { observeInspection, parseReadOnly } from "./readOnlyOutput.js";
+import { inspectionMode, observeInspection, parseReadOnly } from "./readOnlyOutput.js";
+import { packSearchRows } from "./searchRows.js";
 import { observeRead, observeConcat } from "./fileReads.js";
 import { reduceObservedRead } from "./overlap.js";
 import { modelSnapshot, sessionSnapshot } from "./usage.js";
@@ -75,8 +76,8 @@ export async function submitted(root: string, e: Event) {
   if (/^NIX[-_]IR (?:요청별 통계|requests)[.?!]?$/iu.test(prompt))
     return requestSummary(await lastRequests(root,e.cwd,e.session_id).catch(()=>undefined));
   if (requestStats.test(prompt) || requestTrend.test(prompt)) {
-    const stats = e.permission_mode === "plan" ? await project.stats() : await project.query();
-    if (requestTrend.test(prompt)) return trend(stats);
+    const queried = e.permission_mode === "plan" ? await project.stats() : await project.query();
+    if (requestTrend.test(prompt)) return trend(queried);
     const snapshot = current ?? (typeof e.session_id === "string" ? await sessionSnapshot(e.session_id) : undefined);
     const u = snapshot?.usage;
     const responses = current?.model ? current.model.responses : snapshot?.completed?.responses;
@@ -85,7 +86,8 @@ export async function submitted(root: string, e: Event) {
     const text = u ? "대화 누적 " + u.total + "토큰 · 입력 " + u.input + " (캐시 " + u.cached +
       ", 비캐시 " + u.uncached + ") · 출력 " + u.output +
       (u.source ? " · 스레드 누계" : " · 구버전 기록 기준") : "대화 사용량 미제공";
-    const { assistance: a, verificationHooks: test } = await project.stats();
+    const stats = await project.stats();
+    const { assistance: a, verificationHooks: test } = stats;
     return text + (test ? " (대화 사용량은 검증 포함)" : "") +
       (last ? "\n직전 완료 작업 " + (children ? "(하위 포함) " : "") + last.total + "토큰 · 입력 " + last.input + " · 출력 " + last.output
       + " · 비캐시 " + last.uncached + (last.input ? " · 캐시 " + (last.cached*100/last.input).toFixed(1) + "%" : "")
@@ -98,6 +100,8 @@ export async function submitted(root: string, e: Event) {
           (a.readAgain ? " · 첨부 파일 재조회 " + a.readAgain + "턴" : "") +
           (a.reused ? " · 동일 문맥 재사용 " + a.reused + "회 · 재첨부 생략 " + a.omittedTokens + "토큰 추정" : "") : "")
       + "\n이 프로젝트의 도구 처리 " + stats.commands + "건 · 축약한 본문 " + stats.saved + "토큰 절감 추정"
+      + (a ? "\n자동 축약 − 추가 문맥 " + (stats.auto.saved - a.addedTokens) +
+        "토큰 · 본문 기준 추정, 모델 사용량 차이 제외" : "")
       + "\n" + channel("자동", stats.auto) + "\n" + channel("수동", stats.manual)
       + "\n반복 로그 " + stats.logs.saved + " · 중복 조회 " + stats.duplicate.saved +
         " · 변경 구간 " + stats.changed.saved + "토큰 절감"
@@ -184,7 +188,7 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     if (["unsupported_command", "unsupported_compound", "no_exact_repeat", "below_threshold", "short_log", "parse_error"].includes(compact.reason)) {
       read = parsed?.kind === "inspection"
         ? await observeInspection(event, scope.accepts, parsed)
-        : await observeConcat(event, parsed?.paths, binding.directory, acceptsFile);
+        : await observeConcat(event, parsed?.paths, binding.directory, acceptsFile, scope.accepts);
     }
     if (!read) read = compact;
   }
@@ -194,13 +198,27 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     return;
   }
   const sessionId = e.session_id as string;
-  const change = await reduceObservedRead(read, await project.readCandidates(key, sessionId));
+  const bases = await project.readCandidates(key, sessionId);
+  const change = await reduceObservedRead(read, bases);
+  const stale = change && "reason" in change && (change.reason === "read_reset" || change.reason === "below_threshold")
+    ? bases.find(b => b.file === read.key && b.snapshot.digest !== read.snapshot.digest) : undefined;
+  // One-off searches often have unique matches under the same long path.
+  // The reversible representation can anchor an identical search, but
+  // cannot authorize any later omission of source file lines.
+  if ((!change || stale) && read.inspection && !read.parts && inspectionMode(input.command) === "search") {
+    const packed = await packSearchRows(read);
+    if (packed) {
+      if (await valid() && await project.recordSearch(key, sessionId, read.key, read.snapshot, packed.before, packed.after, stale?.id))
+        return { decision: "block", reason: packed.feedback };
+      return;
+    }
+  }
   if (!await valid()) return;
-  if (!change) {
+  if (!change || stale) {
     const cwd = e.cwd;
     await project.rememberRead(key, sessionId, read.key, read.snapshot,
-      read.parts?.map(p => join(cwd, p.path)) ?? [],
-      read.parts?.map(({ source, start, size }) => ({ source, start, size })));
+      read.parts?.flatMap(p => p.path ? [join(cwd, p.path)] : []) ?? [],
+      read.parts?.map(({ source, start, size }) => ({ source, start, size })), stale?.id);
     return;
   }
   if ("reason" in change) {

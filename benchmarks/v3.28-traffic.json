@@ -1,0 +1,168 @@
+{
+  "scope": "local-hook-only",
+  "source": "e3e9d9636a937540f96aaf1b3484fcb03c99452939ebb94bccccaf19ea5065dc",
+  "names": "079679989d0ca3407de81996d25aef040e97e7b377ec91f446dd7952f07ae541",
+  "before": {
+    "build": "89644f66633508177b0f34cbc63fce2af32440f8c95c9c97545d24f0531280fb",
+    "raw": 3815,
+    "sent": 2818,
+    "added": 163,
+    "combined": 2981,
+    "folds": 2,
+    "reasons": {
+      "read_baseline": 4,
+      "no_exact_repeat": 1,
+      "read_reset": 2,
+      "below_threshold": 2
+    },
+    "rows": [
+      {
+        "label": "search",
+        "raw": 817,
+        "sent": 817,
+        "folded": false
+      },
+      {
+        "label": "sameSearch",
+        "raw": 817,
+        "sent": 40,
+        "folded": true
+      },
+      {
+        "label": "checkedSearch",
+        "raw": 817,
+        "sent": 817,
+        "folded": false
+      },
+      {
+        "label": "initialList",
+        "raw": 159,
+        "sent": 159,
+        "folded": false
+      },
+      {
+        "label": "changedList",
+        "raw": 163,
+        "sent": 163,
+        "folded": false
+      },
+      {
+        "label": "sameChangedList",
+        "raw": 163,
+        "sent": 163,
+        "folded": false
+      },
+      {
+        "label": "firstWindow",
+        "raw": 172,
+        "sent": 172,
+        "folded": false
+      },
+      {
+        "label": "sameWindow",
+        "raw": 172,
+        "sent": 172,
+        "folded": false
+      },
+      {
+        "label": "short",
+        "raw": 9,
+        "sent": 9,
+        "folded": false
+      },
+      {
+        "label": "sqlRead",
+        "raw": 263,
+        "sent": 263,
+        "folded": false
+      },
+      {
+        "label": "sameSqlRead",
+        "raw": 263,
+        "sent": 43,
+        "folded": true
+      }
+    ]
+  },
+  "after": {
+    "build": "ec72c349a720a79a0ee5586bbe0dcfc65c04a0368cb3d44c05644a64f6d25759",
+    "raw": 3815,
+    "sent": 2091,
+    "added": 160,
+    "combined": 2251,
+    "folds": 6,
+    "reasons": {
+      "read_baseline": 3,
+      "read_reset": 1,
+      "below_threshold": 1
+    },
+    "rows": [
+      {
+        "label": "search",
+        "raw": 817,
+        "sent": 584,
+        "folded": true
+      },
+      {
+        "label": "sameSearch",
+        "raw": 817,
+        "sent": 33,
+        "folded": true
+      },
+      {
+        "label": "checkedSearch",
+        "raw": 817,
+        "sent": 584,
+        "folded": true
+      },
+      {
+        "label": "initialList",
+        "raw": 159,
+        "sent": 159,
+        "folded": false
+      },
+      {
+        "label": "changedList",
+        "raw": 163,
+        "sent": 163,
+        "folded": false
+      },
+      {
+        "label": "sameChangedList",
+        "raw": 163,
+        "sent": 31,
+        "folded": true
+      },
+      {
+        "label": "firstWindow",
+        "raw": 172,
+        "sent": 172,
+        "folded": false
+      },
+      {
+        "label": "sameWindow",
+        "raw": 172,
+        "sent": 57,
+        "folded": true
+      },
+      {
+        "label": "short",
+        "raw": 9,
+        "sent": 9,
+        "folded": false
+      },
+      {
+        "label": "sqlRead",
+        "raw": 263,
+        "sent": 263,
+        "folded": false
+      },
+      {
+        "label": "sameSqlRead",
+        "raw": 263,
+        "sent": 36,
+        "folded": true
+      }
+    ]
+  }
+}

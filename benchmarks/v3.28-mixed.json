@@ -1,0 +1,102 @@
+{
+  "versions": {
+    "base": "3.27.0",
+    "candidate": "3.28.0"
+  },
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "host": "codex-cli 0.180.0-alpha.5.1",
+  "builds": {
+    "base": "3eb9530954108fa474040ad4039f6ef4b07549519f882b4d4187cb64db625016",
+    "candidate": "da7e3891b63b39a1eab530417883d6f2ae857bc25f470dfff4a5155c346b1ea1",
+    "protocol": "f96a3ee64ce3da1c2596c967b4ca3564b6a6124489fa9828ac6585e09a9e44a1"
+  },
+  "runs": [
+    {
+      "version": "3.27.0",
+      "records": [
+        [
+          8192,
+          1567,
+          64
+        ],
+        [
+          9756,
+          413,
+          32
+        ],
+        [
+          10166,
+          384,
+          39
+        ]
+      ],
+      "commands": 2,
+      "edits": 0,
+      "failures": 0,
+      "retries": 0,
+      "contextBytes": 0,
+      "operations": {
+        "combined": 0,
+        "exec": 2,
+        "reads": 2,
+        "patchOnly": 0
+      },
+      "added": 0,
+      "folds": 0,
+      "saved": 0,
+      "reasons": {
+        "unsupported_compound": 2
+      },
+      "toolOutput": 675,
+      "checks": {
+        "unchanged": true,
+        "twice": true,
+        "onlyTarget": true
+      }
+    },
+    {
+      "version": "3.28.0",
+      "records": [
+        [
+          8192,
+          1578,
+          73
+        ],
+        [
+          9767,
+          423,
+          45
+        ],
+        [
+          10187,
+          106,
+          40
+        ]
+      ],
+      "commands": 2,
+      "edits": 0,
+      "failures": 0,
+      "retries": 0,
+      "contextBytes": 0,
+      "operations": {
+        "combined": 0,
+        "exec": 2,
+        "reads": 2,
+        "patchOnly": 0
+      },
+      "added": 0,
+      "folds": 1,
+      "saved": 228,
+      "reasons": {
+        "read_baseline": 1
+      },
+      "toolOutput": 385,
+      "checks": {
+        "unchanged": true,
+        "twice": true,
+        "onlyTarget": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,1559 @@
+{
+  "initial": {
+    "versions": {
+      "base": "3.27.0",
+      "candidate": "3.28.0"
+    },
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "host": "codex-cli 0.180.0-alpha.5.1",
+    "runs": [
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1549,
+            79
+          ],
+          [
+            9738,
+            153,
+            47
+          ],
+          [
+            9888,
+            344,
+            255
+          ],
+          [
+            10229,
+            282,
+            79
+          ],
+          [
+            10508,
+            290,
+            128
+          ]
+        ],
+        "commands": 3,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 3
+        },
+        "toolOutput": 557,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1673,
+            324
+          ],
+          [
+            9705,
+            1255,
+            139
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 590,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 761,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1695,
+            70
+          ],
+          [
+            9727,
+            584,
+            286
+          ],
+          [
+            10308,
+            655,
+            122
+          ]
+        ],
+        "commands": 2,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 590,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 2
+        },
+        "toolOutput": 700,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1527,
+            79
+          ],
+          [
+            9716,
+            235,
+            34
+          ],
+          [
+            9948,
+            324,
+            257
+          ],
+          [
+            10269,
+            284,
+            87
+          ],
+          [
+            10550,
+            184,
+            132
+          ]
+        ],
+        "commands": 3,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 3
+        },
+        "toolOutput": 518,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1695,
+            373
+          ],
+          [
+            9727,
+            1301,
+            143
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 590,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 758,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1516,
+            87
+          ],
+          [
+            9705,
+            162,
+            34
+          ],
+          [
+            9864,
+            325,
+            261
+          ],
+          [
+            10186,
+            288,
+            162
+          ],
+          [
+            10471,
+            267,
+            51
+          ],
+          [
+            10735,
+            440,
+            131
+          ]
+        ],
+        "commands": 4,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 4
+        },
+        "toolOutput": 822,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            0,
+            9741,
+            83
+          ],
+          [
+            9738,
+            155,
+            41
+          ],
+          [
+            9890,
+            331,
+            61
+          ],
+          [
+            10218,
+            255,
+            262
+          ],
+          [
+            10470,
+            289,
+            176
+          ],
+          [
+            10756,
+            247,
+            47
+          ],
+          [
+            11000,
+            438,
+            133
+          ]
+        ],
+        "commands": 5,
+        "edits": 1,
+        "failures": 2,
+        "retries": 0,
+        "contextBytes": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 5
+        },
+        "toolOutput": 968,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1695,
+            367
+          ],
+          [
+            9727,
+            1293,
+            143
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 590,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 756,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      }
+    ]
+  },
+  "intermediate": {
+    "versions": {
+      "base": "3.27.0",
+      "candidate": "3.28.0"
+    },
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "host": "codex-cli 0.180.0-alpha.5.1",
+    "builds": {
+      "base": "3eb9530954108fa474040ad4039f6ef4b07549519f882b4d4187cb64db625016",
+      "candidate": "0c0716864247398476152367c2188aae51776b049f0c20e160b8946dcb71aa75",
+      "protocol": "f96a3ee64ce3da1c2596c967b4ca3564b6a6124489fa9828ac6585e09a9e44a1"
+    },
+    "runs": [
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1516,
+            79
+          ],
+          [
+            9705,
+            236,
+            34
+          ],
+          [
+            9938,
+            323,
+            332
+          ],
+          [
+            10258,
+            542,
+            133
+          ],
+          [
+            10797,
+            213,
+            115
+          ],
+          [
+            11007,
+            173,
+            130
+          ]
+        ],
+        "commands": 5,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 1,
+          "exec": 5,
+          "reads": 3,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 5
+        },
+        "toolOutput": 729,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            0,
+            9868,
+            265
+          ],
+          [
+            9705,
+            452,
+            223
+          ],
+          [
+            10154,
+            296,
+            223
+          ],
+          [
+            10447,
+            297,
+            126
+          ]
+        ],
+        "commands": 2,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 594,
+        "operations": {
+          "combined": 0,
+          "exec": 3,
+          "reads": 0,
+          "patchOnly": 1
+        },
+        "added": 156,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 2
+        },
+        "toolOutput": 135,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            0,
+            9890,
+            259
+          ],
+          [
+            9727,
+            446,
+            240
+          ],
+          [
+            10170,
+            311,
+            238
+          ],
+          [
+            10478,
+            315,
+            107
+          ]
+        ],
+        "commands": 2,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 594,
+        "operations": {
+          "combined": 0,
+          "exec": 3,
+          "reads": 0,
+          "patchOnly": 1
+        },
+        "added": 156,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 2
+        },
+        "toolOutput": 136,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1527,
+            79
+          ],
+          [
+            9716,
+            152,
+            47
+          ],
+          [
+            9865,
+            344,
+            74
+          ],
+          [
+            10206,
+            234,
+            250
+          ],
+          [
+            10437,
+            277,
+            159
+          ],
+          [
+            10711,
+            230,
+            148
+          ],
+          [
+            10938,
+            210,
+            138
+          ]
+        ],
+        "commands": 5,
+        "edits": 1,
+        "failures": 2,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 6,
+          "reads": 2,
+          "patchOnly": 1
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 4,
+          "unsupported_command": 1
+        },
+        "toolOutput": 612,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1687,
+            242
+          ],
+          [
+            9716,
+            429,
+            216
+          ],
+          [
+            10142,
+            288,
+            219
+          ],
+          [
+            10427,
+            294,
+            102
+          ]
+        ],
+        "commands": 2,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 594,
+        "operations": {
+          "combined": 0,
+          "exec": 3,
+          "reads": 0,
+          "patchOnly": 1
+        },
+        "added": 156,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 2
+        },
+        "toolOutput": 135,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1527,
+            80
+          ],
+          [
+            9716,
+            153,
+            41
+          ],
+          [
+            9866,
+            331,
+            361
+          ],
+          [
+            10194,
+            434,
+            51
+          ],
+          [
+            10625,
+            216,
+            137
+          ]
+        ],
+        "commands": 4,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 1,
+          "exec": 4,
+          "reads": 3,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 4
+        },
+        "toolOutput": 549,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1527,
+            77
+          ],
+          [
+            9716,
+            150,
+            47
+          ],
+          [
+            9863,
+            341,
+            66
+          ],
+          [
+            10201,
+            231,
+            261
+          ],
+          [
+            10429,
+            288,
+            181
+          ],
+          [
+            10714,
+            261,
+            171
+          ],
+          [
+            10972,
+            235,
+            140
+          ]
+        ],
+        "commands": 5,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 6,
+          "reads": 2,
+          "patchOnly": 1
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 5
+        },
+        "toolOutput": 625,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1687,
+            91
+          ],
+          [
+            9716,
+            601,
+            231
+          ],
+          [
+            10314,
+            258,
+            238
+          ],
+          [
+            10569,
+            309,
+            228
+          ],
+          [
+            10875,
+            293,
+            140
+          ]
+        ],
+        "commands": 3,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 594,
+        "operations": {
+          "combined": 0,
+          "exec": 4,
+          "reads": 1,
+          "patchOnly": 1
+        },
+        "added": 156,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 3
+        },
+        "toolOutput": 461,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      }
+    ]
+  },
+  "final": {
+    "versions": {
+      "base": "3.27.0",
+      "candidate": "3.28.0"
+    },
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "host": "codex-cli 0.180.0-alpha.5.1",
+    "builds": {
+      "base": "3eb9530954108fa474040ad4039f6ef4b07549519f882b4d4187cb64db625016",
+      "candidate": "73f79d8cf0f459531090183cdee7fd38f7e26443b6568c5590731162dbd903c2",
+      "protocol": "f96a3ee64ce3da1c2596c967b4ca3564b6a6124489fa9828ac6585e09a9e44a1"
+    },
+    "runs": [
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1549,
+            84
+          ],
+          [
+            9738,
+            241,
+            34
+          ],
+          [
+            9976,
+            322,
+            257
+          ],
+          [
+            10295,
+            284,
+            110
+          ],
+          [
+            10576,
+            513,
+            88
+          ],
+          [
+            11086,
+            148,
+            139
+          ]
+        ],
+        "commands": 4,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 5,
+          "reads": 3,
+          "patchOnly": 1
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 4
+        },
+        "toolOutput": 870,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8064,
+            1822,
+            306
+          ],
+          [
+            9716,
+            958,
+            122
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 616,
+        "operations": {
+          "combined": 1,
+          "exec": 1,
+          "reads": 1,
+          "patchOnly": 0
+        },
+        "added": 163,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 472,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1705,
+            284
+          ],
+          [
+            9727,
+            901,
+            122
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 616,
+        "operations": {
+          "combined": 1,
+          "exec": 1,
+          "reads": 1,
+          "patchOnly": 0
+        },
+        "added": 163,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 437,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1516,
+            80
+          ],
+          [
+            9705,
+            236,
+            34
+          ],
+          [
+            9938,
+            325,
+            303
+          ],
+          [
+            10260,
+            449,
+            121
+          ]
+        ],
+        "commands": 3,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 1,
+          "exec": 3,
+          "reads": 3,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 3
+        },
+        "toolOutput": 554,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1694,
+            332
+          ],
+          [
+            9716,
+            613,
+            127
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 616,
+        "operations": {
+          "combined": 1,
+          "exec": 1,
+          "reads": 1,
+          "patchOnly": 0
+        },
+        "added": 163,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 101,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1538,
+            80
+          ],
+          [
+            9727,
+            236,
+            45
+          ],
+          [
+            9960,
+            459,
+            262
+          ],
+          [
+            10416,
+            289,
+            113
+          ],
+          [
+            10702,
+            515,
+            88
+          ],
+          [
+            11214,
+            148,
+            116
+          ]
+        ],
+        "commands": 4,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 5,
+          "reads": 3,
+          "patchOnly": 1
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 4
+        },
+        "toolOutput": 994,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1527,
+            80
+          ],
+          [
+            9716,
+            152,
+            47
+          ],
+          [
+            9865,
+            344,
+            190
+          ],
+          [
+            10206,
+            519,
+            250
+          ],
+          [
+            10722,
+            277,
+            177
+          ],
+          [
+            10996,
+            281,
+            169
+          ],
+          [
+            11274,
+            233,
+            141
+          ]
+        ],
+        "commands": 5,
+        "edits": 1,
+        "failures": 1,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 6,
+          "reads": 3,
+          "patchOnly": 1
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 5
+        },
+        "toolOutput": 815,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1683,
+            329
+          ],
+          [
+            9705,
+            611,
+            114
+          ]
+        ],
+        "commands": 1,
+        "edits": 1,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 616,
+        "operations": {
+          "combined": 1,
+          "exec": 1,
+          "reads": 1,
+          "patchOnly": 0
+        },
+        "added": 163,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 1
+        },
+        "toolOutput": 102,
+        "checks": {
+          "balanced": true,
+          "threeTables": true,
+          "noJson": true,
+          "parentFields": true,
+          "primaryKeys": true,
+          "foreignKeys": true,
+          "separateCollections": true,
+          "preserved": true,
+          "scoped": true,
+          "onlyTarget": true
+        }
+      }
+    ]
+  },
+  "readProbe": {
+    "versions": {
+      "base": "3.27.0",
+      "candidate": "3.28.0"
+    },
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "host": "codex-cli 0.180.0-alpha.5.1",
+    "builds": {
+      "base": "3eb9530954108fa474040ad4039f6ef4b07549519f882b4d4187cb64db625016",
+      "candidate": "73f79d8cf0f459531090183cdee7fd38f7e26443b6568c5590731162dbd903c2",
+      "protocol": "f96a3ee64ce3da1c2596c967b4ca3564b6a6124489fa9828ac6585e09a9e44a1"
+    },
+    "runs": [
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1585,
+            71
+          ],
+          [
+            9774,
+            424,
+            37
+          ],
+          [
+            10195,
+            390,
+            31
+          ]
+        ],
+        "commands": 2,
+        "edits": 0,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 2,
+          "reads": 2,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 2
+        },
+        "toolOutput": 680,
+        "checks": {
+          "unchanged": true,
+          "twice": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            0,
+            9766,
+            72
+          ],
+          [
+            9763,
+            425,
+            37
+          ],
+          [
+            10185,
+            109,
+            30
+          ]
+        ],
+        "commands": 2,
+        "edits": 0,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 2,
+          "reads": 2,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 1,
+        "saved": 220,
+        "reasons": {
+          "read_baseline": 1
+        },
+        "toolOutput": 399,
+        "checks": {
+          "unchanged": true,
+          "twice": true,
+          "onlyTarget": true
+        }
+      }
+    ]
+  },
+  "intermediateReadProbe": {
+    "versions": {
+      "base": "3.27.0",
+      "candidate": "3.28.0"
+    },
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "host": "codex-cli 0.180.0-alpha.5.1",
+    "builds": {
+      "base": "3eb9530954108fa474040ad4039f6ef4b07549519f882b4d4187cb64db625016",
+      "candidate": "0c0716864247398476152367c2188aae51776b049f0c20e160b8946dcb71aa75",
+      "protocol": "f96a3ee64ce3da1c2596c967b4ca3564b6a6124489fa9828ac6585e09a9e44a1"
+    },
+    "runs": [
+      {
+        "version": "3.27.0",
+        "records": [
+          [
+            8192,
+            1563,
+            70
+          ],
+          [
+            9752,
+            425,
+            37
+          ],
+          [
+            10174,
+            391,
+            28
+          ]
+        ],
+        "commands": 2,
+        "edits": 0,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 2,
+          "reads": 2,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 0,
+        "saved": 0,
+        "reasons": {
+          "unsupported_compound": 2
+        },
+        "toolOutput": 683,
+        "checks": {
+          "unchanged": true,
+          "twice": true,
+          "onlyTarget": true
+        }
+      },
+      {
+        "version": "3.28.0",
+        "records": [
+          [
+            8192,
+            1563,
+            67
+          ],
+          [
+            9752,
+            420,
+            37
+          ],
+          [
+            10169,
+            109,
+            34
+          ]
+        ],
+        "commands": 2,
+        "edits": 0,
+        "failures": 0,
+        "retries": 0,
+        "contextBytes": 0,
+        "operations": {
+          "combined": 0,
+          "exec": 2,
+          "reads": 2,
+          "patchOnly": 0
+        },
+        "added": 0,
+        "folds": 1,
+        "saved": 220,
+        "reasons": {
+          "read_baseline": 1
+        },
+        "toolOutput": 399,
+        "checks": {
+          "unchanged": true,
+          "twice": true,
+          "onlyTarget": true
+        }
+      }
+    ]
+  }
+}

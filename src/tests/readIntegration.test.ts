@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { disable, setAll, setCompression, setOptimization } from "../auto/bindings.js";
 import { countTokens } from "../benchmark/tokens.js";
 import { restoreRead } from "../optimize/fileReads.js";
+import { restoreSearchRows } from "../optimize/searchRows.js";
 import { lifecycle, submitted } from "../optimize/hooks.js";
 import { active, dashboard, Project, turnKey } from "../optimize/project.js";
 
@@ -45,6 +46,60 @@ afterEach(async () => {
 });
 
 describe("automatic read pipeline", () => {
+  it("replaces a changed inspection only after complete output, never on a late observer", async () => {
+    await submit();
+    const command = {tool_input:{cmd:"ls -1"}};
+    const first = Array.from({length:36},(_,i)=>"item-"+i+".ts\n").join("");
+    const second = first.replace("item-6.ts", "new-file.ts");
+    expect(await read(first,command)).toBeUndefined();
+    const [old] = await p.readCandidates(key,ids.session_id);
+    expect(await read({stdout:second,exit_code:0,truncated:true},command)).toBeUndefined();
+    expect((await p.readCandidates(key,ids.session_id))[0].id).toBe(old.id);
+    expect(await read(second,command)).toBeUndefined();
+    const [fresh] = await p.readCandidates(key,ids.session_id);
+    expect(fresh.id).not.toBe(old.id);
+    await p.rememberRead(key,ids.session_id,old.file,old.snapshot,[],undefined,old.id);
+    expect((await p.readCandidates(key,ids.session_id))[0].id).toBe(fresh.id);
+    const result = await read(second,command);
+    expect(restoreRead(second,result!.reason!)).toBe(second);
+    expect(()=>restoreRead(first,result!.reason!)).toThrow();
+    expect(await p.stats()).toMatchObject({commands:5,folds:1,auto:{reasons:{read_reset:2,truncated:1}}});
+    await session("compact");
+    await p.rememberRead(key,ids.session_id,fresh.file,fresh.snapshot,[],undefined,fresh.id);
+    expect(await p.readCandidates(key,ids.session_id)).toEqual([]);
+  });
+  it("groups numbered searches on first sight and references them only as complete search results", async () => {
+    await submit();
+    const input={tool_input:{command:"rg -nH item ."}};
+    const text=Array.from({length:40},(_,i)=>"app/modules/billing/services/computePriceForCheckout.ts:"+
+      (i+1)+":const item"+i+" = "+(i*7)+";\n").join("");
+    const grouped=await read(text,input);
+    const full=restoreSearchRows(grouped!.reason!);
+    expect(full).toBe(text);
+    const repeated=await read(text,input);
+    expect(restoreRead(full,repeated!.reason!)).toBe(text);
+    expect((await p.readCandidates(key,ids.session_id))[0].ranges).toBeUndefined();
+    expect(await p.stats()).toMatchObject({commands:2,folds:2,logs:{folds:1},duplicate:{folds:1},
+      saved:2*countTokens(text)-countTokens(grouped!.reason!)-countTokens(repeated!.reason!)});
+    await submit("raw output");
+    expect(await read(text,input)).toBeUndefined();
+    expect(await p.readCandidates(key,ids.session_id)).toEqual([]);
+  });
+  it("keeps a full rewrite and then shortens a medium exact duplicate", async () => {
+    await submit();
+    expect(await read()).toBeUndefined();
+    const body=original.split("\n").slice(0,17).join("\n")+"\n";
+    expect(countTokens(body)).toBeGreaterThanOrEqual(128);
+    expect(await read(body)).toBeUndefined();
+    await writeFile(path,body);
+    expect(await read(body)).toBeUndefined();
+    const same=await read(body);
+    expect(restoreRead(body,same!.reason!)).toBe(body);
+    const saved=countTokens(body)-countTokens(same!.reason!);
+    expect(saved).toBeGreaterThanOrEqual(64);
+    expect(saved).toBeLessThan(128);
+    expect(()=>restoreRead(body,same!.reason!+"@@ -1,1 +1,1 @@\nforged\n")).toThrow();
+  });
   it("passes the base and verifies duplicate, multi-hunk edit, revert and stored data", async () => {
     await submit();
     expect(await read()).toBeUndefined();

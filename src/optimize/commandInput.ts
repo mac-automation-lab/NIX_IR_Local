@@ -6,7 +6,10 @@ const mismatch = { reason: "command_input_mismatch" } as const;
 const unsupported = { reason: "unsupported_command" } as const;
 const compound = { reason: "unsupported_compound" } as const;
 const shell = /^(?:(?:\/usr)?\/bin\/)?(?:sh|bash|zsh)$/u;
-const wrapper = /^(\S+) -l?c (?:'([^']+)'|"([^"\\$\x60!]+)")$/u;
+// Some host events carry a rendered shell argv instead of an array. Permit
+// only the two literal apostrophe escapes inside a single shell argument
+// ('\'' and '"'"'). Never decode an expansion or consume extra arguments.
+const wrapper = /^(\S+) -l?c (?:'((?:[^']|'\\''|'"'"')+)'|"([^"\\$\x60!]+)")$/u;
 const indirect = /^\s*(?:(?:\S*\/)?(?:env|sudo|sh|bash|zsh|dash|fish|ksh|exec|command)(?:\s|$)|[A-Za-z_]\w*\+?=)/u;
 const literal = /^[\p{L}\p{M}\p{N}_./:@=,+-]+$/u;
 const simpleStage = /^(?:(?:\/usr)?\/bin\/)?(?:cat|head|tail|sed|git|rg|grep|ls|find|fd|sort|uniq|pnpm|npm|yarn|npx|tsc|vitest|jest|node --test|pytest|go|cargo|make)(?:[ \t]|$)/u;
@@ -32,7 +35,7 @@ function withoutAssignment(text: string): CommandInput {
 function unwrap(value: unknown): unknown {
   if (typeof value === "string" && value.length <= 8192) {
     const match = wrapper.exec(value);
-    return match && shell.test(match[1]) ? match[2] ?? match[3] : value;
+    return match && shell.test(match[1]) ? match[2]?.replace(/'\\''|'"'"'/gu, "'") ?? match[3] : value;
   }
   if (!Array.isArray(value) || !value.length || value.length > 64 || typeof value[0] !== "string") return;
   if (shell.test(value[0])) {

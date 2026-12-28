@@ -1,8 +1,8 @@
 {
   "name": "nix-ir",
-  "version": "3.27.0",
-  "composerVersion": "3.27.0",
-  "installerVersion": "3.27.0",
+  "version": "3.28.0",
+  "composerVersion": "3.28.0",
+  "installerVersion": "3.28.0",
   "private": true,
   "type": "module",
   "engines": {

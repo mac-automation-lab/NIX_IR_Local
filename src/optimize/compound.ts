@@ -1,6 +1,6 @@
 import { isSensitive } from "../compress/rules.js";
 import { safeReadOperand } from "./focus.js";
-import { stagePaths } from "./readOnlyOutput.js";
+import { inspectionRows, stagePaths } from "./readOnlyOutput.js";
 
 // A bounded classifier for completed Bash results only. No substitution,
 // command execution, path traversal or expansion of the loop iterations.
@@ -66,6 +66,10 @@ function runner(words: string[]): Kind | undefined {
 export function compoundCommand(text: string): Compound | undefined {
   if (!text || text.length > 2048 || text.includes("..") || isSensitive(text) ||
       /(?:^|[\s"'=])(?:--(?:raw|no-compress(?:ion)?|eval|exec|password|token|secret|api-key))(?:$|[\s"'=])/iu.test(text)) return;
+  // A complete, read-only plan already checked search patterns, filters
+  // and every operand. Do not lose it to the runner's narrower tokenizer.
+  const inspected = inspectionRows(text);
+  if (inspected) return inspected;
   const commands = stages(text.trim());
   if (!commands?.length) return;
   // Keep standalone searches on their existing codec. Only combine

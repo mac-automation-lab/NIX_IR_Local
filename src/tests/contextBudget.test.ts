@@ -8,6 +8,7 @@ import { setAll, setCompression, setOptimization } from "../auto/bindings.js";
 import { lifecycle, submitted } from "../optimize/hooks.js";
 import { active, Project, turnKey, type ContextBudget } from "../optimize/project.js";
 import { workingSet } from "../optimize/workingSet.js";
+import { excerptBase } from "../optimize/excerptReads.js";
 
 const session = "budget-session-example";
 const key = (turn_id: string) => turnKey({ session_id: session, turn_id })!;
@@ -278,10 +279,30 @@ describe("single-file prefetch cooldown", () => {
     await project.clearReads(session);
     expect(await deliver("reset")).toBe("full");
   });
-  it("does not pause if a measured saving interrupted the losing streak",async()=>{
+  it("does not let a separate log fold subsidize unproductive source deliveries",async()=>{
     await observed("saved",true);
     await observed("again");
-    expect(await deliver("next")).toBe("full");
+    expect(await deliver("next")).toBeUndefined();
+    expect(await project.stats()).toMatchObject({saved:100,assistance:{withheld:1}});
+  });
+  it.each([71,72])("credits only verified reuse of the actual excerpt (%i tokens)",async recovered=>{
+    const text="export const sample = 12;\n";
+    const excerpt=excerptBase(cwd,JSON.stringify(["fees.ts",1,text.trimEnd()]),new Map([["fees.ts",text]]))!;
+    await project.permit(key("focused"));
+    expect(await project.supply(key("focused"),1,0,72,
+      {session,fingerprint:hash("focused"),pieces:[hash("part")],cost:15,excerpt},
+      {group:"code",targets:[target()],lookup:500})).toBe("full");
+    const [base]=await project.readCandidates(key("focused"),session);
+    expect(await project.recordRead(key("focused"),base.id,"duplicate",200,200-recovered)).toBe(true);
+    await settle("focused");
+    await observed("again");
+    expect(await deliver("next")).toBe(recovered>=72 ? "full" : undefined);
+    const dir=join(root,".v2");
+    const files=await readdir(dir);
+    const raw=await readFile(join(dir,files.find(f=>f.endsWith(".json"))!),"utf8");
+    expect(raw).not.toMatch(/"cost"|"recovered"/);
+    const budget=await readFile(join(dir,files.find(f=>f.endsWith(".budget"))!),"utf8");
+    expect(budget).not.toMatch(/fees\.ts|sample|focused|budget-session/);
   });
   it("never extends the ten-minute window from a withheld turn",async()=>{
     const now=Date.now();

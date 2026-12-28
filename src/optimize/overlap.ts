@@ -18,7 +18,7 @@ function add(known: Known, path: string, line: number, value: string, id: string
 
 function index(read: ReadObservation, bases: ReadBase[]) {
   const known: Known = new Map();
-  const paths = new Map(read.parts?.map(p => [p.source, p.path]));
+  const paths = new Map(read.parts?.filter(p => p.path).map(p => [p.source, p.path]));
   // Never mix the prompt allowance with ordinary read savings. A previous
   // full read of any operand takes priority, including conflicting versions.
   const attached = !bases.some(b => b.ranges?.some(r => paths.has(r.source))) &&
@@ -26,6 +26,9 @@ function index(read: ReadObservation, bases: ReadBase[]) {
   if (attached) {
     paths.clear();
     for (const part of read.parts ?? []) {
+      // Count/search companion rows are emitted literally. They require
+      // no prompt anchor and can never authorize reuse of a source line.
+      if (!part.path) continue;
       if (!part.excerpt || !attached.ranges?.some(r => r.source === part.excerpt)) return;
       paths.set(part.excerpt, part.path);
     }
@@ -60,6 +63,14 @@ function decode(known: Known, feedback: string, literal: (row: string) => string
   const rows = split(feedback), out: string[] = [], ids = new Set<string>();
   let attached: boolean | undefined;
   for (let i = 1; i < rows.length;) {
+    const output = /^@@ output ([1-9]\d{0,3}) @@\n$/u.exec(rows[i]);
+    if (output) {
+      const size = +output[1];
+      check(i + size < rows.length && out.length + size <= 1024);
+      for (let n = 0; n < size; n++) out.push(literal(rows[++i]));
+      i++;
+      continue;
+    }
     const run = /^@@ (unchanged|attached|new) (.+) \[([1-9]\d{0,5})\.\.([1-9]\d{0,5})\] @@\n$/u.exec(rows[i++]);
     check(run && safeReadPath(run[2]));
     if (run[1] !== "new") {
@@ -112,6 +123,12 @@ export async function reduceObservedRead(read: ReadObservation, bases: ReadBase[
     const rows = split(read.text);
     let feedback = title(read.snapshot.digest, attached), offset = 0, reused = 0;
     for (const { path, start, size } of read.parts) {
+      if (!path) {
+        // Other tool output stays literal and has no source coordinates.
+        feedback += "@@ output " + size + " @@\n" + rows.slice(offset, offset + size).join("");
+        offset += size;
+        continue;
+      }
       const file = known.get(path);
       const same = (n: number) => file?.get(start + n)?.value === read.snapshot.lines[offset + n];
       for (let i = 0; i < size;) {
@@ -129,7 +146,8 @@ export async function reduceObservedRead(read: ReadObservation, bases: ReadBase[
     const { out, header, ids, attached: decoded } = decode(known, feedback, fingerprint);
     check(decoded === attached && header === title(digest(out), attached) && out.length === rows.length && offset === rows.length &&
       out.every((value, i) => value === fingerprint(rows[i])));
-    const result = await measureRead(read.text, feedback, reused === rows.length ? "duplicate" : "changed", attached, false, read.prefix);
+    const result = await measureRead(read.text, feedback, reused === rows.length ? "duplicate" : "changed",
+      attached ? "attachment" : "overlap", read.prefix);
     if ("reason" in result) return exact ? result : undefined;
     return { ...result, ids };
   } catch { return { reason: "roundtrip_mismatch" }; }

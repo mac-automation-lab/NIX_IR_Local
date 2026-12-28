@@ -1,16 +1,16 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인 · Composer · 설치기** · `3.27.0` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인 · Composer · 설치기** · 배포판 `3.28.0` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
-[Homebrew로 설치](#homebrew로-설치) · [기존 사용자 업데이트](#기존-사용자-업데이트) · [3.27 실측](docs/V3.27-COMPARISON.md) · [V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
+[Homebrew로 설치](#homebrew로-설치) · [기존 사용자 업데이트](#기존-사용자-업데이트) · [3.28 편집·출력 실측](docs/V3.28-COMPARISON.md) · [V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
 
 ## AI로 자동 설치
 
 Mac에서 **로컬 Codex의 아무 프로젝트나 열고 아래 블록 전체를 한 번 붙여넣으세요.** 저장소를 미리 받거나 터미널을 열 필요가 없습니다. 공개 저장소를 HTTPS로 받으므로 GitHub 로그인이나 SSH 키도 필요하지 않습니다.
 
-Codex가 클론부터 설치와 검증까지 진행합니다. 처음 설치하면 모든 로컬 프로젝트에 적용됩니다. 파일과 함수를 지정하거나 함수와 실행할 Vitest 경로를 함께 적으면 같은 Git 저장소의 관련 코드 일부가 현재 대화의 모델에 전달될 수 있습니다.
+Codex가 클론부터 설치와 검증까지 진행합니다. 처음 설치하면 모든 로컬 프로젝트에 적용됩니다. 파일과 함수, 실행할 Vitest 경로, SQL 테이블 또는 코드 필드를 명시한 요청에서는 같은 Git 저장소에서 관련 코드 일부를 골라 현재 대화의 모델에 전달할 수 있습니다.
 
 **직접 확인할 권한**은 Codex 훅 3개와 macOS 손쉬운 사용입니다. 훅은 샌드박스 밖에서 실행되고 Composer는 키보드 입력 확인과 앱 제어 권한을 사용합니다. 검토 요청이 뜨면 직접 결정하고 같은 대화에 결과를 알려 주세요. [필수 도구와 권한 안내](#자동-설치-절차)
 
@@ -107,11 +107,20 @@ nix-ir-local setup
 
 ## 기존 사용자 업데이트
 
+**3.28.0**은 플러그인·Composer·설치기를 함께 업데이트합니다. SQL이나 필드 수정에 필요한 구간을 선별하고, 검색 결과의 반복 경로와 같은 턴의 파일 재조회를 줄입니다. 훅이 직접 데이터베이스에 접속하거나 변경을 적용하지 않습니다. 기존 훅 3개의 실행 파일이 변경되므로 업데이트 후 Codex에서 검토 요청을 확인하세요.
+
+[SQL 편집 시험과 복합 조회 시험](docs/V3.28-COMPARISON.md)은 따로 측정했습니다. 편집 과제에서는 모델 호출 감소가 주된 효과였고, 같은 명령을 두 번 실행한 별도 조회 시험에서 전체 토큰은 0.66% 줄었습니다. 대시보드의 도구 본문 절감률과 전체 모델 토큰 절감률은 다릅니다.
+
+<details>
+<summary>이전 버전의 서명 유지 시험과 개발 작업 비교</summary>
+
 **3.27.0 설치와 권한 유지 시험을 통과했습니다.** 3.26.5에서 **지금 업데이트**로 시작해 개인 인증서로 전환하면서 손쉬운 사용을 한 번 다시 승인했습니다. 이전 서명의 확인 창이 계속 대기해 새 버전에서 **설치 재개**를 눌렀습니다. 메뉴와 `nix-ir-setup verify` 모두 검증을 마쳤습니다.
 
 같은 인증서로 서명한 3.27.0 배포본과 다른 빌드를 두 번 교체해 확인했습니다. 별도 승인 없이 두 교체 모두 작성란 기능이 작동했습니다. [시험 절차와 적용 범위](docs/REFERENCE.md#서명-유지-시험)
 
 **3.27.0은 플러그인, Composer, 설치기가 같은 버전입니다.** 기존 세 훅의 실행 파일이 바뀌어 Codex에서 다시 검토해야 합니다. 새 훅은 추가하지 않습니다. [실제 개발 작업 4쌍](docs/V3.27-COMPARISON.md)에서 전체 토큰은 4.72%, 비캐시 입력은 18.59% 줄었고 모델 호출 횟수는 같았습니다.
+
+</details>
 
 ### 해골 메뉴에서 업데이트하기
 
@@ -179,6 +188,7 @@ brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir
 
 | 상황 | 처리 방식 |
 |---|---|
+| 편집·검색 3.28.0 | SQL 정의와 코드 필드를 골라 전달하고 반복 검색 경로와 파일 재조회를 줄입니다. [SQL 편집 4쌍](docs/V3.28-COMPARISON.md)에서 3.27 대비 전체 토큰 61.10%, 비캐시 입력 12.63%, 환산 크레딧 36.32%가 줄었습니다. 이때 도구 출력의 직접 축약은 0건이었습니다. [동일 명령 11건의 별도 비교](docs/V3.28-COMPARISON.md#도구-출력과-추가-문맥)는 두 개발판의 입력량을 비교합니다. |
 | 개발 명령 3.27.0 | 파일 범위와 검색 파이프를 확인하고 재조회 시 이전 결과나 바뀐 부분만 전달합니다. [명령별 적용 기준과 실제 OFF/ON 비교](docs/V3.27-COMPARISON.md) |
 | 입력과 권한 3.27.0 | [프로젝트별 표현 사전](docs/REFERENCE.md#프로젝트별-표현-사전)과 [업데이트용 서명 선택](docs/REFERENCE.md#업데이트용-서명-선택)을 지원합니다. |
 | 입력 기록 복구 3.26.1 | 입력 기록이 없는 일반 요청은 결과 훅이 같은 대화·턴·작업 폴더와 보호 조건을 확인한 뒤에만 자동 축약합니다. 대시보드는 복구와 실제 입력 접수를 구분합니다. |
@@ -519,13 +529,15 @@ node scripts/check-v324.mjs
 ```json
 {
   "name": "NIX-IR Local",
-  "version": "3.27.0",
+  "version": "3.28.0",
   "plugin_channel": "stable",
+  "edit_and_read_comparison": {"version":"3.28.0","report":"docs/V3.28-COMPARISON.md","offline_check":"node scripts/check-v328.mjs benchmarks/v3.28-recheck.json","hook_traffic":"benchmarks/v3.28-traffic.json"},
   "command_coverage_report": "docs/V3.27-COMPARISON.md",
   "command_coverage_check": "node scripts/check-v327.mjs",
-  "composer": "3.27.0",
+  "composer": "3.28.0",
   "composer_channel": "stable",
   "signing_check": {
+    "version": "3.27.0",
     "method": "same-version alternate build and restore",
     "replacements": 2,
     "access_reapprovals_after_migration": 0,
@@ -537,7 +549,7 @@ node scripts/check-v324.mjs
   "storage": "local text",
   "install": "README.md#ai로-자동-설치",
   "homebrew": "README.md#homebrew로-설치",
-  "installer": "3.27.0",
+  "installer": "3.28.0",
   "menu_update": {"check_hours": 24, "auto_install": false, "requires_click": true, "verify_after_approval": true},
   "homebrew_command": "brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir",
   "homebrew_update": "brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir",

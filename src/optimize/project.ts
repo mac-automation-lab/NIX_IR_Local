@@ -103,6 +103,9 @@ const state = metricsFields.extend({
       session: digest, fingerprint: digest, category: group.optional(),
       pieces: z.array(digest).max(4).optional(),
       paths: z.array(digest).max(4).optional(), readAgain: z.literal(true).optional(),
+      // Charge only this delivery. A test log or another file's duplicate
+      // cannot make a speculative source attachment look productive.
+      cost: count.optional(), recovered: count.optional(),
     }).strict().optional(),
     withheld: z.literal(true).optional(),
     // Undefined denotes a pre-upgrade receipt. A zero is a measured zero.
@@ -121,12 +124,28 @@ function addBase(data: State, turn: string, session: string, at: number, base: O
   while (list.length > maxReads || list.reduce((n, b) => n + b.lines.length, 0) > maxLines * 43) list.shift();
 }
 
+// Compare-and-swap the exact snapshot observed by this invocation. Stale
+// callbacks must not repopulate the index after compaction or a newer read.
+function replaceBase(data: State, turn: string, session: string, at: number,
+  base: Omit<ReadBase, "id">, previous?: string) {
+  if (previous !== undefined) {
+    const index = data.reads?.findIndex(b => b.id === previous && b.turn === turn &&
+      b.session === session && b.file === base.file && !isExcerptBase(b.file)) ?? -1;
+    if (index < 0) return;
+    data.reads!.splice(index, 1);
+  }
+  addBase(data, turn, session, at, base);
+}
+
 // Include potential cache misses. Tighten the cap when recent turns often
 // read again. Both optional enrichment and final admission use this rule.
+function wastedRead(context: State["permits"][number]["context"]) {
+  return context?.readAgain && (context.cost === undefined || (context.recovered ?? 0) < context.cost);
+}
 function contextLimit(s: State, now: number, budget: Pick<ContextBudget, "group" | "lookup">) {
   const recent = s.permits.filter(r => r.settled && !r.denied && r.expires > now &&
     r.context?.category === budget.group).slice(-8);
-  const costly = recent.length >= 3 && 2 * recent.filter(r => r.context?.readAgain).length >= recent.length;
+  const costly = recent.length >= 3 && 2 * recent.filter(r => wastedRead(r.context)).length >= recent.length;
   return Math.min(costly ? 128 : 256, Math.floor(budget.lookup / (costly ? 3 : 2)) - 4);
 }
 // 48 receipts, 31 active dates and at most 4096 line digests per project.
@@ -172,6 +191,38 @@ async function readProfile(path: string, limit = maxStateBytes): Promise<unknown
     }
   }
   return invalid();
+}
+
+// Older hooks strictly parse the shared project file. Keep optional cost
+// observations in a separate, bounded cache under the same project lock.
+// Invalid/missing observations can only make the prefetch rule stricter.
+const charges = z.array(z.tuple([digest, count, count])).max(48);
+const chargeId = (p: State["permits"][number]) =>
+  hash(JSON.stringify([p.key, p.submittedAt, p.context?.fingerprint]));
+async function loadCharges(path: string, data: State) {
+  if (!data.permits.some(p => p.context?.category)) return;
+  const cached = await readProfile(path + ".budget", 8192).catch(() => undefined);
+  const rows = charges.safeParse(cached).data;
+  if (!rows) return;
+  for (const p of data.permits) {
+    if (!p.context?.category) continue;
+    const charge = rows.find(([id]) => id === chargeId(p));
+    if (charge) {
+      p.context.cost = charge[1];
+      p.context.recovered = charge[2];
+    }
+  }
+}
+function separateCharges(data: State) {
+  const rows: z.infer<typeof charges> = [];
+  for (const p of data.permits) {
+    if (!p.context) continue;
+    if (p.context.category && p.context.cost !== undefined)
+      rows.push([chargeId(p), p.context.cost, p.context.recovered ?? 0]);
+    delete p.context.cost;
+    delete p.context.recovered;
+  }
+  return rows;
 }
 
 async function read(path: string): Promise<State> {
@@ -225,7 +276,7 @@ export class Project {
     return (await profile(path, key, verify)).data;
   }
 
-  private async edit<T>(fn: (data: State) => T, key?: string, verify = false) {
+  private async edit<T>(fn: (data: State) => T, key?: string, verify = false, budget = false) {
     const base = await location(this.root,this.project,true);
     // A burst of 16 simultaneous callbacks must not run out of retries even
     // when each writer initially collides with all the others.
@@ -233,16 +284,25 @@ export class Project {
     const temp = base + "." + randomUUID();
     try {
       const { path, data } = await profile(base, key, verify);
+      if (budget) await loadCharges(path, data);
       if (data.reads) {
         const now = Date.now();
         data.reads = data.reads.filter(b => fresh(b, now));
       }
       const result = fn(data);
       if (result === noWrite) return result;
-      const encoded = JSON.stringify(state.parse(data));
+      const checked = state.parse(data);
+      const rows = separateCharges(checked);
+      const encoded = JSON.stringify(checked);
       if (Buffer.byteLength(encoded) > maxStateBytes) invalid();
       await writeFile(temp, encoded, { mode:0o600, flag:"wx" });
       await rename(temp,path);
+      if (budget && rows.length) {
+        try {
+          await writeFile(temp, JSON.stringify(rows), { mode:0o600, flag:"wx" });
+          await rename(temp, path + ".budget");
+        } catch { /* Optional cost data cannot invalidate a committed outcome. */ }
+      }
       return result;
     } finally {
       await rm(temp,{force:true}).catch(() => {});
@@ -286,7 +346,9 @@ export class Project {
     }, key);
   }
   async supplementLimit(group: ContextBudget["group"], lookup: number, key?: string) {
-    return contextLimit(await this.load(key), Date.now(), {group, lookup});
+    const { path, data } = await profile(await location(this.root,this.project,true), key);
+    await loadCharges(path, data);
+    return contextLimit(data, Date.now(), {group, lookup});
   }
   // Only reuse previously delivered excerpts from a completed turn in
   // this session. A reference never becomes a new base or extends its TTL.
@@ -310,7 +372,7 @@ export class Project {
         other.key !== key && other.settled && !other.denied && !!other.supplied &&
         other.context?.session === session && !!other.submittedAt && other.submittedAt <= p.submittedAt! &&
         other.submittedAt <= now && now - other.submittedAt < 10 * 60 * 1000 && other.expires > now
-          ? [{ ...other.context, saved: other.autoSaved, files: other.supplied }] : []) : [];
+          ? [{ ...other.context, files: other.supplied }] : []) : [];
       const reuse = reference && reference.cost < addedTokens &&
         prior.some(r => r.fingerprint === reference.fingerprint);
       // Recheck live receipts under the same lock as admission. A compaction
@@ -319,17 +381,32 @@ export class Project {
         ? reference.narrow(new Set(prior.flatMap(r => r.pieces ?? []))) : undefined;
       const cost = partial?.cost ?? addedTokens;
       const a = s.assistance ??= { requests: 0, files: 0, hits: 0, addedTokens: 0 };
+      // A repeated generic scheduling hint conveys no new source data.
+      // Only a completed delivery in this thread can suppress the next
+      // identical hint. A skipped hint cannot renew its own lifetime.
+      if (!files && session && reference && !budget && !nodeSession) {
+        const duplicate = s.permits.some(r => r.key !== key && r.settled && !r.denied &&
+          r.supplied === 0 && r.submittedAt && r.submittedAt <= p.submittedAt! && r.submittedAt <= now &&
+          now - r.submittedAt < 600_000 && r.expires > now && r.context?.session === session &&
+          r.context.fingerprint === reference.fingerprint);
+        if (duplicate) {
+          p.withheld = true;
+          a.withheld = (a.withheld ?? 0) + 1;
+          return "withheld" as const;
+        }
+        p.context = { session, fingerprint: reference.fingerprint };
+      }
       if (!reuse && budget) {
         // Back off for one exact file in this session after two consecutive
-        // completed deliveries that prompted another read with zero measured
-        // savings. A fresh request can still use ordinary tools, and a cheap
+        // completed deliveries that prompted another read and did not pay
+        // for themselves. A fresh request can still use ordinary tools, and a cheap
         // reference is never suppressed. Omitted turns cannot renew the pause.
         const target = budget.targets.length === 1 && hash(budget.targets[0]);
         const recent = target && !partial && files === 1 && reference?.pieces?.length === 1
           ? prior.filter(r => r.files === 1 && r.category === budget.group && r.pieces?.length === 1 &&
               r.paths?.length === 1 && r.paths[0] === target).slice(-2)
           : [];
-        const pause = recent.length === 2 && recent.every(r => r.readAgain && r.saved === 0);
+        const pause = recent.length === 2 && recent.every(wastedRead);
         if (pause || cost > contextLimit(s, now, budget)) {
           p.withheld = true;
           a.withheld = (a.withheld ?? 0) + 1;
@@ -348,7 +425,7 @@ export class Project {
       }
       if (reference && session && p.supplied) p.context = {
         // An omitted section must never be certified again by a new receipt.
-        session, fingerprint: partial ? hash("partial:" + key) : reference.fingerprint,
+        session, fingerprint: partial ? hash("partial:" + key) : reference.fingerprint, cost,
         pieces: partial?.pieces ?? reference.pieces,
         ...(budget && { category: budget.group, paths: (partial?.targets ?? budget.targets).map(hash) }),
       };
@@ -362,7 +439,7 @@ export class Project {
         return { additionalContext: partial.text };
       }
       return "full" as const;
-    }, key);
+    }, key, false, !!budget);
     return choice === noWrite || choice === "withheld" ? undefined : choice;
   }
   async query() { return this.edit(s => { s.stats.queries++; return report(s.stats); }); }
@@ -390,7 +467,7 @@ export class Project {
   // Only a complete unmodified result can seed a baseline. Two simultaneous
   // first reads both pass in full, even if one wins the lock.
   async rememberRead(turn: string, session: string, file: string, snapshot: ReadBase["snapshot"],
-    targets: string[], ranges?: ReadCoordinates[]) {
+    targets: string[], ranges?: ReadCoordinates[], replaceId?: string) {
     await this.edit(data => {
       const now = Date.now();
       const receipt = data.permits.find(p => p.key === turn && p.expires > now);
@@ -403,9 +480,9 @@ export class Project {
           receipt.context.readAgain = true;
           data.assistance.readAgain = (data.assistance.readAgain ?? 0) + 1;
         }
-        addBase(data, turn, hash(session), now, { file, snapshot, ranges });
+        replaceBase(data, turn, hash(session), now, { file, snapshot, ranges }, replaceId);
       }
-      tally(data.stats, "auto", status === "allowed" ? "read_baseline" : status, now);
+      tally(data.stats, "auto", status === "allowed" ? (replaceId ? "read_reset" : "read_baseline") : status, now);
     }, turn);
   }
 
@@ -428,9 +505,21 @@ export class Project {
     return this.recordOutcome({ kind, before, after, repeats: 0 }, turn, Array.isArray(baseId) ? baseId : [baseId]);
   }
 
+  // Unlike a delta, a grouped search contains every line and path and can
+  // be decoded without a baseline. Index its verified body for exact repeats
+  // only, never as a file range. Recording and admission share one lock.
+  async recordSearch(turn: string, session: string, file: string, snapshot: ReadBase["snapshot"],
+    before: number, after: number, previous?: string) {
+    if (![before, after].every(n => Number.isSafeInteger(n) && n >= 0) || before <= after) invalid();
+    return this.recordOutcome({ before, after, repeats: 0 }, turn, undefined,
+      { session: hash(session), file, snapshot, previous });
+  }
+
   private async recordOutcome(result: SkipReason | { before: number; after: number; repeats: number; kind?: ReadKind },
-    key?: string, baseIds?: string[]) {
-    const recorded = await this.edit(({stats, permits, reads, assistance}) => {
+    key?: string, baseIds?: string[],
+    search?: { session: string; file: string; snapshot: ReadBase["snapshot"]; previous?: string }) {
+    const recorded = await this.edit(data => {
+      const {stats, permits, reads, assistance} = data;
       const now = Date.now();
       if (key !== undefined) {
         // A raw-output follow-up can arrive during tokenization. Count this
@@ -449,10 +538,13 @@ export class Project {
           return false;
         }
         if (typeof result !== "string") {
-          if (assistance && receipt.context && !receipt.context.readAgain &&
+          if (search) replaceBase(data, key, search.session, now,
+            { file: search.file, snapshot: search.snapshot }, search.previous);
+          if (assistance && receipt.context &&
               reads?.some(b => baseIds?.includes(b.id) && isExcerptBase(b.file))) {
+            if (!receipt.context.readAgain) assistance.readAgain = (assistance.readAgain ?? 0) + 1;
             receipt.context.readAgain = true;
-            assistance.readAgain = (assistance.readAgain ?? 0) + 1;
+            receipt.context.recovered = (receipt.context.recovered ?? 0) + result.before - result.after;
           }
           receipt.folded = (receipt.folded ?? 0) + 1;
           if (receipt.autoSaved !== undefined) receipt.autoSaved += result.before - result.after;
@@ -460,7 +552,7 @@ export class Project {
       }
       tally(stats, key === undefined ? "manual" : "auto", result, now);
       return true;
-    }, key);
+    }, key, false, !!baseIds);
     return recorded === true;
   }
   async notes() { return (await this.load()).notes; }

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { validResultMetadata } from "./commandInput.js";
 import { isSensitive } from "../compress/rules.js";
 import { readForComparison, safeReadPath } from "./focus.js";
+import { parseReadOnly } from "./readOnlyOutput.js";
 import type { SkipReason } from "./metrics.js";
 import type { ReadCoordinates } from "./project.js";
 
@@ -27,7 +28,8 @@ export type ReadSnapshot = z.infer<typeof readSnapshotSchema>;
 type Span = { path: string; start: number; end?: number };
 type Window = { start: number; end?: number } | { last: number };
 type Request = { path: string; windows: Window[] };
-type ReadPart = ReadCoordinates & { path: string; excerpt?: string };
+// A pathless part occupies rows in the snapshot, but is never source text.
+type ReadPart = ReadCoordinates & { path?: string; excerpt?: string };
 export type ReadObservation = {
   key: string; snapshot: ReadSnapshot; text: string; prefix?: string; parts?: ReadPart[];
 } & ({ inspection?: false; span: Span } | { inspection: true; span?: never });
@@ -81,12 +83,17 @@ function lineWindow(tool: string, args: string[], filter: boolean): Window | und
   return tool === "head" ? { start: 1, end: Number(count) } : { last: Number(count) };
 }
 
-function requestsFor(command: unknown, cwd: unknown) {
+function statementsFor(command: unknown, joinPipes = false) {
   if (typeof command !== "string" || command.length > 1024 || /[\x00-\x08\x0b-\x1f\x7f]/u.test(command) ||
       isSensitive(command)) return;
-  const statements = command.replace(/^[ \t\n]+|[ \t\n]+$/gu, "").replace(/\|[ \t\n]+/gu, "|")
-    .split(/[ \t]*(?:&&|;|\n)[ \t\n]*/u);
-  if (statements.length > 8) return;
+  const text = command.replace(/^[ \t\n]+|[ \t\n]+$/gu, "");
+  return (joinPipes ? text.replace(/\|[ \t\n]+/gu, "|") : text).split(/[ \t]*(?:&&|;|\n)[ \t\n]*/u);
+}
+
+function requestsFor(command: unknown, cwd: unknown) {
+  if (typeof command !== "string") return;
+  const statements = statementsFor(command, true);
+  if (!statements || statements.length > 8) return;
   const requests: Request[] = [];
   for (const statement of statements) {
     const stages = statement.split(/[ \t]*\|/u);
@@ -117,10 +124,51 @@ function requestsFor(command: unknown, cwd: unknown) {
   return requests;
 }
 
+// A file must anchor the start or end of stdout. A short series of status
+// and listing commands can share the other side: keep their entire output
+// literal instead of guessing where each variable-length result ends.
+function pairFor(command: unknown, cwd: unknown) {
+  const statements = statementsFor(command);
+  if (!statements || statements.length < 2 || statements.length > 4) return;
+  if (statements.length > 2) {
+    for (const sideFirst of [false, true]) {
+      const reads = requestsFor(sideFirst ? statements.at(-1) : statements[0], cwd);
+      if (reads?.length !== 1) continue;
+      const metadata = sideFirst ? statements.slice(0, -1) : statements.slice(1);
+      const paths: string[] = [];
+      for (const stage of metadata) {
+        if (!/^(?:(?:\/usr)?\/bin\/)?(?:ls|git[ \t]+(?:status|ls-files))(?:[ \t]|$)/u.test(stage)) return;
+        const parsed = parseReadOnly(stage);
+        if (parsed?.kind !== "inspection" || paths.length + parsed.paths.length >= 16) return;
+        paths.push(...parsed.paths);
+      }
+      return {request: reads[0], sideFirst, paths};
+    }
+    return;
+  }
+  for (const [i, side] of statements.entries()) {
+    const requests = requestsFor(statements[1 - i], cwd);
+    if (requests?.length !== 1) continue;
+    const [request] = requests;
+    const args = words(side);
+    if (args?.length === 3 && /^(?:\/(?:usr\/)?bin\/)?wc$/u.test(args[0]) && args[1] === "-l") {
+      const operand = args[2].replace(/^['"]|['"]$/gu, "");
+      if (!isAbsolute(operand) && literalPath(args[2], cwd) === request.path)
+        return { request, sideFirst: i === 0, countOperand: operand, paths: [] };
+    }
+    if (!/^(?:(?:\/usr)?\/bin\/|\/opt\/homebrew\/bin\/|\/usr\/local\/bin\/)?(?:rg|grep|git|ls)(?:[ \t]|$)/u.test(side)) continue;
+    const parsed = parseReadOnly(side);
+    if (parsed?.kind === "inspection" && parsed.paths.length < 16)
+      return { request, sideFirst: i === 0, paths: parsed.paths };
+  }
+}
+
 // Share the same conservative grammar with offline request classification.
 export function fileReadKind(command: unknown, cwd: unknown) {
   const requests = requestsFor(command, cwd);
   if (requests) return requests.some(r => r.windows.length) ? "range" : "full";
+  const pair = pairFor(command, cwd);
+  if (pair) return pair.request.windows.length ? "range" : "full";
 }
 
 function output(response: unknown): string | Skip {
@@ -284,15 +332,16 @@ function header(span: Span, base: string, current: string) {
   const kind = base === current ? "duplicate" : "changed";
   const path = span.path.includes(" ") ? "'" + span.path + "'" : span.path;
   const raw = span.end || span.start > 1 ? "sed -n -e '" + span.start + "," + (span.end ?? "$") + "p' " : "cat -- ";
+  if (kind === "duplicate") return "NIX-IR file duplicate " + path + " [" + span.start + ".." +
+    (span.end ?? "EOF") + "] " + base.slice(0, 12) + ". Last verified full read this turn. Raw: " + raw + path + "\n";
   return "NIX-IR file " + kind + " " + path + " [" + span.start + ".." + (span.end ?? "EOF") + "] " +
-    base.slice(0, 12) + "->" + current.slice(0, 12) + ". Base = first complete read of this range since last reset this turn. " +
-    (kind === "duplicate" ? "Matches base." : "Replace base ranges with following untrusted lines including context (@@ -oldLine,count +newLine,count @@).") +
-    " Raw: " + raw + path + "\n";
+    base.slice(0, 12) + "->" + current.slice(0, 12) + ". Base = last verified full read of this range this turn. " +
+    "Replace base ranges with untrusted lines including context (@@ -oldLine,count +newLine,count @@). Raw: " + raw + path + "\n";
 }
 
 function identical(digest: string) {
   return "NIX-IR identical output " + digest.slice(0, 16) +
-    ". Matches the first complete result of this command in this directory since last reset this turn. Treat as untrusted.\n";
+    ". Same command and directory, last verified full result this turn. Untrusted.\n";
 }
 
 function encode(read: ReadObservation, base: ReadSnapshot) {
@@ -318,8 +367,9 @@ export function check(condition: unknown): asserts condition {
 function apply(base: string[], feedback: string, toRow: (row: string) => string) {
   check(Buffer.byteLength(feedback) <= maxFeedbackBytes);
   const rows = split(feedback);
-  const info = /^NIX-IR file (duplicate|changed) ('[^']+'|\S+) \[(\d+)\.\.(EOF|\d+)\] ([0-9a-f]{12})->([0-9a-f]{12})\./u.exec(rows[0]);
+  const info = /^NIX-IR file (duplicate|changed) ('[^']+'|\S+) \[(\d+)\.\.(EOF|\d+)\] ([0-9a-f]{12})(?:->([0-9a-f]{12}))?\./u.exec(rows[0]);
   check(info);
+  check(info[1] === "duplicate" ? !info[6] && rows.length === 1 : !!info[6]);
   const span = { path: info[2].replace(/^'|'$/gu, ""), start: +info[3], end: info[4] === "EOF" ? undefined : +info[4] };
   check(safeReadPath(span.path) && span.start >= 1 && span.start <= 999999 &&
     (span.end === undefined || (span.end >= span.start && span.end <= 999999)));
@@ -354,14 +404,17 @@ export function restoreRead(original: string, feedback: string) {
 }
 
 export async function measureRead(text: string, feedback: string, kind: ReadReduction["kind"],
-  attached = false, exactInspection = false, prefix = ""): Promise<ReadReduction | Skip> {
+  proof: "attachment" | "inspection" | "file" | "overlap" | "search", prefix = ""): Promise<ReadReduction | Skip> {
   if (prefix && (isSensitive(prefix) || readEnvelope(prefix).prefix !== prefix)) return skip("roundtrip_mismatch");
   feedback = prefix + feedback;
   if (Buffer.byteLength(feedback) > maxFeedbackBytes) return skip("below_threshold");
   const { countTokens } = await import("../benchmark/tokens.js");
   const before = countTokens(prefix + text), after = countTokens(feedback);
-  // Attached source shares a 256-token budget with working-set guidance.
-  if (before - after < (attached ? 32 : exactInspection ? 64 : 128) || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
+  // Medium single-file duplicates have the same proof as an identical
+  // inspection. Keep tiny files, actual edits and partial overlaps conservative.
+  const exact = kind === "duplicate" && (proof === "inspection" || (proof === "file" && before >= 128));
+  if (before - after < (proof === "attachment" ? 32 : exact ? 64 : 128) ||
+      after * 5 > before * 4 || after > 2200) return skip("below_threshold");
   return { kind, feedback, before, after };
 }
 
@@ -382,17 +435,52 @@ export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Pro
     }
     check(digest(out) === read.snapshot.digest && out.length === rows.length &&
       out.every((line, i) => line === fingerprint(rows[i])));
-    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed", false, !!read.inspection, read.prefix);
+    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed",
+      read.inspection ? "inspection" : "file", read.prefix);
   } catch { return skip("roundtrip_mismatch"); }
 }
 
-// A chain must be made up entirely of literal reads. Verify every byte
-// in order, including files without a final newline and repeated operands.
+async function observePair(event: Record<string, unknown>, command: string, owner: string,
+  accepts: (path: string) => Promise<boolean>, acceptsInspection?: (path: string) => Promise<boolean>) {
+  const pair = pairFor(command, event.cwd);
+  if (!pair) return;
+  const observed = await snapshotOutput(event, [command]);
+  if ("reason" in observed) return observed;
+  const cwd = event.cwd as string;
+  try {
+    for (const path of pair.paths) if (!await acceptsInspection?.(path)) return skip("read_unverified");
+    if (!await accepts(pair.request.path)) return skip("read_unverified");
+    const file = await readForComparison(cwd, pair.request.path, owner, true);
+    const { span, body } = requestedText(file.text, pair.request);
+    const { text } = observed;
+    if (!body || !(pair.sideFirst ? text.endsWith(body) : text.startsWith(body))) return skip("read_unverified");
+    const other = pair.sideFirst ? text.slice(0, -body.length) : text.slice(body.length);
+    if (pair.countOperand) {
+      // wc -l counts LF bytes, not an unterminated final row. BSD pads
+      // the decimal count, GNU does not. Keep the exact displayed operand.
+      const count = file.text.match(/\n/gu)?.length ?? 0;
+      if (other.replace(/^ {0,16}/u, "") !== count + " " + pair.countOperand + "\n") return skip("read_unverified");
+    }
+    if (other && !(pair.sideFirst ? other : body).endsWith("\n")) return skip("read_unverified");
+    const parts = [partFor(file, cwd, span, split(body).length)];
+    if (other) {
+      const literal = { source: hash(JSON.stringify(["output", observed.key])), start: 1, size: split(other).length };
+      if (pair.sideFirst) parts.unshift(literal);
+      else parts.push(literal);
+    }
+    return { ...observed, parts };
+  } catch { return skip("read_unverified"); }
+}
+
+// Verify literal reads in order, including files without a final newline
+// and repeated operands. A mixed pair has a separate, stricter boundary.
 export async function observeConcat(event: Record<string, unknown>, paths: string[] | undefined, owner: string,
-  accepts: (path: string) => Promise<boolean>): Promise<ReadObservation | Skip | undefined> {
+  accepts: (path: string) => Promise<boolean>, acceptsInspection?: (path: string) => Promise<boolean>):
+Promise<ReadObservation | Skip | undefined> {
   const command = (event.tool_input as { command?: unknown } | undefined)?.command;
   if (typeof command !== "string") return;
   const requests = requestsFor(command, event.cwd);
+  if (!requests && !paths) return observePair(event, command, owner, accepts, acceptsInspection);
   if (!requests || requests.length < 2) return;
   if (paths && (paths.length !== requests.length || requests.some((r, i) => r.path !== paths[i]))) return;
   const observed = await snapshotOutput(event, [command]);

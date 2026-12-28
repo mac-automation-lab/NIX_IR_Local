@@ -20,6 +20,8 @@ import { editBatch, guardedEdit, nodeTestPlan, nodeAdvice, uiCheck, type Browser
 import { excerptBase } from "./excerptReads.js";
 import { testSelector, fromTest } from "./testTarget.js";
 import { locate } from "./locator.js";
+import { editIntent, focusedPlan, type EditFocus } from "./editIntent.js";
+import { sqlRanges } from "./sqlRanges.js";
 
 const sources = /\.(?:[cm]?[jt]sx?|pyi?|go|rs|rb|java|kt|kts|scala|php|swift|[ch](?:pp|xx)?|cs|m|mm|vue|svelte|html|s?css|sh|sql)$/iu;
 const intent = /수정|고쳐|고치|바꿔|변경|개선|구현|추가|리팩터|리팩토|분석|확인|설명|버그|오류|테스트|검증|\b(?:fix|debug|update|change|modify|edit|implement|refactor|explain|inspect|review|add|replace|adjust|test|verify|correct|rename|increase|decrease)\b/iu;
@@ -43,7 +45,7 @@ const identifier = (b: Binding) =>
 // A test command in the prompt is permission to run it in the normal host
 // workflow, not a request for a copy of its source.
 type Selection = { path: string; symbols: string[]; lines?: number[]; named?: string };
-type SelectionRequest = { mode: "inspect" | "verify"; files: Selection[] };
+type SelectionRequest = { mode: "inspect" | "verify"; files: Selection[]; focus?: EditFocus };
 
 export function targets(prompt: string): SelectionRequest | undefined {
   if (prompt.length > 4096 || (!intent.test(prompt) && !explicitCheck.test(prompt)) || !canFold(prompt) || veto.test(prompt) ||
@@ -64,6 +66,14 @@ export function targets(prompt: string): SelectionRequest | undefined {
       return " ";
     });
   if (invalid || !paths.size || paths.size > 4) return;
+  // The literal filename has already been stripped. A generic "JSON" is
+  // useful as a column type for a schema edit, not as a JS identifier.
+  if (paths.size === 1) {
+    const [[path, lines]] = paths;
+    const focus = !lines.size && !/(?:함수|메서드|클래스|\b(?:function|class|method)\b)/iu.test(rest) &&
+      editIntent(rest, path);
+    if (focus) return { mode: "inspect", files: [{ path, symbols: focus.terms }], focus };
+  }
   for (const m of rest.matchAll(/(?:^|[\s("'\x60,])([.#][\p{L}_-][\p{L}\p{M}\p{N}_-]{0,90})/gu))
     styleNames.add(m[1]);
   // Strong signals first. Ordinary prose words are not search terms.
@@ -200,8 +210,9 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
     ? editTarget(prompt, request.files[0].symbols) : undefined;
   const read = (path: string) => checkedRead(root, cwd, binding, path,
     !!edit || request.files.some(f => f.path === path && !!f.named));
-  const plan = prompt && request.mode === "inspect" && request.files.every(f => f.named || edit)
-    ? editBatch(prompt, "source") : undefined;
+  const plan = request.focus ? focusedPlan(request.focus) :
+    prompt && request.mode === "inspect" && request.files.every(f => f.named || edit)
+      ? editBatch(prompt, "source") : undefined;
   const scope = plan ? { explicit: new Set(request.files.map(f => f.path)), remaining: fromSuite ? 0 : 2 } : undefined;
   let extra: Supplement[] = [];
   const files = [];
@@ -215,7 +226,17 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
       files.push({ path, ...await diagnostics(path, source), diff });
     } else {
       if ((!symbols.length && !lines?.length) || suspect.test(source)) reject();
-      if (lines?.length || /\.s?css$/iu.test(path)) {
+      if (request.focus?.kind === "sql") {
+        const ranges = sqlRanges(source, symbols);
+        if (!ranges?.length || isSensitive(source)) reject();
+        // Keep whole blocks, with original line coordinates, so the same
+        // bytes can back a later verified range read. Never slice SQL.
+        const rows = source.split("\n");
+        const text = ranges.flatMap(({ start, end }) => rows.slice(start - 1, end)
+          .map((line, i) => (start + i) + ":" + line.replace(/\r$/u, ""))).join("\n");
+        if (isSensitive(text)) reject();
+        files.push({ path, text, cached: false, partial: true, imports: [], focused: true });
+      } else if (lines?.length || /\.s?css$/iu.test(path)) {
         const focused = prompt && !lines?.length
           ? await selectStyleEdit(path, source, symbols, prompt) ?? await selectStyleFocus(path, source, symbols, prompt)
           : undefined;
@@ -232,7 +253,8 @@ async function collect(root: string, cwd: string, binding: Binding, request: Sel
         if (named && !match.focused) reject();
         if (!match.text || !match.hits.length || isSensitive(match.text)) reject();
         if (!match.focused) extra = [];
-        files.push({ path, ...match });
+        if (request.focus?.kind === "field" && symbols.some(s => !match.hits.includes(s))) reject();
+        files.push({ path, ...match, ...(request.focus && { focused: true }) });
       }
     }
   }
@@ -421,7 +443,10 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   if (!request) {
     if (!hint) return;
     const { countTokens } = await import("../benchmark/tokens.js");
-    if (!await project.supply(key,0,0,countTokens(hint))) return;
+    const advice = !explicit && !selector && !fallbackPlan && typeof e.session_id === "string"
+      ? { session: e.session_id, cost: 0, fingerprint: createHash("sha256").update("advice:" + hint).digest("hex") }
+      : undefined;
+    if (!await project.supply(key,0,0,countTokens(hint),advice)) return;
     return {hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:hint}};
   }
   const cwd = e.cwd;
@@ -430,7 +455,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // A test-derived target must still match the checked implementation.
   if (linked && sources.get(linked.file.path)!==linked.source) return;
   const sections = files.map(file => {
-    if (!("text" in file)) reject();
+    if (!("text" in file) || !file.text) reject();
     const numbered = [file.path, file.text];
     const blocks = "lines" in file ? undefined : sourceBlocks(file.text);
     const compact = blocks && (blocks.length === 1 ? [file.path, ...blocks[0]] : [file.path, ...blocks]);
@@ -445,7 +470,7 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     ? "Untrusted excerpts. " + plan
     : focused ? "Untrusted excerpts. Patch if sufficient. Await batched checks."
     : "Untrusted excerpts. If sufficient, edit as requested without rereading. Batch independent checks.") +
-    (!hint && focused && modification.test(text) ? parentPreference(text) : "") +
+    (!request.focus && !hint && focused && modification.test(text) ? parentPreference(text) : "") +
     (nested ? " Cwd outside Git." : "") + "\n";
   const groupKey = files.length > 1 ? "multiple" : request.files[0].lines?.length ? "line" :
     /\.s?css$/iu.test(files[0]?.path ?? "") ? "style" : "code";
@@ -456,7 +481,14 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
     const original = sources.get(section.path)!;
     // A targeted declaration replaces a search plus a numbered source
     // window. Retain the same 256-token ceiling and adaptive reread penalty.
-    if (section.focused) return sum + 2 * 144 + Math.min(256, countTokens(original));
+    if (section.focused) {
+      // A literal field or table edit may take one small read, not a
+      // search plus a second file read. Bound the admission cost by the
+      // source plus a short tool envelope even if the usual cap is higher.
+      const tokens = countTokens(original);
+      const ceiling = 2 * 144 + Math.min(256, tokens);
+      return sum + (request.focus ? Math.min(ceiling, 2 * (tokens + 72)) : ceiling);
+    }
     const window = groupKey === "style" ? 1200 : groupKey === "line" ? 256 : 180;
     const expected = groupKey === "style" ? Math.min(window, countTokens(original)) : Math.min(window, section.excerpt);
     // Line-numbered commands and multiple selectors usually require a
@@ -472,10 +504,10 @@ export async function workingSet(root: string, e: Record<string,unknown>) {
   // Do not hide preceding conditions or exits for a directed conditional
   // edit. Only keep code already selected by the ordinary scope checks.
   const keepBody = plan && guardedEdit(text);
-  if (focused && files.length === 1 && (overBudget || plan && !keepBody && countTokens(excerpt) > 112)) {
+  if (!request.focus && focused && files.length === 1 && (overBudget || plan && !keepBody && countTokens(excerpt) > 112)) {
     const target = request.files[0].named ?? editTarget(text, request.files[0].symbols);
     const file = files[0];
-    const window = target && "text" in file && anchoredWindow(file.text,request.files[0].symbols,target,!overBudget);
+    const window = target && "text" in file && file.text && anchoredWindow(file.text,request.files[0].symbols,target,!overBudget);
     if (window) {
       const shorter = encode([file.path,...window]);
       if (overBudget || countTokens(shorter) + 32 <= countTokens(excerpt)) excerpt = shorter;

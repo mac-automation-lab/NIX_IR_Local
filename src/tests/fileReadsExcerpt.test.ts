@@ -115,7 +115,7 @@ describe("verified first reread of supplied source", () => {
     const later = { turn_id: "next" };
     expect(await submit(single, later)).toContain("Reuse only if visible");
     expect(await read(slice, rates, later)).toBeUndefined();
-    // The regular duplicate path still needs 128 tokens of net savings.
+    // Ordinary duplicate files under 128 tokens still stay literal.
     expect(await read(slice, rates, later)).toBeUndefined();
     const own = { session_id: "other", turn_id: "fresh" };
     expect(await submit(single, own)).toContain("adjustRate");

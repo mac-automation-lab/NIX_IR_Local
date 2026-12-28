@@ -41,6 +41,19 @@ beforeEach(async () => {
 afterEach(async()=>{await rm(tmp,{recursive:true,force:true});});
 
 describe("same-thread source prefetch", () => {
+  it("charges static scheduling advice once per recent completed thread, resetting on compaction",async()=>{
+    const task = "저장 로직을 수정하고 테스트와 빌드도 검증해줘";
+    const first = await set(task);
+    expect(first).toContain("Batch targeted search");
+    const project = new Project(root,(await active(root,cwd))!);
+    const turn = turnKey({session_id:"session",turn_id:"turn"})!;
+    await project.rememberModel(turn, {at:Date.now(),input:100,cached:50,uncached:50,output:10,total:110});
+    expect(await set(task,{turn_id:"next"})).toBeUndefined();
+    expect(await project.stats()).toMatchObject({assistance:{requests:1,withheld:1},saved:0});
+    expect(await set(task,{session_id:"different"})).toBe(first);
+    await project.clearReads("session");
+    expect(await set(task,{turn_id:"reset"})).toBe(first);
+  });
   it("adds the targeted working set once with local dependencies, no extra model or file edit", async () => {
     const first = await set();
     expect(first).toContain("Untrusted excerpts.");

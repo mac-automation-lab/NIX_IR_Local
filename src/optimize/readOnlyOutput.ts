@@ -1,9 +1,10 @@
 import { isSensitive } from "../compress/rules.js";
-import { snapshotOutput, type ReadObservation } from "./fileReads.js";
+import type { ReadObservation } from "./fileReads.js";
 import { safeReadOperand, safeReadPath } from "./focus.js";
 import type { SkipReason } from "./metrics.js";
 
 type ReadOnly = { kind: "inspection" | "files"; paths: string[] };
+type Row = "status" | "diff" | "paths" | "search";
 
 // Only bounded, literal inspection pipelines. No shell, regex compilation,
 // redirects, substitutions, external predicates or option-provided files.
@@ -20,7 +21,7 @@ function filterStage(words: string[]) {
 }
 
 function stages(command: string): string[][] | undefined {
-  const token = /[ \t]*(?:(&&|;|\n|\|)|(?:([\p{L}\p{M}\p{N}_./:=,+-]+)|(['"])([\p{L}\p{M}\p{N}_./: |,+*?=^{}()[\]\\-]+)\3)(?=[ \t;|\n]|&&|$))/uy;
+  const token = /[ \t]*(?:(&&|;|\n|\|)[ \t\n]*|(?:([\p{L}\p{M}\p{N}_./:=,+-]+)|(['"])([\p{L}\p{M}\p{N}_./: |,+*?=^{}()[\]\\-]+)\3)(?=[ \t;|\n]|&&|$))/uy;
   const groups: string[][] = [[]];
   let filters = 0;
   while (token.lastIndex < command.length) {
@@ -69,10 +70,15 @@ function findRoot(args: string[]) {
   return [dir];
 }
 
-function gitTargets(args: string[]) {
+function gitVerb(args: string[]) {
   if (args[0] === "--no-pager") args.shift();
   const dir = args[0] === "-C" ? args.splice(0, 2)[1] : ".";
   const verb = args.shift();
+  return { dir, verb };
+}
+
+function gitTargets(args: string[]) {
+  const { dir, verb } = gitVerb(args);
   if (!dir || !verb || !["diff", "status", "ls-files"].includes(verb)) return;
   const option = verb === "status" ? /^(?:-[sbu]+|--(?:short|branch|porcelain(?:=v[12])?|untracked-files(?:=all)?))$/u
     : verb === "diff" ? /^(?:-U\d{1,4}|--(?:cached|staged|check|stat|shortstat|numstat|summary|name-only|name-status|no-color|color=never|no-ext-diff|patch|unified=\d{1,4}))$/u
@@ -97,23 +103,27 @@ function targets([name, ...args]: string[]): string[] | undefined {
   } else if (name === "rg" || name === "grep") {
     const files = name === "rg" && args[0] === "--files";
     if (files) args.shift();
+    let explicit = false;
+    const validPattern = (pattern?: string) => !!pattern && !pattern.startsWith("-") && !/[/\x60$!<>;&]/u.test(pattern);
     while (args.length) {
       const word = args[0];
       if (word === "--") { args.shift(); break; }
       if (name === "rg" && (word === "-g" || word === "--glob")) {
         if (!glob.test(args[1] ?? "") || keyFile.test(args[1]) || !safeReadOperand(args[1].replace(/^\*/u, "file"))) return;
         args.splice(0, 2);
-      } else if (!files && (/^-[niFwHh]+$/u.test(word) || /^--(?:line-number|ignore-case|fixed-strings|word-regexp|with-filename)$/u.test(word)
-        || (name === "grep" ? /^-[rEniFwHh]+$/u : /^-[niFwHhS]+$/u).test(word)
+      } else if (!files && (word === "-e" || word === "--regexp")) {
+        if (!validPattern(args[1])) return;
+        explicit = true;
+        args.splice(0, 2);
+      } else if (!files && (/^--(?:count|line-number|ignore-case|fixed-strings|word-regexp|with-filename)$/u.test(word)
+        || (name === "rg" && /^(?:--no-heading|--color=never|--column)$/u.test(word))
+        || (name === "grep" && word === "--extended-regexp")
+        || (name === "grep" ? /^-[crEniFwHh]+$/u : /^-[cniFwHhS]+$/u).test(word)
         || /^-[ABCm]\d{1,4}$/u.test(word))) args.shift();
       else if (!files && /^-[ABCm]$/u.test(word) && number.test(args[1])) args.splice(0, 2);
       else break;
     }
-    if (!files) {
-      const pattern = args.shift();
-      if (!pattern || pattern.startsWith("-") || /[/\x60$!<>;&]/u.test(pattern) ||
-          (name === "grep" && !args.length)) return;
-    }
+    if (!files && ((!explicit && !validPattern(args.shift())) || (name === "grep" && !args.length))) return;
   } else return;
   return args.length ? args : ["."];
 }
@@ -134,16 +144,32 @@ export function stagePaths(words: string[], files = false): string[] | undefined
   return paths;
 }
 
-function inspectCommand(command: unknown): (ReadOnly & { mode?: "listing" | "search" }) | undefined {
+// A compound inspection must use the exact same validated stages in the
+// first-output row codec and subsequent identical-output comparisons.
+function rowKind([name, ...args]: string[]): Row | undefined {
+  if (name === "pwd") return;
+  if (name === "git") {
+    const { verb } = gitVerb(args);
+    if (verb === "status") return "status";
+    return verb === "diff" && !args.includes("--name-only") ? "diff" : "paths";
+  }
+  return name === "grep" || (name === "rg" && args[0] !== "--files") ? "search" : "paths";
+}
+
+function inspectCommand(command: unknown): (ReadOnly & { mode?: "listing" | "search"; rows?: Set<Row> }) | undefined {
   if (typeof command !== "string" || command.length > 1024 || /[\x00-\x08\x0b-\x1f\x7f]/u.test(command) || isSensitive(command)) return;
   // Match only a single literal status target, never a pipeline or a
   // make variable. This observes the completed output each time. It does
   // not launch the target or substitute a previous result for execution.
   if (/^make (?:[a-z][a-z0-9_-]{0,47}-)?status$/u.test(command))
     return { kind:"inspection", paths:["."] };
-  const groups = stages(command.replace(/ +$/u, ""));
+  const groups = stages(command.replace(/[ \t\n]+$/u, ""));
   if (!groups?.length) return;
+  const strict = groups.length > 2 && !groups[0].some(w => w.includes(" ")) &&
+    /^(?:set -eu?|set -euo pipefail)$/u.test(groups[0].join(" "));
+  if (strict) groups.shift();
   const files = groups[0][0] === "cat";
+  if (strict && files) return;
   if (/[;\n]/u.test(command) && (files || groups.some(words => words[0] === "pwd"))) return;
   const paths: string[] = [];
   for (const words of groups) {
@@ -155,9 +181,21 @@ function inspectCommand(command: unknown): (ReadOnly & { mode?: "listing" | "sea
   if (files) return paths.length >= 2 ? { kind: "files", paths } : undefined;
   if (groups.length === 1 && groups[0][0] === "pwd") return;
   const [name, flag] = groups[0];
-  const mode = groups.length !== 1 ? undefined : name === "find" || (name === "rg" && flag === "--files")
+  const rows = groups.length > 1 ? new Set(groups.map(rowKind).filter(r => r !== undefined)) : undefined;
+  // A successful git diff --check is silent. The search codec still
+  // requires *every* returned line to be a numbered match and reversible.
+  const queries = rows?.has("search") && groups.every(([tool, ...args]) =>
+    tool === "grep" || (tool === "rg" && args[0] !== "--files") ||
+    (tool === "git" && gitVerb(args).verb === "diff" && args.includes("--check")));
+  const mode = rows ? (queries ? "search" : undefined) : name === "find" || (name === "rg" && flag === "--files")
     ? "listing" : name === "rg" || name === "grep" ? "search" : undefined;
-  return { kind: "inspection", paths: [...new Set(paths)], mode };
+  return { kind: "inspection", paths: [...new Set(paths)], mode, rows };
+}
+
+export function inspectionRows(command: string) {
+  if (!/[;&\n]/u.test(command)) return;
+  const result = inspectCommand(command);
+  if (result?.rows?.size) return { kinds: result.rows, operands: new Set(result.paths), runnerFailure: false };
 }
 
 export function parseReadOnly(command: unknown): ReadOnly | undefined {
@@ -178,6 +216,7 @@ Promise<ReadObservation | { reason: SkipReason } | undefined> {
   if (parsed?.kind !== "inspection") return;
   try {
     for (const path of parsed.paths) if (!await accepted(path)) return { reason: "read_unverified" };
+    const { snapshotOutput } = await import("./fileReads.js");
     return await snapshotOutput(event, [command]);
   } catch {
     return { reason: "read_unverified" };

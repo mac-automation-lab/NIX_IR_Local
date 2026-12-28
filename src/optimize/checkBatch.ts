@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { performance } from "node:perf_hooks";
 import ts from "typescript";
+import { sqlShape } from "./sqlRanges.js";
 
 type Input = { path: string; source: string; diff: string };
 const script = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
@@ -76,8 +77,10 @@ export async function checkBatch(files: Input[]) {
       if (this.isCancellationRequested()) throw new ts.OperationCanceledException();
     },
   };
-  const results = files.map(({ path, diff }) => {
+  const results = files.map(({ path, diff, source }) => {
     const row = { path, ...changes(diff) };
+    if (/\.sql$/iu.test(path)) return { ...row, syntax: "unsupported", semantic: "unsupported",
+      declarations: sqlShape(source) ?? null };
     if (!script.test(path)) return { ...row, syntax: "unsupported", semantic: "unsupported" };
     const file = batch.getSourceFile("/" + path);
     if (!file) throw new Error("Missing compiler input");
