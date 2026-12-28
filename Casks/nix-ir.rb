@@ -1,8 +1,8 @@
 cask "nix-ir" do
-  version "3.26.2"
-  sha256 "520da4e1f5d39a56b3b918187a37f2a297f4475a60d900dbee4f7eb8dd11d8a7"
+  version "3.26.3"
+  sha256 "89ca2472cf071a20213d64f86571bd3271b72c1440c30f41fb73ed599970053a"
 
-  url "https://codeload.github.com/mac-automation-lab/NIX_IR_Local/tar.gz/8368f13f92ac206bbb43c35013a91cd9233c674c"
+  url "https://codeload.github.com/mac-automation-lab/NIX_IR_Local/tar.gz/38699933e624b205b46257a11fa5afa55f1bbca6"
   name "NIX-IR Local"
   desc "Install and verify the Codex plugin and macOS Composer after user approval"
   homepage "https://github.com/mac-automation-lab/NIX_IR_Local"
@@ -12,12 +12,12 @@ cask "nix-ir" do
 
   installer script: {
     executable:   "/bin/bash",
-    args:         ["#{staged_path}/NIX_IR_Local-8368f13f92ac206bbb43c35013a91cd9233c674c/scripts/nix-ir-setup", "setup"],
+    args:         ["#{staged_path}/NIX_IR_Local-38699933e624b205b46257a11fa5afa55f1bbca6/scripts/nix-ir-setup", "setup"],
     sudo:         false,
     must_succeed: true,
   }
 
-  binary "NIX_IR_Local-8368f13f92ac206bbb43c35013a91cd9233c674c/scripts/nix-ir-setup", target: "nix-ir-setup"
+  binary "NIX_IR_Local-38699933e624b205b46257a11fa5afa55f1bbca6/scripts/nix-ir-setup", target: "nix-ir-setup"
 
   caveats <<~EOS
     Use Check for Updates in the Composer skull menu for future releases.
