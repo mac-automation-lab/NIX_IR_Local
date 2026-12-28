@@ -214,6 +214,9 @@ async function exercise(client, original) {
     check((await list({ cwds: [cwd] }))[0], previous);
     if (!threads.length) {
       for (const key of ["all", "compression", "optimize"]) assert.equal(auto(cwd, key, "on")[key], true);
+      // Both paths contain the same modern worker. Start in the live usage
+      // store so --after-install doesn't rotate legacy counters mid-test.
+      assert.equal(auto(cwd, "split-usage").initialized, true);
     }
     const threadId = await open(cwd);
     threads.push(threadId);
