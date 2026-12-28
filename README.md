@@ -1,6 +1,6 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.25.0` · Composer `3.25.2` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인** · `v3.25.3` · Composer `3.25.3` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
@@ -49,6 +49,39 @@ git clone --single-branch --branch main --no-tags https://github.com/mac-automat
 
 ## Homebrew로 설치
 
+**처음 설치할 때는 아래 한 줄을 터미널에 붙여넣으세요.** GitHub 로그인이나 수동 클론 없이 설치합니다. 터미널을 열어 둔 채 요청이 뜨는 권한만 직접 검토하세요.
+
+```sh
+brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir
+```
+
+**필요한 환경**은 macOS 13 이상, Homebrew, Git과 Swift 컴파일러, `codex plugin add`를 지원하는 로컬 Codex입니다. 설치기는 기존 Node.js 20.11 이상 또는 ChatGPT·Codex 앱에 포함된 호환 Node.js를 사용합니다. 둘 다 없으면 먼저 `brew install node`를 실행하세요. Homebrew가 pnpm 10을 준비합니다. 기본 사용자 폴더에서 설치하세요. 별도 Codex 프로필을 쓰는 경우 아래 수동 방식을 권합니다.
+
+| 진행 단계 | 설치기가 하는 일 | 사용자가 할 일 |
+|---|---|---|
+| 준비 | 고정된 소스의 체크섬 확인, 환경 점검, 백업, 의존성 설치, 테스트와 빌드 | Homebrew가 확인을 요구하면 설치 대상을 검토합니다. |
+| Codex | 플러그인 설치 후 신뢰 상태 확인 | 데스크톱 앱의 **설정 → Hooks**에서 [NIX-IR Local 훅 3개](#1-훅-검토)의 경로와 동작을 확인하고 승인합니다. |
+| Composer | 앱 설치 및 실행, 첫 설치 시 기본 설정 적용 | **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**에서 `~/Applications/NIX-IR Composer.app`만 확인하고 허용합니다. |
+| 검증 | 플러그인과 앱 재검사, 로컬 통계 훅 호출 | 터미널에서 `verified`, `hooks: 3`, `modelCalls: 0`을 확인합니다. |
+
+CLI만 쓰는 환경에서는 `/hooks`를 엽니다. 앱과 CLI가 함께 있으면 앱이 변경된 실행 파일을 별도로 검토할 수 있습니다. 승인이 이미 유효하면 해당 단계는 자동으로 넘어갑니다. 기존 설정과 제외 폴더, 통계는 유지합니다. `verified`는 로컬 검증 완료를 뜻합니다. 일시 정지와 설정 꺼짐도 그대로 보존하므로 `composer` 상태를 함께 확인하세요. [기존 대화에서 확인하는 방법](#이미-열려-있는-대화)
+
+**승인 대기 중**에는 별도 명령을 입력할 필요가 없습니다. 단계별로 최대 15분 기다립니다. 시간 초과 시 설치는 미완료로 종료되고 백업 ID를 표시합니다. 위 한 줄을 다시 실행하면 같은 버전의 대기 지점부터 이어집니다. 취소하려면 대기가 끝난 뒤 터미널에 표시된 `rollback` 명령을 사용하세요. 권한은 설치기가 대신 승인하지 않습니다.
+
+| 설치 후 작업 | 명령 |
+|---|---|
+| 설치 상태 재검증 | `nix-ir-setup verify` |
+| 같은 버전 설정 다시 실행 | `nix-ir-setup setup` |
+| 설치기 업데이트와 자동 설정 | `brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir` |
+| 설치 도구만 제거 | `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --cask mac-automation-lab/nix-ir-local/nix-ir` |
+
+이미 탭을 등록했다면 설치 명령의 `brew install --cask …` 부분만 사용해도 됩니다. 같은 버전의 Cask가 이미 설치되어 있으면 Homebrew가 설치 단계를 건너뜁니다. 설치 도구를 지워도 앱과 플러그인은 유지됩니다.
+
+<details>
+<summary>기존 Formula로 단계별 설치하기</summary>
+
+자동 설치 Cask와 기존 Formula 중 하나를 선택하세요. 아래 수동 방식은 권한 검토 후 재개 명령을 직접 실행합니다.
+
 **Mac에서 평소 Codex를 실행하는 터미널**을 여세요. GitHub 로그인이나 수동 클론은 필요 없습니다. macOS 13 이상, Git과 Swift 컴파일러, Node.js 20.11 이상, pnpm 10, `codex plugin add`를 지원하는 로컬 Codex가 필요합니다. Node.js나 pnpm이 없다면 `brew install node`, `brew install pnpm@10`으로 필요한 도구를 먼저 설치하세요.
 
 ```sh
@@ -66,21 +99,24 @@ nix-ir-local setup
 |---|---|
 | 버전 확인 | `nix-ir-local --version` |
 | 업데이트 | `brew update && brew upgrade mac-automation-lab/nix-ir-local/nix-ir-local` 후 `nix-ir-local setup` |
-| 설치 도구만 제거 | `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall nix-ir-local` 후 `brew untap mac-automation-lab/nix-ir-local` |
+| 설치 도구만 제거 | `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall nix-ir-local` |
 
-Homebrew 설치 도구는 기존 Node.js와 Codex 실행 경로를 사용합니다. 버전별 빌드는 `~/.local/share/nix-ir/homebrew/`에, 설치 백업은 `~/.nix-ir-install-backups/`에 저장합니다. 위 제거 명령은 Homebrew가 다른 패키지까지 자동 정리하지 않도록 합니다. 설치 도구를 지워도 앱, 훅, 로컬 통계는 유지됩니다. [앱과 플러그인 제거 방법](docs/REFERENCE.md#업데이트와-제거)
+</details>
+
+버전별 빌드는 `~/.local/share/nix-ir/homebrew/`에, 설치 백업은 `~/.nix-ir-install-backups/`에 저장합니다. 위 제거 명령은 Homebrew가 다른 패키지까지 자동 정리하지 않도록 합니다. 설치 도구를 지워도 앱, 훅, 로컬 통계는 유지됩니다. [앱과 플러그인 제거 방법](docs/REFERENCE.md#업데이트와-제거)
 
 ## 빠른 시작
 
 1. **기존 프로젝트에서 평소처럼 요청하세요.** 로컬 Codex에서 `이 테스트가 실패하는 이유를 찾고 관련 코드만 수정해 줘`처럼 입력합니다. 일반 코딩 요청에는 접두어가 필요 없습니다.
-2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.25.2을 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
+2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.25.3를 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
 3. **메뉴 막대의 해골 아이콘을 여세요.** **전체**에는 최근 완료 턴과 A/B 비교가, **프로젝트별**에는 선택한 폴더의 사용량이 표시됩니다. 하단 **입력 현황**에는 해당 탭의 최근 입력이 최대 5건까지 표시됩니다. `⌃⌥⌘P`로 작성란 자동 처리를 잠시 멈추거나 재개합니다.
 
 ### V3.25에서 달라진 점
 
 | 상황 | 처리 방식 |
 |---|---|
-| Composer 3.25.2 | 메뉴 막대에는 평소 해골 아이콘만 표시됩니다. 일시 정지하면 `Ⅱ`가 붙고 압축문 접수가 확인되면 `✓ −3`처럼 절감량이 잠시 표시됩니다. **NIX → 설정 → 압축할 때 해골 눈빛 애니메이션**에서 끌 수 있습니다. |
+| 설치와 통계 3.25.3 | 한 줄 설치 후 권한을 승인하면 자동 검증합니다. 여러 훅이 통계 파일을 동시에 교체하면 새 파일을 다시 열고 검사합니다. |
+| Composer 3.25.3 | 메뉴 막대에는 평소 해골 아이콘만 표시됩니다. 일시 정지하면 `Ⅱ`가 붙고 압축문 접수가 확인되면 `✓ −3`처럼 절감량이 잠시 표시됩니다. **NIX → 설정 → 압축할 때 해골 눈빛 애니메이션**에서 끌 수 있습니다. |
 | 모델 변경 후 중단된 작업 재개 | 첫 명령 결과에서 Codex의 `resume_interrupted_task` 기록과 직전 요청의 유효한 접수 기록을 대조합니다. 같은 대화와 작업 폴더, 동일한 실행 권한이 확인될 때만 복구합니다. |
 | 자동 축약 상태 확인 | 대시보드의 **한눈에 보기**에서 최근 훅 상태와 시각을 확인합니다. 명령 실행 근거가 있는데 접수 기록이 빠졌다면 해당 프로젝트에 **입력 훅 기록 없음** 또는 **결과 훅 기록 없음**이 표시됩니다. 이때 절감량은 미확인입니다. |
 | 상태 명령 반복 | `make status`, `make server-status`처럼 인자가 없는 단일 상태 조회의 실제 결과를 비교합니다. 매번 명령을 실행하고 이전과 완전히 같은 안전한 출력만 줄입니다. |
@@ -411,13 +447,15 @@ node scripts/check-v324.mjs
 ```json
 {
   "name": "NIX-IR Local",
-  "version": "3.25.0",
-  "composer": "3.25.2",
+  "version": "3.25.3",
+  "composer": "3.25.3",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
   "storage": "local text",
   "install": "README.md#ai로-자동-설치",
   "homebrew": "README.md#homebrew로-설치",
+  "installer": "3.25.3",
+  "homebrew_command": "brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir",
   "hooks": [
     "UserPromptSubmit",
     "PostToolUse",

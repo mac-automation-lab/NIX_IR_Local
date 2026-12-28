@@ -3,8 +3,8 @@ class NixIrLocal < Formula
   homepage "https://github.com/mac-automation-lab/NIX_IR_Local"
   url "https://github.com/mac-automation-lab/NIX_IR_Local.git",
       using: :git,
-      revision: "67705b5e4f03ba3f66a6b1d0ca0a0d6216035b67"
-  version "3.25.2"
+      revision: "03c54e5ecb4a71406992c14ab02ebebd216f1466"
+  version "3.25.3"
 
   depends_on macos: :ventura
 
