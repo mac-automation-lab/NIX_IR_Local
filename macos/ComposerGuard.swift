@@ -7,6 +7,7 @@ import Carbon.HIToolbox
 final class ComposerGuard {
     private static let risk = "unknown_attachment_risk"
     private static let composing = "ime_composition"
+    private static let imeUnknown = "ime_state_unavailable"
 
     private struct Layout {
         let length: Int
@@ -134,7 +135,7 @@ final class ComposerGuard {
         if let value = info["AXHasMarkedText"], value as? Bool != false { return composing }
         // Some web views never expose a composing range. A stable value for
         // several milliseconds does not prove that the IME committed its text.
-        if ime && info["AXMarkedTextRange"] == nil && info["AXHasMarkedText"] == nil { return composing }
+        if ime && info["AXMarkedTextRange"] == nil && info["AXHasMarkedText"] == nil { return imeUnknown }
         return nil
     }
 
@@ -318,10 +319,17 @@ final class ComposerGuard {
         let normal: Attributes = ["AXSelectedTextRange":clean]
         var info = normal
         info["AXMarkedTextRange"] = span
-        guard selection(normal,length:6,ime:false) == nil, selection(normal,length:6,ime:true) == composing,
+        guard selection(normal,length:6,ime:false) == nil, selection(normal,length:6,ime:true) == imeUnknown,
               selection(info,length:6,ime:false) == composing, selection([:],length:6,ime:false) == risk,
               selection(["AXSelectedTextRange":span],length:6,ime:false) == "selected_text" else { return false }
+        info["AXHasMarkedText"] = NSNumber(value:false)
+        guard selection(info,length:6,ime:true) == composing else { return false }
+        info.removeValue(forKey:"AXMarkedTextRange")
+        guard selection(info,length:6,ime:true) == nil else { return false }
         info["AXMarkedTextRange"] = clean
+        info["AXHasMarkedText"] = NSNumber(value:true)
+        guard selection(info,length:6,ime:true) == composing else { return false }
+        info.removeValue(forKey:"AXHasMarkedText")
         guard selection(info,length:6,ime:true) == nil else { return false }
         info["AXNumberOfCharacters"] = NSNumber(value:7)
         guard selection(info,length:6,ime:false) == risk else { return false }

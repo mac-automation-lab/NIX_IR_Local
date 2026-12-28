@@ -1,0 +1,189 @@
+{
+  "version": "3.27.0-dev",
+  "model": "gpt-6.3-astra",
+  "effort": "medium",
+  "source": "token_usage_record",
+  "temporaryProfile": true,
+  "pairs": [
+    {
+      "task": "range",
+      "first": "off",
+      "off": {
+        "cached": 53866,
+        "uncached": 4994,
+        "output": 311,
+        "total": 59171,
+        "responses": 5,
+        "commands": 3,
+        "postHooks": 3,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 0
+      },
+      "on": {
+        "cached": 52728,
+        "uncached": 3817,
+        "output": 313,
+        "total": 56858,
+        "responses": 5,
+        "commands": 3,
+        "postHooks": 3,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 1
+      },
+      "tools": {
+        "targeted": 3,
+        "observed": 3,
+        "folded": 1,
+        "before": 1394,
+        "after": 200,
+        "reasons": {
+          "read_baseline": 1,
+          "short_log": 1
+        }
+      }
+    },
+    {
+      "task": "range",
+      "first": "on",
+      "off": {
+        "cached": 53840,
+        "uncached": 4988,
+        "output": 320,
+        "total": 59148,
+        "responses": 5,
+        "commands": 3,
+        "postHooks": 3,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 0
+      },
+      "on": {
+        "cached": 52622,
+        "uncached": 3823,
+        "output": 306,
+        "total": 56751,
+        "responses": 5,
+        "commands": 3,
+        "postHooks": 3,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 1
+      },
+      "tools": {
+        "targeted": 3,
+        "observed": 3,
+        "folded": 1,
+        "before": 1394,
+        "after": 200,
+        "reasons": {
+          "read_baseline": 1,
+          "short_log": 1
+        }
+      }
+    },
+    {
+      "task": "pipes",
+      "first": "off",
+      "off": {
+        "cached": 81707,
+        "uncached": 6328,
+        "output": 415,
+        "total": 88450,
+        "responses": 7,
+        "commands": 5,
+        "postHooks": 5,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 0
+      },
+      "on": {
+        "cached": 78867,
+        "uncached": 4663,
+        "output": 418,
+        "total": 83948,
+        "responses": 7,
+        "commands": 5,
+        "postHooks": 5,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 2
+      },
+      "tools": {
+        "targeted": 5,
+        "observed": 5,
+        "folded": 2,
+        "before": 1958,
+        "after": 237,
+        "reasons": {
+          "read_baseline": 2,
+          "short_log": 1
+        }
+      }
+    },
+    {
+      "task": "pipes",
+      "first": "on",
+      "off": {
+        "cached": 73652,
+        "uncached": 14548,
+        "output": 414,
+        "total": 88614,
+        "responses": 7,
+        "commands": 5,
+        "postHooks": 5,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 0
+      },
+      "on": {
+        "cached": 70660,
+        "uncached": 12817,
+        "output": 409,
+        "total": 83886,
+        "responses": 7,
+        "commands": 5,
+        "postHooks": 5,
+        "reads": 2,
+        "edits": 1,
+        "exact": true,
+        "testsPassed": true,
+        "failed": 0,
+        "replacements": 2
+      },
+      "tools": {
+        "targeted": 5,
+        "observed": 5,
+        "folded": 2,
+        "before": 1958,
+        "after": 237,
+        "reasons": {
+          "read_baseline": 2,
+          "short_log": 1
+        }
+      }
+    }
+  ]
+}

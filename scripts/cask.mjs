@@ -5,15 +5,20 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installerArgs, payload, workspace } from "./homebrew.mjs";
+import { signingCommand } from "./composer-signing.mjs";
 
 const source = fileURLToPath(new URL("../", import.meta.url));
 const { installerVersion } = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
-const usage = "nix-ir-setup setup | check | verify | resume ID | rollback ID";
+const usage = "nix-ir-setup setup | check | verify | resume ID | rollback ID | signing (status | list | select <40HEX>)";
 
 async function run(args) {
   if (args.length === 1 && args[0] === "--version") { console.log(installerVersion); return 0; }
   if (!args.length || args[0] === "--help") { console.log(usage); return 0; }
   if (process.getuid() === 0) throw Error("일반 사용자 계정으로 설치하세요.");
+  if (args[0] === "signing") {
+    console.log(JSON.stringify(await signingCommand(args.slice(1)), null, 2));
+    return 0;
+  }
   const command = installerArgs(args);
   if (!command.length) command.push("--auto");
   const base = join(homedir(), ".local/share/nix-ir/homebrew");

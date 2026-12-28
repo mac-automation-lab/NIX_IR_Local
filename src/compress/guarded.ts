@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
+import { composerScope } from "../auto/bindings.js";
 import { intent } from "../auto/intent.js";
 import { countTokens } from "../benchmark/tokens.js";
 import { compose, pass } from "./composer.js";
+import { dictionaryCandidates } from "./dictionary.js";
 import { immutableCheck, maskProtected } from "./protected.js";
 
 const reserved = (text: string) => /^\s*NIX[-_]IR\b(?!없이(?:\s|$))/iu.test(text) || !!intent(text);
@@ -31,9 +33,20 @@ export async function guardedCompose(root: string, label: string, text: string, 
   if (!lock) return pass;
   // Only prose and opaque IDs reach rewriting and phrase learning. Never split
   // into stand-alone partial requests or apply a style mapping to a raw token.
+  const project = await composerScope(root, label);
+  if (project === undefined) return pass;
   const result = await compose(root, label, lock.masked, preview);
-  if (result.kind !== "inline") return pass;
-  const candidate = lock.restore(result.text);
-  if (candidate === undefined) return pass;
-  return checkedReplacement(text, candidate);
+  const options = await dictionaryCandidates(root, project, lock.masked, preview,
+    result.kind === "inline" ? result.text : undefined);
+  // Score the familiar and first-use forms against the existing compressor,
+  // with the actual values restored. Keep the old answer on ties.
+  if (result.kind === "inline") options.unshift(result.text);
+  let best: ReturnType<typeof checkedReplacement> = pass;
+  for (const option of new Set(options)) {
+    const candidate = lock.restore(option);
+    if (candidate === undefined) continue;
+    const checked = checkedReplacement(text, candidate);
+    if (checked.kind === "inline" && (best.kind === "pass" || checked.after < best.after)) best = checked;
+  }
+  return best.kind === "inline" && project === await composerScope(root, label) ? best : pass;
 }

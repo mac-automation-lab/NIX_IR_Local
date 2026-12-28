@@ -95,9 +95,9 @@ describe("completed stage uncached input", () => {
 describe("completed native request trace", () => {
   it("pairs by call ID, keeps wrapped text, and reports one row per unique native response", () => {
     const text = "Chunk ID: private-123\nWall time: 0.25 seconds\nProcess exited with code 1\nOutput:\n비공개";
-    const result = trace(call("private-a"), call("private-b", "pnpm test"), native(1),
+    const result = trace(call("private-a", "cat src/sample.ts"), call("private-b", "pnpm test"), native(1),
       output("private-b", text), event("token_count"), native(1), output("private-a", "hello"),
-      call("private-c", "rg hello private-file"), native(2), output("private-c", text), native(3))!;
+      call("private-c", "rg hello src/sample.ts"), native(2), output("private-c", text), native(3))!;
     expect(result).toMatchObject({ encoding: "o200k_base", partial: false, duplicateResponses: 1,
       unmatchedCalls: 0, trailingOutputs: 0 });
     expect(result.requests.map(r => r.index)).toEqual([1, 2, 3]);
@@ -110,15 +110,23 @@ describe("completed native request trace", () => {
       { tool: "full", bytes: 5, tokens: 1, matched: true, failed: false, duplicate: false, oversized: false },
     ]);
     expect(result.requests[2].outputs[0]).toMatchObject({ tool: "search", duplicate: true });
-    expect(JSON.stringify(result)).not.toMatch(/private|비공개|hello|[a-f0-9]{64}/u);
+    expect(JSON.stringify(result)).not.toMatch(/private|sample|비공개|hello|[a-f0-9]{64}/u);
     expect(trace(call("private-b"), native(1), output("private-b", text), native(2))!
       .requests[1].outputs[0].duplicate).toBe(false);
+  });
+
+  it("does not label private, unverified or unsupported commands as eligible by prefix", () => {
+    const cmds = ["cat private-file", "head -n 3 private-file", "rg hello private-file",
+      "rg --pre other pattern src", "grep word src | tee output", "cat .env", "pnpm test --token"];
+    const result = trace(...cmds.map((cmd, i) => call("a" + i, cmd)), native(1),
+      ...cmds.map((_, i) => output("a" + i, "sample")), native(2))!;
+    expect(result.requests[1].outputs.map(x => x.tool)).toEqual(cmds.map(() => "shell"));
   });
 
   it("defers an early custom result and tokenizes each text part with its original wrapper", () => {
     const parts = ["private", " body".repeat(2049)];
     const result = trace(item("custom_tool_call", "one", { name: "exec",
-      input: 'text((await tools.exec_command({cmd:"head -n 3 private-file"})).output)' }),
+      input: 'text((await tools.exec_command({cmd:"head -n 3 src/sample.ts"})).output)' }),
       item("custom_tool_call_output", "one", { output: parts.map(text => ({ type: "input_text", text })) }),
       native(1), native(2))!;
     expect(result.requests[0].outputs).toEqual([]);

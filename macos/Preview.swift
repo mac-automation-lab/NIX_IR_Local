@@ -50,7 +50,7 @@ import SwiftUI
     let clock = Calendar.current.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 14, minute: 32, second: 18))!
     let confirmed = [
         Entry(stage: .confirmed, time: clock, before: 54, after: 44),
-        Entry(stage: .unchanged, time: clock.addingTimeInterval(-82), note: "적용할 규칙이 없거나 절감 효과 없음"),
+        Entry(stage: .unchanged, time: clock.addingTimeInterval(-82), note: DraftGuard.noCandidate),
         Entry(stage: .confirmed, time: clock.addingTimeInterval(-153), before: 102, after: 76),
         Entry(stage: .confirmed, time: clock.addingTimeInterval(-198), before: 86, after: 72),
         Entry(stage: .confirmed, time: clock.addingTimeInterval(-343), before: 32, after: 28)
@@ -263,6 +263,10 @@ import SwiftUI
     let checked = try JSONEncoder().encode(noFolds)
     precondition(ToolSavings.decode(checked) == noFolds)
     var projectA = InputHistory(), projectB = InputHistory()
+    for (i, reason) in ["ime_state_unavailable","ime_composition","unknown_attachment_risk"].enumerated() {
+        projectA.insert(Entry(stage:.unchanged, time:clock.addingTimeInterval(-500 + Double(i)*31),
+                              note:reason, projectID:rows[0].id, protectedBeforeWorker:true))
+    }
     var latest = confirmed
     for i in latest.indices.reversed() {
         let isA = i == 0 || i == 2
@@ -270,20 +274,22 @@ import SwiftUI
         if isA { projectA.insert(latest[i]); projectA.totals.add(latest[i]) }
         else { projectB.insert(latest[i]); projectB.totals.add(latest[i]) }
     }
-    for (i, reason) in ["ime_composition","unknown_attachment_risk","selected_text"].enumerated() {
-        projectA.recent.append(Entry(stage:.unchanged, time:clock.addingTimeInterval(-400 - Double(i)*31),
-                                     note:reason, projectID:rows[0].id))
-    }
+    let coverage = ActivityDetail.Channel(commands:10, reasons:["command_input_mismatch":1, "unsupported_compound":3,
+                                                               "read_baseline":2, "short_log":2, "raw_requested":1])
+    precondition(coverage.valid && coverage.targeted == 5 && coverage.folded == 1)
+    let skips = InputHistory.Skips(protected:3, noCandidate:1)
+    precondition(projectA.skips == InputHistory.Skips(protected:3))
+    precondition(projectB.skips == InputHistory.Skips(noCandidate:1))
     let sample = DashboardSnapshot(status: "Codex 작성란에서 작동 중", tools: .ready(counters), totals: totals,
-                                   recent:latest, projects:[rows[0].id:projectA, rows[1].id:projectB])
-    let dev = DashboardSnapshot(status: sample.status, tools: .ready(devOnly), totals: totals, recent: confirmed)
-    let release = DashboardSnapshot(status: sample.status, tools: .ready(releaseOnly), totals: totals, recent: confirmed)
-    let mixedGoal = DashboardSnapshot(status: sample.status, tools: .ready(increased), totals: totals, recent: confirmed)
-    let duplicate = DashboardSnapshot(status: sample.status, tools: .ready(fallback), totals: totals, recent: confirmed)
-    let zero = DashboardSnapshot(status: sample.status, tools: .ready(noFolds), totals: totals, recent: confirmed)
+                                   recent:latest, projects:[rows[0].id:projectA, rows[1].id:projectB], skips:skips)
+    let dev = DashboardSnapshot(status: sample.status, tools: .ready(devOnly), totals: totals, recent: confirmed, skips: skips)
+    let release = DashboardSnapshot(status: sample.status, tools: .ready(releaseOnly), totals: totals, recent: confirmed, skips: skips)
+    let mixedGoal = DashboardSnapshot(status: sample.status, tools: .ready(increased), totals: totals, recent: confirmed, skips: skips)
+    let duplicate = DashboardSnapshot(status: sample.status, tools: .ready(fallback), totals: totals, recent: confirmed, skips: skips)
+    let zero = DashboardSnapshot(status: sample.status, tools: .ready(noFolds), totals: totals, recent: confirmed, skips: skips)
     let other = DashboardSnapshot(status: "시간 초과 · 일시 정지 후 재개하세요", tools: .unavailable, totals: mixed, recent: pending)
     let empty = DashboardSnapshot(status: "ChatGPT 대기 중", tools: .ready(noSavings), totals: ConfirmedTotals(), recent: [])
-    let loading = DashboardSnapshot(status: sample.status, tools: .loading, totals: totals, recent: confirmed)
+    let loading = DashboardSnapshot(status: sample.status, tools: .loading, totals: totals, recent: confirmed, skips: skips)
     let report = MenuReport(empty)
     let menu = NSMenu()
     menu.addItem(report.item)
@@ -293,17 +299,17 @@ import SwiftUI
     let fullHeight = report.item.view!.frame.height
     let choice = report.selection
     precondition(choice.report(sample.tools) == .ready(counters))
-    precondition(choice.inputs(sample) == InputHistory(recent:latest, totals:totals))
+    precondition(choice.inputs(sample) == InputHistory(recent:latest, totals:totals, skips:skips))
     var stamped = counters
     stamped.rows?[0].submissions = [at + 210, at - 100000]
     stamped.rows?[1].submissions = [at + 6000]
     func snapshot(_ tools: ToolSavings) -> DashboardSnapshot {
         DashboardSnapshot(status: sample.status, tools: .ready(tools), totals: totals,
-                          recent: latest, projects: sample.projects)
+                          recent: latest, projects: sample.projects, skips: sample.skips)
     }
     let withHooks = snapshot(stamped)
     let merged = choice.inputs(withHooks)
-    precondition(merged.recent.count == 5 && merged.totals == totals &&
+    precondition(merged.recent.count == 5 && merged.totals == totals && merged.skips == skips &&
                  merged.recent.filter { $0.stage == .submitted }.count == 2)
     report.update(dev)
     precondition(report.item.view!.frame.height == fullHeight && choice.report(dev.tools).counters?.release == nil)
@@ -328,7 +334,7 @@ import SwiftUI
     precondition(report.item.view!.frame.height == fullHeight)
     var reordered = counters
     reordered.rows = Array(rows.reversed())
-    report.update(DashboardSnapshot(status: sample.status, tools: .ready(reordered), totals: totals, recent: confirmed))
+    report.update(DashboardSnapshot(status: sample.status, tools: .ready(reordered), totals: totals, recent: confirmed, skips: skips))
     precondition(choice.report(.ready(reordered)) == .ready(second))
     precondition(choice.inputs(snapshot(reordered)) == projectB)
     var missing = counters
@@ -387,7 +393,7 @@ import SwiftUI
     var demo = data.tools.counters!
     demo.rows?[1].label = "project-b"
     let snapshot = DashboardSnapshot(status:data.status, tools:.ready(demo), totals:data.totals,
-                                     recent:data.recent, projects:data.projects)
+                                     recent:data.recent, projects:data.projects, skips:data.skips)
     let model = InsightsState(root:nil,data:snapshot,selection:selection,reload:{})
     model.connected = true
     model.refreshed = clock

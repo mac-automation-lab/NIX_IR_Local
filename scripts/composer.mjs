@@ -5,6 +5,7 @@ import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeF
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { composerBundle as bundle, composerSigning } from "./composer-signing.mjs";
 import { nodeResolution } from "./node-resolution.mjs";
 import { build as bundleWorker } from "esbuild";
 
@@ -12,7 +13,7 @@ const mode = process.argv[2];
 if (process.platform !== "darwin") throw Error("NIX-IR Composer requires macOS.");
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const name = "NIX-IR Composer.app";
-const bundle = "lab.mac-automation.nix-ir-composer";
+const signing = composerSigning();
 const installed = join(homedir(), "Applications", name);
 const app = join(root, "dist", name);
 const auto = join(root, "dist", "plugins", "nix-ir-local", "auto.cjs");
@@ -38,6 +39,7 @@ async function buildIcon(out, swiftOptions) {
 }
 
 async function build() {
+  const identity = await signing.identity();
   // Keep the executable's deployment target in sync with the bundle even
   // when the build host has a newer SDK or runs Node under Rosetta.
   const { target, compilerVersion } = JSON.parse(execFileSync("/usr/bin/swiftc", ["-print-target-info"], { encoding: "utf8" }));
@@ -92,8 +94,8 @@ async function build() {
     "macos/ComposerGuard.swift", "macos/PauseShortcut.swift", "macos/DraftGuard.swift",
     "macos/Dashboard.swift", "macos/InsightsWindow.swift", "macos/InsightsView.swift", "macos/ToolSavings.swift",
     "macos/Skull.swift", "macos/Runner.swift", "macos/Updates.swift", "macos/Preview.swift", "-o", join(app, binary)]);
-  run("/usr/bin/codesign", ["--force", "--sign", "-", app]);
-  run("/usr/bin/codesign", ["--verify", "--strict", app]);
+  run("/usr/bin/codesign", ["--force", "--sign", identity, app]);
+  await signing.verify(app);
 }
 
 // Exercise the same signed app / bundled processor boundary as the menu.
@@ -292,8 +294,13 @@ async function install() {
   const stage = await mkdtemp(join(dirname(installed), ".nix-composer-"));
   const backup = join(stage, "old.app");
   const next = join(stage, name);
-  run("/usr/bin/ditto", [app, next]);
-  run("/usr/bin/codesign", ["--verify", "--strict", next]);
+  try {
+    run("/usr/bin/ditto", [app, next]);
+    await signing.verify(next);
+  } catch (e) {
+    await rm(stage, { recursive: true, force: true });
+    throw e;
+  }
   if (prior) await rename(installed, backup);
   try {
     await rename(next, installed);
@@ -308,7 +315,7 @@ async function install() {
 if (mode === "build" || mode === "install") {
   if (mode === "install" && process.argv[3] === "--built") {
     // Install the exact signed build shown in the preview.
-    run("/usr/bin/codesign", ["--verify", "--strict", app]);
+    await signing.verify(app);
     for (const [key, expected] of [["CFBundleIdentifier", bundle], ["CFBundleShortVersionString", version]]) {
       const value = execFileSync("/usr/libexec/PlistBuddy", ["-c", "Print :" + key,
         join(app, "Contents/Info.plist")], { encoding: "utf8" }).trim();
@@ -320,7 +327,9 @@ if (mode === "build" || mode === "install") {
 } else if (mode === "preview") {
   run(join(app, binary), ["--render-menu", join(root, "dist", "menu")]);
 } else if (mode === "verify") {
-  await verify(process.argv.includes("--installed") ? installed : app, process.argv.includes("--draft"));
+  const target = process.argv.includes("--installed") ? installed : app;
+  await signing.verify(target);
+  await verify(target, process.argv.includes("--draft"));
 } else {
   throw Error("Use build, preview, install, or verify [--installed] [--draft].");
 }

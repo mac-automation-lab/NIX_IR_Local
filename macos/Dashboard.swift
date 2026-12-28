@@ -7,6 +7,13 @@ struct DashboardSnapshot: Equatable {
     let totals: ConfirmedTotals
     let recent: [Entry]
     var projects: [String: InputHistory] = [:]
+    var skips = InputHistory.Skips()
+}
+
+extension InputHistory {
+    var launchSummary: String {
+        "압축 전 보호 \(countText(skips.protected))건 · 후보 없음 \(countText(skips.noCandidate))건 · 압축 접수 \(countText(totals.count))건"
+    }
 }
 
 func fullCount(_ value: Int) -> String {
@@ -139,7 +146,7 @@ private func measurementTime(_ milliseconds: Int) -> String {
 
     func inputs(_ data: DashboardSnapshot) -> InputHistory {
         var rows = data.tools.counters?.rows ?? []
-        var history = InputHistory(recent: data.recent, totals: data.totals)
+        var history = InputHistory(recent: data.recent, totals: data.totals, skips: data.skips)
         if byProject {
             guard let i = index(rows) else { return InputHistory() }
             let row = rows[i]
@@ -175,6 +182,8 @@ extension ToolActivity {
     var reasonLabel: String? {
         let title: String
         switch reason {
+        case "command_input_mismatch": title = "명령 입력 형식 불일치"
+        case "unsupported_compound": title = "미지원 복합 명령"
         case "unsupported_command": title = "미지원 명령"
         case "short_log": title = "짧은 로그"
         case "no_exact_repeat": title = "반복 없는 로그"
@@ -731,15 +740,12 @@ struct Dashboard: View {
         return VStack(spacing: 4) {
             inputHeading(inputs)
             HStack(spacing: 4) {
-                Text("이번 실행 · 압축 확인 \(countText(confirmed.count))건")
-                if confirmed.count > 0 {
-                    Text("· \(countText(confirmed.before)) → \(countText(confirmed.after))토큰").monospacedDigit()
-                }
+                Text(verbatim:"이번 실행 · " + inputs.launchSummary).monospacedDigit()
                 Spacer(minLength: 3)
                 Text("최근 \(inputs.recent.count)건")
             }.font(.system(size: 11)).foregroundStyle(.secondary)
         }.minimumScaleFactor(0.78).lineLimit(1)
-            .help("선택 범위의 최근 입력 5건입니다. 이번 실행에서 압축문 접수가 확인된 경우만 절감량에 합산합니다. 훅 접수만으로는 작성란 처리 결과를 알 수 없습니다.")
+            .help("보호된 입력은 사전 처리 전에 건너뜁니다. 후보 없음은 처리기가 안전한 압축문을 반환하지 않은 경우입니다. 압축문 접수가 확인된 건만 절감량에 합산합니다. \(fullCount(confirmed.before)) → \(fullCount(confirmed.after))토큰")
     }
     private func label(_ entry: Entry) -> (String, Color, String) {
         switch entry.stage {
@@ -754,16 +760,14 @@ struct Dashboard: View {
     private func reason(_ entry: Entry) -> String {
         // Keep the full reason in the tooltip and VoiceOver label.
         switch entry.note {
+        case DraftGuard.noCandidate: return "압축 후보 없음"
         case "적용할 규칙이 없거나 절감 효과 없음": return "절감 효과 없음"
         case "길이·입력 형식 또는 보호 조건": return "입력 보호"
         case "작성란 또는 전송 상태가 대상 밖입니다": return "대상 외 입력"
         case "로컬 처리기 응답 지연 또는 오류": return "처리 지연·오류"
         case "작성란 변경 또는 시간 초과": return "작성란 변경·지연"
         case "교체 실패": return "교체 실패"
-        case "ime_composition": return "입력 조합 보호"
-        case "unknown_attachment_risk": return "첨부 보호"
-        case "selected_text": return "선택 영역 보호"
-        default: return ""
+        default: return entry.detail
         }
     }
     private func recordDetail(_ entry: Entry) -> String {

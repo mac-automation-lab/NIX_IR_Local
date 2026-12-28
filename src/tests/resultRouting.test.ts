@@ -134,7 +134,7 @@ describe("PostToolUse when the working directory differs from the submitting wor
     expect((await result(app, command, bytes))?.decision).toBe("block");
     expect((await result(app, command + " && cp file.ts temp.ts", bytes))).toBeUndefined();
     expect((await parent.stats()).auto).toMatchObject({ folds: 1, commands: 4,
-      reasons: { read_unverified: 1, read_baseline: 1, unsupported_command: 1 } });
+      reasons: { read_unverified: 1, read_baseline: 1, unsupported_compound: 1 } });
   });
 
   it("checks tracking and exact concatenated bytes of every file before seeding a compound read", async () => {

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
+import { validResultMetadata } from "./commandInput.js";
 import { isSensitive } from "../compress/rules.js";
 import { readForComparison, safeReadPath } from "./focus.js";
 import type { SkipReason } from "./metrics.js";
@@ -24,28 +25,29 @@ export const readSnapshotSchema = z.object({
 }).strict().refine(s => s.digest === digest(s.lines));
 export type ReadSnapshot = z.infer<typeof readSnapshotSchema>;
 type Span = { path: string; start: number; end?: number };
-type Request = Span & { last?: number };
+type Window = { start: number; end?: number } | { last: number };
+type Request = { path: string; windows: Window[] };
 type ReadPart = ReadCoordinates & { path: string; excerpt?: string };
 export type ReadObservation = {
-  key: string; snapshot: ReadSnapshot; text: string; parts?: ReadPart[];
+  key: string; snapshot: ReadSnapshot; text: string; prefix?: string; parts?: ReadPart[];
 } & ({ inspection?: false; span: Span } | { inspection: true; span?: never });
 export type ReadReduction = { kind: "duplicate" | "changed"; feedback: string; before: number; after: number };
 
-// Match one literal operand. In particular, cat -- is a deliberate escape
-// hatch and never seeds a baseline. No shell parsing, expansion or execution.
-function spanFor(command: unknown, cwd: unknown): Request | undefined {
-  if (typeof command !== "string" || command.length > 400 || /[\r\n]/u.test(command)) return;
-  const pipe = /^cat (.+) \| ((?:head|tail) -(?:n )?[1-9]\d{0,5})$/u.exec(command);
-  if (pipe) return spanFor(pipe[2] + " " + pipe[1], cwd);
-  const cat = /^(?:\/bin\/)?cat (.+)$/u.exec(command);
-  const head = /^(?:\/usr\/bin\/)?head (?:-(?:n )?([1-9]\d{0,5}) )?(.+)$/u.exec(command);
-  const tail = /^(?:\/usr\/bin\/)?tail (?:-(?:n )?(\+?)([1-9]\d{0,5}) )?(.+)$/u.exec(command);
-  const sed = /^(?:\/usr\/bin\/)?sed -n (['"]?)([1-9]\d{0,5}),([1-9]\d{0,5})p\1 (.+)$/u.exec(command);
-  const suffix = /^(?:\/usr\/bin\/)?sed -n '([1-9]\d{0,5}),\$p' (.+)$/u.exec(command);
-  let path = cat?.[1] ?? head?.[2] ?? tail?.[3] ?? sed?.[4] ?? suffix?.[2];
-  if (!path) return;
-  if (/^(['"]).+\1$/u.test(path)) path = path.slice(1, -1);
-  else if (/\s/u.test(path)) return;
+// Each word is entirely literal or entirely quoted. None of the supported
+// operands can contain shell separators, even when quoted. No expansion.
+function words(stage: string) {
+  const token = /[ \t]*('[^']+'|"[^"]+"|[^'"\s]+)(?=[ \t]|$)/uy;
+  const args: string[] = [];
+  while (token.lastIndex < stage.length) {
+    const next = token.exec(stage);
+    if (!next || args.length >= 17) return;
+    args.push(next[1]);
+  }
+  return args;
+}
+
+function literalPath(operand: string, cwd: unknown) {
+  let path = /^['"]/u.test(operand) ? operand.slice(1, -1) : operand;
   if (isAbsolute(path)) {
     // Exact prefix only. Never resolve an arbitrary absolute path or echo a
     // user's workspace prefix in the feedback, even for quoted operands.
@@ -53,25 +55,83 @@ function spanFor(command: unknown, cwd: unknown): Request | undefined {
         !/^[\p{L}\p{M}\p{N}_ .\/-]+$/u.test(cwd)) return;
     path = path.slice(cwd.length + 1);
   }
-  path = path.replace(/^\.\//u, "");
-  if (!safeReadPath(path)) return;
-  if (tail && !tail[1]) return { path, start: 1, last: Number(tail[2] ?? 10) };
-  const start = Number(sed?.[2] ?? suffix?.[1] ?? tail?.[2] ?? 1);
-  const end = sed ? Number(sed[3]) : head ? Number(head[1] ?? 10) : undefined;
-  if (end !== undefined && end < start) return;
-  return { path, start, end };
+  path = path.replace(/(^|\/)(?:\.\/)+/gu, "$1");
+  if (safeReadPath(path)) return path;
+}
+
+// A filter takes stdin only and must give an explicit line count or range.
+// In particular, sed -n -e and cat -- are reserved for original output.
+function lineWindow(tool: string, args: string[], filter: boolean): Window | undefined {
+  if (tool === "sed" && args.length === 2 && args[0] === "-n") {
+    const expr = args[1];
+    if (expr.includes("$") && !expr.startsWith("'")) return;
+    const script = /^['"]/u.test(expr) ? expr.slice(1, -1) : expr;
+    if (script === "$p") return { last: 1 };
+    const range = /^([1-9]\d{0,5})(?:[ \t]*,[ \t]*([1-9]\d{0,5}|\$))?[ \t]*p$/u.exec(script);
+    if (!range) return;
+    const start = Number(range[1]), end = range[2] === "$" ? undefined : Number(range[2] ?? start);
+    if (end === undefined || end >= start) return { start, end };
+    return;
+  }
+  if (tool !== "head" && tool !== "tail") return;
+  const match = /^(?:-([1-9]\d{0,5})|(?:-n ?|--lines[= ])(\+?[1-9]\d{0,5}))$/u.exec(args.join(" "));
+  const count = match?.[1] ?? match?.[2] ?? (!args.length && !filter ? "10" : undefined);
+  if (!count) return;
+  if (count.startsWith("+")) return tool === "tail" ? { start: Number(count) } : undefined;
+  return tool === "head" ? { start: 1, end: Number(count) } : { last: Number(count) };
+}
+
+function requestsFor(command: unknown, cwd: unknown) {
+  if (typeof command !== "string" || command.length > 1024 || /[\x00-\x08\x0b-\x1f\x7f]/u.test(command) ||
+      isSensitive(command)) return;
+  const statements = command.replace(/^[ \t\n]+|[ \t\n]+$/gu, "").replace(/\|[ \t\n]+/gu, "|")
+    .split(/[ \t]*(?:&&|;|\n)[ \t\n]*/u);
+  if (statements.length > 8) return;
+  const requests: Request[] = [];
+  for (const statement of statements) {
+    const stages = statement.split(/[ \t]*\|/u);
+    if (stages.length > 3) return;
+    const windows: Window[] = [];
+    let paths: string[] = [];
+    for (const [index, stage] of stages.entries()) {
+      const args = words(stage);
+      const tool = args?.shift()?.replace(/^\/(?:usr\/)?bin\//u, "");
+      if (!tool || !args) return;
+      if (!index && tool === "cat") {
+        if (!args.length || (args.length > 1 && stages.length > 1)) return;
+        paths = args;
+        continue;
+      }
+      if (!index && args.length) paths = [args.pop()!];
+      const window = lineWindow(tool, args, index > 0);
+      if (!window || !paths.length) return;
+      windows.push(window);
+    }
+    for (const operand of paths) {
+      const path = literalPath(operand, cwd);
+      if (!path || requests.length >= 16) return;
+      requests.push({ path, windows });
+    }
+  }
+  if (requests.length === 1 && command.length > 400) return;
+  return requests;
+}
+
+// Share the same conservative grammar with offline request classification.
+export function fileReadKind(command: unknown, cwd: unknown) {
+  const requests = requestsFor(command, cwd);
+  if (requests) return requests.some(r => r.windows.length) ? "range" : "full";
 }
 
 function output(response: unknown): string | Skip {
-  // Desktop Codex supplies just the body. Accept that shape only after
-  // byte-for-byte comparison with the full requested span below.
   if (typeof response === "string") return response;
   if (!response || typeof response !== "object" || Array.isArray(response)) return skip("parse_error");
   const r = response as Record<string, unknown>;
   if ("stdout" in r && "output" in r && r.stdout !== r.output) return skip("conflicting_output_fields");
   if (r.truncated || r.is_truncated || r.isTruncated) return skip("truncated");
-  if (("exit_code" in r && "exitCode" in r && r.exit_code !== r.exitCode) ||
+  if (!validResultMetadata(r) || ("exit_code" in r && "exitCode" in r && r.exit_code !== r.exitCode) ||
       Object.keys(r).some(k => !["stdout", "output", "stderr", "exit_code", "exitCode",
+        "chunk_id", "wall_time_seconds", "original_token_count",
         "truncated", "is_truncated", "isTruncated"].includes(k))) return skip("parse_error");
   const exit = "exit_code" in r ? r.exit_code : r.exitCode;
   if (!Number.isSafeInteger(exit)) return skip("parse_error");
@@ -81,19 +141,33 @@ function output(response: unknown): string | Skip {
   return typeof text === "string" ? text : skip("parse_error");
 }
 
+// Only the string transport can carry a host preamble. Keep it verbatim
+// on the current result, outside the line index and persisted fingerprints.
+const hostHeader = /^(?:Chunk ID: [\w-]{1,128}\r?\n)?(?:(?:Wall time: \d{1,8}(?:\.\d{1,9})? seconds\r?\n)?(?:Process exited with code 0|Exit code: 0)\r?\n|Exit code: 0\r?\nWall time: \d{1,8}(?:\.\d{1,9})? seconds\r?\n)(?:Original token count: (\d{1,8})\r?\n)?Output:\r?\n/u;
+const statusLine = /^[ \t]*(?:Chunk ID:|Wall time:|Exit code:|Process (?:exited with code|running with session)|Original token count:|Output:)/imu;
+
+export function readEnvelope(raw: string) {
+  const header = hostHeader.exec(raw);
+  const prefix = header?.[0] ?? /^Exit code: 0\r?\n/u.exec(raw)?.[0] ?? "";
+  return { prefix, text: raw.slice(prefix.length), tokens: header?.[1] };
+}
+
 async function screen(event: Record<string, unknown>) {
   const input = event.tool_input as Record<string, unknown> | undefined;
   if (event.tool_name !== "Bash" || !input || typeof input !== "object") return skip("parse_error");
   const cwd = event.cwd;
   if (typeof cwd !== "string" || !isAbsolute(cwd) || ["cwd", "workdir", "work_dir", "workDir", "working_directory", "workingDirectory"]
     .some(k => k in input && input[k] !== cwd)) return skip("read_unverified");
-  const text = output(event.tool_response);
-  if (typeof text !== "string") return text;
-  if (Buffer.byteLength(text) > maxBytes) return skip("oversized");
+  const raw = output(event.tool_response);
+  if (typeof raw !== "string") return raw;
+  if (Buffer.byteLength(raw) > maxBytes) return skip("oversized");
+  const { prefix, text, tokens } = typeof event.tool_response === "string" ? readEnvelope(raw) :
+    { prefix: "", text: raw, tokens: (event.tool_response as Record<string, unknown>).original_token_count };
+  if (statusLine.test(text)) return skip("unsafe_output");
   if (/(?:output truncated|truncated output|lines omitted|characters truncated|tokens truncated|bytes truncated)/iu.test(text))
     return skip("truncated");
   if (/[\ud800-\udfff]|NIX-IR (?:file (?:duplicate|changed|overlap)|identical output) |\S{1024}/u.test(text)) return skip("unsafe_output");
-  if (isSensitive(text)) return skip("sensitive_detected");
+  if (isSensitive(raw)) return skip("sensitive_detected");
   if (text.length < 128) return skip("below_threshold");
   const rows = split(text);
   if (rows.length > maxLines) return skip("oversized");
@@ -108,9 +182,10 @@ async function screen(event: Record<string, unknown>) {
   }
   try {
     const { countTokens } = await import("../benchmark/tokens.js");
-    if (countTokens(text) > (budget ?? 4096) - 96) return skip("truncated");
+    if (countTokens(raw) > (budget ?? 4096) - 96 || (tokens !== undefined && Number(tokens) !== countTokens(text)))
+      return skip("truncated");
     const lines = rows.map(fingerprint);
-    return { cwd, text, snapshot: { lines, digest: digest(lines) } };
+    return { cwd, text, prefix, snapshot: { lines, digest: digest(lines) } };
   } catch { return skip("read_unverified"); }
 }
 
@@ -119,18 +194,27 @@ async function screen(event: Record<string, unknown>) {
 export async function snapshotOutput(event: Record<string, unknown>, keyParts: string[]): Promise<ReadObservation | Skip> {
   const data = await screen(event);
   if ("reason" in data) return data;
-  const { cwd, text, snapshot } = data;
+  const { cwd, text, prefix, snapshot } = data;
   if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]|\r(?!\n)|\[NIX-IR /u.test(text))
     return skip("unsafe_output");
-  if (/^(?:Exit code: |Process exited with code |Wall time: |Process running with session ID )/mu.test(text))
-    return skip("unsafe_output");
-  return { inspection: true, key: hash(JSON.stringify(["inspection", cwd, ...keyParts])), text, snapshot };
+  return { inspection: true, key: hash(JSON.stringify(["inspection", cwd, ...keyParts])), text, prefix, snapshot };
 }
 
-function requestedText(text: string, span: Request) {
+// Compose filters in order. A suffix is relative to the actual number of
+// lines left by preceding stages, even if a requested end was beyond EOF.
+function requestedText(text: string, { path, windows }: Request) {
   const lines = split(text);
-  if (span.last) span.start = Math.max(1, lines.length - span.last + 1);
-  return lines.slice(span.start - 1, span.end).join("");
+  let start = 1, end: number | undefined;
+  for (const window of windows) {
+    if ("last" in window) {
+      start = Math.max(start, Math.min(lines.length, end ?? lines.length) - window.last + 1);
+    } else {
+      if (window.end) end = Math.min(end ?? Infinity, start + window.end - 1);
+      start += window.start - 1;
+    }
+  }
+  check(start <= 999999 && (end === undefined || end <= 999999));
+  return { span: { path, start, end }, body: lines.slice(start - 1, end).join("") };
 }
 
 // An attached excerpt is tied to the *entire* tracked revision. A change
@@ -149,18 +233,20 @@ export async function observeRead(event: Record<string, unknown>, boundDirectory
 Promise<ReadObservation | Skip | undefined> {
   const input = event.tool_input as Record<string, unknown> | undefined;
   if (event.tool_name !== "Bash" || !input) return;
-  const span = spanFor(input.command, event.cwd);
-  if (!span) return;
+  const requests = requestsFor(input.command, event.cwd);
+  if (requests?.length !== 1) return;
+  const [request] = requests;
   const data = await screen(event);
   if ("reason" in data) return data;
-  const { cwd, text, snapshot } = data;
+  const { cwd, text, prefix, snapshot } = data;
   try {
-    if (accepts && !await accepts(span.path)) return skip("read_unverified");
-    const file = await readForComparison(cwd, span.path, boundDirectory, !!accepts);
-    if (requestedText(file.text, span) !== text) return skip("read_unverified");
+    if (accepts && !await accepts(request.path)) return skip("read_unverified");
+    const file = await readForComparison(cwd, request.path, boundDirectory, !!accepts);
+    const { span, body } = requestedText(file.text, request);
+    if (body !== text) return skip("read_unverified");
     return {
       key: hash(JSON.stringify([file.kind, cwd, span.path, span.start, span.end])),
-      snapshot, span, text, parts: [partFor(file, cwd, span, snapshot.lines.length)],
+      snapshot, span, text, prefix, parts: [partFor(file, cwd, span, snapshot.lines.length)],
     };
   } catch { return skip("read_unverified"); }
 }
@@ -256,18 +342,24 @@ function apply(base: string[], feedback: string, toRow: (row: string) => string)
 
 /** Offline verification needs the first full output of the requested span. */
 export function restoreRead(original: string, feedback: string) {
-  const base = split(original);
+  check(Buffer.byteLength(feedback) <= maxFeedbackBytes);
+  const { prefix, text } = readEnvelope(feedback);
+  const body = readEnvelope(original).text;
+  const base = split(body);
   check(base.length > 0 && base.length <= maxLines);
-  if (feedback === identical(digest(base.map(fingerprint)))) return original;
-  const { span, title, out } = apply(base, feedback, row => row);
+  if (text === identical(digest(base.map(fingerprint)))) return prefix + body;
+  const { span, title, out } = apply(base, text, row => row);
   check(header(span, digest(base.map(fingerprint)), digest(out.map(fingerprint))) === title);
-  return out.join("");
+  return prefix + out.join("");
 }
 
 export async function measureRead(text: string, feedback: string, kind: ReadReduction["kind"],
-  attached = false, exactInspection = false): Promise<ReadReduction | Skip> {
+  attached = false, exactInspection = false, prefix = ""): Promise<ReadReduction | Skip> {
+  if (prefix && (isSensitive(prefix) || readEnvelope(prefix).prefix !== prefix)) return skip("roundtrip_mismatch");
+  feedback = prefix + feedback;
+  if (Buffer.byteLength(feedback) > maxFeedbackBytes) return skip("below_threshold");
   const { countTokens } = await import("../benchmark/tokens.js");
-  const before = countTokens(text), after = countTokens(feedback);
+  const before = countTokens(prefix + text), after = countTokens(feedback);
   // Attached source shares a 256-token budget with working-set guidance.
   if (before - after < (attached ? 32 : exactInspection ? 64 : 128) || after * 5 > before * 4 || after > 2200) return skip("below_threshold");
   return { kind, feedback, before, after };
@@ -290,7 +382,7 @@ export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Pro
     }
     check(digest(out) === read.snapshot.digest && out.length === rows.length &&
       out.every((line, i) => line === fingerprint(rows[i])));
-    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed", false, !!read.inspection);
+    return await measureRead(read.text, feedback, base.digest === read.snapshot.digest ? "duplicate" : "changed", false, !!read.inspection, read.prefix);
   } catch { return skip("roundtrip_mismatch"); }
 }
 
@@ -299,43 +391,19 @@ export async function reduceRead(read: ReadObservation, base: ReadSnapshot): Pro
 export async function observeConcat(event: Record<string, unknown>, paths: string[] | undefined, owner: string,
   accepts: (path: string) => Promise<boolean>): Promise<ReadObservation | Skip | undefined> {
   const command = (event.tool_input as { command?: unknown } | undefined)?.command;
-  if (typeof command !== "string" || command.length > 1024 || isSensitive(command)) return;
-  const requests: Request[] = [];
-  if (paths) {
-    for (const path of paths) requests.push({ path, start: 1 });
-  } else {
-    // None of these separators are legal in an operand, even when quoted.
-    // Keep empty stages invalid and never evaluate a shell expression.
-    const parts = command.split(/[ \t]*(?:&&|;|\n)[ \t]*/u);
-    if (parts.length < 2 || parts.length > 8) return;
-    for (const part of parts) {
-      const span = spanFor(part, event.cwd);
-      if (span) requests.push(span);
-      else {
-        // A multi-operand cat in a mixed sequence. Require complete,
-        // individually verified words, including quoted names with spaces.
-        const args = /^(?:\/bin\/)?cat (.+)$/u.exec(part)?.[1];
-        if (!args) return;
-        const word = / *(?:'[^']+'|"[^"]+"|[^'"\s]+)(?= |$)/uy;
-        while (word.lastIndex < args.length) {
-          const operand = word.exec(args);
-          const request = operand && spanFor("cat " + operand[0].trimStart(), event.cwd);
-          if (!request || requests.length >= 16) return;
-          requests.push(request);
-        }
-      }
-    }
-  }
-  if (requests.length < 2 || requests.length > 16) return;
+  if (typeof command !== "string") return;
+  const requests = requestsFor(command, event.cwd);
+  if (!requests || requests.length < 2) return;
+  if (paths && (paths.length !== requests.length || requests.some((r, i) => r.path !== paths[i]))) return;
   const observed = await snapshotOutput(event, [command]);
   if ("reason" in observed) return observed;
   try {
     const parts: ReadPart[] = [];
     let offset = 0, indexable = true;
-    for (const span of requests) {
-      if (!await accepts(span.path)) return skip("read_unverified");
-      const file = await readForComparison(event.cwd as string, span.path, owner, true);
-      const part = requestedText(file.text, span);
+    for (const request of requests) {
+      if (!await accepts(request.path)) return skip("read_unverified");
+      const file = await readForComparison(event.cwd as string, request.path, owner, true);
+      const { span, body: part } = requestedText(file.text, request);
       if (!observed.text.startsWith(part, offset)) return skip("read_unverified");
       offset += part.length;
       const current = partFor(file, event.cwd as string, span, split(part).length);

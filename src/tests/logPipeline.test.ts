@@ -110,7 +110,10 @@ describe("V2.1 log decision", () => {
     ] as const) expect(await evaluateTool(tool(r))).toEqual({ reason: code });
     for (const command of ["npm test | cat", "npm run build; echo", "tsc && echo", "cat ../foo.log",
       "node -e script.js", "pnpm build > test.log", "node run.js\nls", "cat script.ts"]) {
-      expect(await evaluateTool(tool(response, command))).toEqual({ reason: "unsupported_command" });
+      expect(await evaluateTool(tool(response, command))).toEqual({
+        reason: ["npm test | cat", "npm run build; echo", "tsc && echo", "node run.js\nls"].includes(command)
+          ? "unsupported_compound" : "unsupported_command",
+      });
     }
     for (const command of ["npm test", "npm run build", "node index.js", "cat app.log"]) {
       expect(await evaluateTool(tool({ ...response, exit_code: 1 }, command))).toEqual({ reason: "non_zero_exit" });

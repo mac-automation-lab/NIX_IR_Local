@@ -8,6 +8,11 @@ struct ActivityDetail: Codable, Equatable, Sendable {
         let reasons: [String: Int]
         var kept: Int { reasons.values.reduce(0,+) }
         var folded: Int { commands - kept }
+        // Same conservative definition as coverage() in optimize/metrics.ts.
+        var targeted: Int {
+            ["short_log","no_exact_repeat","below_threshold","read_baseline","roundtrip_mismatch"]
+                .reduce(folded) { $0 + (reasons[$1] ?? 0) }
+        }
         var ranked: [String] {
             reasons.keys.sorted {
                 let a = reasons[$0] ?? 0, b = reasons[$1] ?? 0

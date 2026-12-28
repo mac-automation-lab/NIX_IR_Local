@@ -114,6 +114,7 @@ struct Entry: Equatable {
     var after = 0
     var note = ""
     var projectID: String?
+    var protectedBeforeWorker = false
     var clockText: String { Self.clock.string(from: time) }
     private static let clock: DateFormatter = {
         let clock = DateFormatter()
@@ -121,7 +122,17 @@ struct Entry: Equatable {
         return clock
     }()
     var detail: String {
-        guard before > after else { return note }
+        guard before > after else {
+            switch note {
+            case "ime_state_unavailable": return "입력 조합 상태 확인 불가"
+            case "ime_composition": return "입력 조합 보호"
+            case "unknown_attachment_risk": return "첨부 여부 확인 필요"
+            case "selected_text": return "선택 영역 보호"
+            case "immutable_mismatch": return "원문 일치 검증 실패"
+            case DraftGuard.noCandidate: return "안전하게 줄일 압축 후보 없음"
+            default: return note
+            }
+        }
         let pct = String(format:"%.1f", Double(before-after)*100/Double(before))
         return "본문 추정 \(before) → \(after)토큰 · −\(before-after) (\(pct)%)"
     }
@@ -147,10 +158,21 @@ struct Entry: Equatable {
 // A bounded history per identity. The summary is cumulative for this launch,
 // not just the last five entries. No draft, window title, or label is kept.
 struct InputHistory: Equatable {
+    // Launch-only counters, separate from confirmed token pairs. A protected
+    // draft after transformation or a failed write is not an early skip.
+    struct Skips: Equatable {
+        var protected = 0
+        var noCandidate = 0
+    }
     var recent: [Entry] = []
     var totals = ConfirmedTotals()
+    var skips = Skips()
 
     mutating func insert(_ entry: Entry) {
+        if entry.stage == .unchanged {
+            if entry.protectedBeforeWorker { skips.protected += 1 }
+            else if entry.note == DraftGuard.noCandidate { skips.noCandidate += 1 }
+        }
         recent.insert(entry, at: 0)
         if recent.count > 5 { recent.removeLast() }
     }
@@ -168,6 +190,7 @@ final class Feedback {
     private(set) var projects: [String: InputHistory] = [:]
     var recent: [Entry] { all.recent }
     var totals: ConfirmedTotals { all.totals }
+    var skips: InputHistory.Skips { all.skips }
     private var pending: (proof: Receipt, entry: Entry)?
     private var retired: [Receipt] = []
     private var nextSweep: TimeInterval = 0

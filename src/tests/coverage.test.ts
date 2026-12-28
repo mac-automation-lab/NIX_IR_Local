@@ -256,12 +256,13 @@ describe("V3.18 per-request local report", () => {
     await submit("completed");
     await calls("completed");
     const report = await lastRequests(root,cwd,session);
+    // The protected filename in calls() must not be reported as an eligible full read.
     expect(report).toMatchObject({partial:false, requests:[
-      {index:1, outputs:[]}, {index:2,usage:{uncached:20},outputs:[{tool:"full",matched:true}]}
+      {index:1, outputs:[]}, {index:2,usage:{uncached:20},outputs:[{tool:"shell",matched:true}]}
     ]});
     expect(JSON.stringify(report)).not.toMatch(/private|completed|cat |\.ts|response-/u);
     const answer=await submitted(root,{hook_event_name:"UserPromptSubmit",session_id:session,turn_id:"inspect",cwd,prompt:"NIX-IR 요청별 통계"});
-    expect(answer).toContain("#2 / 20 / full ");
+    expect(answer).toContain("#2 / 20 / shell ");
     expect(answer).toContain("모델 호출 0회");
     await project.permit(key("completed"),false);
     expect(await lastRequests(root,cwd,session)).toBeUndefined();

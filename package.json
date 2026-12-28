@@ -1,8 +1,8 @@
 {
   "name": "nix-ir",
-  "version": "3.26.1",
-  "composerVersion": "3.26.5",
-  "installerVersion": "3.26.5",
+  "version": "3.27.0",
+  "composerVersion": "3.27.0",
+  "installerVersion": "3.27.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -66,6 +66,7 @@
     "bench:korean": "node scripts/verify-korean.mjs",
     "bench:korean:host": "node scripts/verify-korean-host.mjs",
     "composer:build": "node scripts/composer.mjs build",
+    "composer:signing": "node scripts/composer-signing.mjs",
     "composer:preview": "node scripts/composer.mjs preview",
     "composer:install": "node scripts/composer.mjs install",
     "composer:verify": "node scripts/composer.mjs verify",

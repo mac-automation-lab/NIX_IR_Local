@@ -6,6 +6,8 @@ import { isPrimarySubmission } from "../compress/receipt.js";
 import { active, Project, turnKey, type Stats } from "./project.js";
 import { isSensitive } from "../compress/rules.js";
 import { canFold, evaluateTool } from "./logs.js";
+import { commandInput } from "./commandInput.js";
+import { coverage } from "./metrics.js";
 import { resultAccess, resultScope } from "./resultRoute.js";
 import { observeInspection, parseReadOnly } from "./readOnlyOutput.js";
 import { observeRead, observeConcat } from "./fileReads.js";
@@ -25,8 +27,11 @@ function channel(name: string, c: Stats["auto"]) {
   const top = Object.entries(c.reasons)
     .sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).slice(0, 3)
     .map(([reason, count]) => reason + " " + count).join(", ");
+  const { targeted, observed, folded } = coverage(c);
+  const targets = name === "자동" ? "\n  대상 " + (observed ? targeted + "/" + observed : "0") + "건 · 대상 중 축약 " +
+    (targeted ? folded + "/" + targeted + "건" : "해당 없음") : "";
   return name + " " + c.commands + "건 중 축약 " + c.folds + "회 · " + c.before + " → " + c.after +
-    "토큰 · " + c.saved + " 절감\n  미발동 상위 사유 · " + (top || "없음");
+    "토큰 · " + c.saved + " 절감" + targets + "\n  미발동 상위 사유 · " + (top || "없음");
 }
 
 function trend(stats: Stats) {
@@ -151,12 +156,20 @@ export async function lifecycle(root: string, mode: string, e: Event) {
     await project.skip(permission, key);
     return;
   }
+  const input = commandInput(e.tool_input);
+  if ("reason" in input) {
+    if (await valid()) await project.skip(input.reason, key);
+    return;
+  }
+  // Retain the host's cwd and output budget for every read verifier. The
+  // log evaluator checks the original envelope independently.
+  const event = { ...e, tool_input: { ...e.tool_input as Event, command: input.command } };
   const acceptsFile = (path: string) => scope.accepts(path, true);
-  let read = await observeRead(e, binding.directory, acceptsFile);
+  let read = await observeRead(event, binding.directory, acceptsFile);
   // Prefer a verified log/list reduction on the first call. Otherwise only
   // exact repeats of narrowly recognized read-only inspections may fold.
   if (!read) {
-    const parsed = parseReadOnly((e.tool_input as { command?: unknown } | undefined)?.command);
+    const parsed = parseReadOnly(input.command);
     const compact = await evaluateTool(e, scope.accepts, scope.releaseAccepts);
     if (!("reason" in compact)) {
       if (parsed?.kind === "inspection") {
@@ -168,10 +181,10 @@ export async function lifecycle(root: string, mode: string, e: Event) {
       if (!await valid() || !await project.record(compact.before, compact.after, compact.repeats, key)) return;
       return { decision: "block", reason: compact.feedback };
     }
-    if (["unsupported_command", "no_exact_repeat", "below_threshold", "short_log", "parse_error"].includes(compact.reason)) {
+    if (["unsupported_command", "unsupported_compound", "no_exact_repeat", "below_threshold", "short_log", "parse_error"].includes(compact.reason)) {
       read = parsed?.kind === "inspection"
-        ? await observeInspection(e, scope.accepts, parsed)
-        : await observeConcat(e, parsed?.paths, binding.directory, acceptsFile);
+        ? await observeInspection(event, scope.accepts, parsed)
+        : await observeConcat(event, parsed?.paths, binding.directory, acceptsFile);
     }
     if (!read) read = compact;
   }

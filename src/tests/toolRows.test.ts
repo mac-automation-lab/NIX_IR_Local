@@ -76,7 +76,10 @@ describe("V3.3 completed Bash output", () => {
       "unknown --token demo", "node -e script.js", "sh script.sh", "custom\ncommand",
       "pwd", "cd src", "export FLAG=1", "report \"$HOME\"", "runner escaped\\ space", "build $(pwd)"]) {
       expect(eligibleCommand(cmd), cmd).toBe(false);
-      expect(await result(cmd, { exitCode: 0, stdout: trace })).toEqual({ reason: "unsupported_command" });
+      expect(await result(cmd, { exitCode: 0, stdout: trace })).toEqual({
+        reason: ["make && test", "make | cat", "build; rm", "custom\ncommand"].includes(cmd)
+          ? "unsupported_compound" : "unsupported_command",
+      });
     }
   });
 

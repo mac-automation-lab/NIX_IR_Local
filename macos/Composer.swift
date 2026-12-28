@@ -236,12 +236,13 @@ private final class Composer {
                 let id = element(app,"AXFocusedWindow").flatMap {
                     inputID(app, window: $0, title: string($0,"AXTitle"), label: nil, until: start+0.035)
                 }
-                feedback.record(Entry(stage:.unchanged,note:"unknown_attachment_risk",projectID:id))
+                feedback.record(Entry(stage:.unchanged,note:"unknown_attachment_risk",projectID:id,protectedBeforeWorker:true))
             }
             return true
         }
         let title = string(win,"AXTitle")
         var label: String?
+        var triedWorker = false
         let outcome = DraftGuard.submit(original, inspect: { phase, expected in
             let until = start + (phase == .afterWrite ? 0.38 : phase == .beforeWrite ? 0.28 : 0.14)
             guard !pause, !suspended, stamp() < until,
@@ -254,12 +255,13 @@ private final class Composer {
         }, transform: {
             let group = project(win,until:start+0.145)
             label = group
+            triedWorker = true
             return worker.transform(original,label:group,preview:probe,until:start+0.23)
         }, write: { replace(f,$0) }, matches: { equals(f,$0) })
         let id = probe ? nil : inputID(app, window: win, title: title, label: label, until: start+0.060)
         switch outcome {
         case .unchanged(let note):
-            if !probe { feedback.record(Entry(stage:.unchanged,note:note,projectID:id)) }
+            if !probe { feedback.record(Entry(stage:.unchanged,note:note,projectID:id,protectedBeforeWorker:!triedWorker)) }
         case .held:
             if !probe { feedback.record(Entry(stage:.held,note:"교체 결과를 확인할 수 없습니다",projectID:id)) }
         case .changed(let replacement, let before, let after):
@@ -378,7 +380,7 @@ private final class UsageWatcher: @unchecked Sendable {
     private var nextToolRefresh = 0.0
     private var snapshot: DashboardSnapshot {
         return DashboardSnapshot(status: composer.status, tools: tools, totals: composer.feedback.totals,
-                                 recent: composer.feedback.recent, projects: composer.feedback.projects)
+                                 recent: composer.feedback.recent, projects: composer.feedback.projects, skips: composer.feedback.skips)
     }
     private func loadTools(settled: Bool = false) {
         // A settlement may land after an in-flight read took its snapshot.
@@ -629,7 +631,7 @@ private func verifyFeedback(_ original: String, _ replacement: String, _ before:
     else { return false }
     print("Skull-only idle and compact status badges OK", f.recent[0].summary)
     f.record(entry,replacement:replacement)
-    f.record(Entry(stage:.unchanged, note:"ime_composition", projectID:b))
+    f.record(Entry(stage:.unchanged, note:"ime_composition", projectID:b, protectedBeforeWorker:true))
     guard try submit(replacement) else { return false }
     f.settle()
     guard f.recent[0].stage == .unchanged, f.recent[1].stage == .confirmed,
@@ -640,8 +642,18 @@ private func verifyFeedback(_ original: String, _ replacement: String, _ before:
     f.settle(now:Receipt.ms()+16000)
     guard f.recent.first?.stage == .unknown else { return false }
     let previous = f.projects[a]
-    for _ in 0..<6 { f.record(Entry(stage:.unchanged, note:"unknown_attachment_risk", projectID:b)) }
+    let unavailable = Entry(stage:.unchanged, note:"ime_state_unavailable", projectID:b, protectedBeforeWorker:true)
+    guard unavailable.detail == "입력 조합 상태 확인 불가" else { return false }
+    f.record(unavailable)
+    f.record(Entry(stage:.unchanged, note:DraftGuard.noCandidate, projectID:b))
+    // A new IME risk discovered at the pre-write check must not inflate the early skip count.
+    f.record(Entry(stage:.unchanged, note:"ime_composition", projectID:b))
+    for _ in 0..<6 {
+        f.record(Entry(stage:.unchanged, note:"unknown_attachment_risk", projectID:b, protectedBeforeWorker:true))
+    }
     guard f.projects[a] == previous, f.projects[a]?.recent.first?.stage == .unknown,
+          f.skips == InputHistory.Skips(protected:8, noCandidate:1), f.projects[b]?.skips == f.skips,
+          f.projects[a]?.skips == InputHistory.Skips(), f.projects[b]?.totals.count == 0,
           f.projects[b]?.recent.count == 5, f.projects[b]?.recent.allSatisfy({$0.note == "unknown_attachment_risk"}) == true
           else { return false }
     // Expiring from the global top five cannot cancel a valid receipt.

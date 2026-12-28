@@ -1,3 +1,5 @@
+import { commandInput, validResultMetadata } from "./commandInput.js";
+import { inspectionMode, parseReadOnly } from "./readOnlyOutput.js";
 import { isSensitive } from "../compress/rules.js";
 import { expandRelease, packRelease, protectedRelease, releaseDirectories, releaseProfile, type Release } from "./release.js";
 import { expandLog, isDiagnosticLine, packLog } from "./logCodec.js";
@@ -167,9 +169,14 @@ type Command = "log" | "test" | "build" | "node" | "listing" | ToolKind | Compou
 function commandType(command: unknown): Command | undefined {
   if (typeof command !== "string" || command.length > 2048 || command.includes("..") || isSensitive(command) ||
       /(?:^|[\s"'=])--(?:raw|no-compress(?:ion)?|eval|exec|password|token|secret|api-key)(?:$|[\s"'=;]|&&)/iu.test(command)) return;
-  if (listingCommand(command)) return "listing";
+  if (listingCommand(command)) return parseReadOnly(command) ? "listing" : undefined;
   const compound = compoundCommand(command);
   if (compound) return compound;
+  const inspection = inspectionMode(command);
+  if (inspection === "listing" || inspection === "search") return inspection;
+  // A rejected inspection must not fall through to a generic tool name
+  // match (notably --pre, --output, --hidden or an unchecked path).
+  if (/^(?:\/(?:usr\/)?bin\/)?(?:rg|grep|find|git (?:diff|status))(?:\s|$)/u.test(command)) return;
   if (command.length > 400 || /[\r\n]/u.test(command)) return;
   if (logCommand.test(command)) return "log";
   const simple = command.replace(/^(npm|pnpm|yarn) (?:-s|--silent) /u, "$1 ");
@@ -180,6 +187,24 @@ function commandType(command: unknown): Command | undefined {
 }
 export function eligibleCommand(command: unknown): command is string {
   return !!releaseProfile(command) || commandType(command) !== undefined || nodeChecks(command) !== undefined;
+}
+
+// A trace shares the actual classifiers but never runs tools or opens paths.
+export function commandCategory(command: string): "search" | "check" | undefined {
+  const kind = commandType(command);
+  if (typeof kind === "object") {
+    if (kind.kinds.has("test") || kind.kinds.has("build")) return "check";
+    if (kind.kinds.has("status") || kind.kinds.has("diff") || kind.kinds.has("search") || kind.kinds.has("paths")) return "search";
+  }
+  if (kind === "test" || kind === "build" || kind === "lint" || nodeChecks(command)) return "check";
+  if (kind === "listing" || kind === "search" || kind === "status" || kind === "diff" ||
+      parseReadOnly(command)?.kind === "inspection") return "search";
+}
+
+// Diagnostic only. A literal pipe within a quoted search is not a pipeline.
+function unsupported(command: string) {
+  const bare = command.replace(/'[^'\\\n]*'|"[^"\\\n]*"/gu, "");
+  return skip(/[;&|\n]/u.test(bare) ? "unsupported_compound" : "unsupported_command");
 }
 
 // Do not treat arbitrary failed shell commands as logs. A recognized runner
@@ -218,10 +243,7 @@ function source(value: unknown, kind: Command): Source | Skip {
   if (r.interrupted || r.timed_out || r.timedOut || r.error || r.session_id || r.sessionId || r.cancelled)
     return skip("unsafe_output");
   // Never replace a nonstandard result containing another unexamined stream.
-  if (Object.keys(r).some(k => !fields.has(k)) ||
-      ("chunk_id" in r && (typeof r.chunk_id !== "string" || !/^[\w-]{1,128}$/u.test(r.chunk_id))) ||
-      ("wall_time_seconds" in r && !Number.isFinite(r.wall_time_seconds)) ||
-      ("original_token_count" in r && (!Number.isSafeInteger(r.original_token_count) || Number(r.original_token_count)<0))) return skip("parse_error");
+  if (Object.keys(r).some(k => !fields.has(k)) || !validResultMetadata(r)) return skip("parse_error");
   if ("exitCode" in r && "exit_code" in r && r.exitCode !== r.exit_code) return skip("parse_error");
   const exit = "exit_code" in r ? r.exit_code : r.exitCode;
   if (!Number.isSafeInteger(exit)) return skip("parse_error");
@@ -281,23 +303,31 @@ async function nodeResult(text: string, notice: string, input: Record<string, un
 export async function evaluateTool(event: Record<string, unknown>,
   accepts?: (path: string) => Promise<boolean>, releaseAccepts = accepts): Promise<Reduction | Skip> {
   try {
-    const input = event.tool_input as Record<string, unknown> | undefined;
     if (event.tool_name !== "Bash") return skip("unsupported_command");
     const r = event.tool_response;
     if (r && typeof r === "object" && "stdout" in r && "output" in r && r.stdout !== r.output)
       return skip("conflicting_output_fields");
-    const release = releaseProfile(input?.command);
+    const normalized = commandInput(event.tool_input);
+    if ("reason" in normalized) return normalized;
+    const input: Record<string, unknown> = { ...event.tool_input as Record<string, unknown>, ...normalized };
+    const release = releaseProfile(input.command);
     const checks = nodeChecks(input?.command);
     const normal = release ? "log" : commandType(input?.command);
     const kind = normal ?? (checks ? "test" : undefined);
-    if (!kind) return skip("unsupported_command");
+    if (!kind) return unsupported(normalized.command);
+    const inspection = !release && parseReadOnly(normalized.command);
+    if (inspection && inspection.kind === "inspection") {
+      if (["cwd","workdir","work_dir","workDir","working_directory","workingDirectory"]
+        .some(k => k in input && input[k] !== event.cwd)) return skip("read_unverified");
+      for (const path of inspection.paths) if (accepts && !await accepts(path)) return skip("read_unverified");
+    }
     const response = source(r, kind);
     if ("reason" in response) return response;
     const { text, bare, notice } = response;
     if (bare && statusLine.test(text)) return skip("parse_error");
     if (checks && input && (checks.git || text.includes("TAP version 13") && !diagnostic("test", text)))
       return await nodeResult(text, notice, input, r, event.cwd, checks, accepts);
-    if (!normal) return skip("unsupported_command");
+    if (!normal) return unsupported(normalized.command);
     const rejected = screen(text, kind, release, input?.command as string);
     if (rejected) return rejected;
     if (release) {
@@ -354,11 +384,13 @@ export async function evaluateTool(event: Record<string, unknown>,
         (copies ? " Copy xN adds N copies of original lines. @offset (UTF-16, 0-based) old -> replacements in order." : "");
     const feedback = guide + (notice ? " " + notice : "") + "\n" + result.body;
     const size = await measured(response.original ?? text, feedback);
-    if (size && typeof kind === "object") {
+    if (size && (typeof kind === "object" || inspection)) {
       for (const key of ["max_output_tokens", "maxOutputTokens"]) {
         if (!input || !(key in input)) continue;
         const budget = input[key];
-        if (typeof budget !== "number" || !Number.isSafeInteger(budget) || size.before > budget) return skip("truncated");
+        const original = r && typeof r === "object" && "original_token_count" in r ? Number(r.original_token_count) : 0;
+        if (typeof budget !== "number" || !Number.isSafeInteger(budget) || Math.max(original, size.before) > budget)
+          return skip("truncated");
       }
       if (size.after > size.before * 0.8) return skip("below_threshold");
     }

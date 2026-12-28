@@ -5,6 +5,7 @@ import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm } fr
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { signingCommand } from "./composer-signing.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const { composerVersion } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
@@ -69,12 +70,16 @@ export async function workspace(source, base, version, create, selected) {
 }
 
 async function main() {
-  const args = installerArgs(process.argv.slice(2));
   if (process.getuid() === 0) throw Error("Run as a normal macOS user.");
   // Only the formula stages a clean payload. Never recursively copy a checkout.
   if ((await readFile(join(root, ".brew-release"), "utf8")).trim() !== composerVersion) {
     throw Error("Run nix-ir-local from Homebrew.");
   }
+  if (process.argv[2] === "signing") {
+    console.log(JSON.stringify(await signingCommand(process.argv.slice(3)), null, 2));
+    return 0;
+  }
+  const args = installerArgs(process.argv.slice(2));
   const base = join(homedir(), ".local/share/nix-ir/homebrew");
   // A rollback needs only the installer and the user-owned backup. It
   // must still work after a brew upgrade or removal of a previous build.

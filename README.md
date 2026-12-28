@@ -1,6 +1,6 @@
 # NIX-IR Local
 
-**macOS용 Codex 플러그인** · `v3.26.1` · Composer 및 설치기 `3.26.5` · 로컬 텍스트 저장
+**macOS용 Codex 플러그인 · Composer · 설치기** · `3.27.0` · 로컬 텍스트 저장
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
@@ -113,11 +113,13 @@ nix-ir-local setup
 
 같은 설치본의 MCP 검증기를 ChatGPT 내장 Codex `0.180.0-alpha.5.1`과 터미널 Codex `0.144.6`에서 각각 실행했습니다. 두 환경 모두 MCP 도구 5개, 서버 재시작, 훅 입출력 검사를 통과했습니다. [잘못된 경로와 추가 환경 변수를 거부하는 테스트](scripts/install-mcp.test.mjs)도 포함합니다.
 
-플러그인과 훅 3개는 **3.26.1**을 유지합니다. Composer에는 [3.26.4의 대시보드 종료 수정](docs/REFERENCE.md#대시보드-접근성-검증)이 포함됩니다. 앱 버전이 바뀌면 macOS가 손쉬운 사용 권한을 다시 요청할 수 있습니다.
+**3.27.0은 플러그인, Composer, 설치기가 같은 버전입니다.** 기존 세 훅의 실행 파일이 바뀌어 Codex에서 다시 검토해야 합니다. 새 훅은 추가하지 않습니다. [실제 개발 작업 4쌍](docs/V3.27-COMPARISON.md)에서 전체 토큰은 4.72%, 비캐시 입력은 18.59% 줄었고 모델 호출 횟수는 같았습니다.
 
 ### 해골 메뉴에서 업데이트하기
 
 **Composer 3.26.0부터** 새 버전 알림에서 **지금 업데이트**를 한 번 누르면 됩니다. 메뉴 막대의 **해골 → 업데이트 확인…**에서도 바로 확인할 수 있습니다.
+
+**손쉬운 사용 권한을 유지하려면**　업데이트에 사용할 Apple 코드 서명 인증서를 [한 번 선택](docs/REFERENCE.md#업데이트용-서명-선택)하세요. 같은 Mac에서 이후 업데이트가 해당 인증서로 서명됩니다. 기존 임시 서명에서 처음 전환할 때는 macOS가 재승인을 요청할 수 있습니다. 인증서를 선택하지 않으면 계속 임시 서명을 사용합니다. Codex의 훅 신뢰 검토는 별도입니다.
 
 | 화면 | 할 일 |
 |---|---|
@@ -168,6 +170,8 @@ brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir
 
 | 상황 | 처리 방식 |
 |---|---|
+| 개발 명령 3.27.0 | 파일 범위와 검색 파이프를 확인하고 재조회 시 이전 결과나 바뀐 부분만 전달합니다. [명령별 적용 기준과 실제 OFF/ON 비교](docs/V3.27-COMPARISON.md) |
+| 입력과 권한 3.27.0 | [프로젝트별 표현 사전](docs/REFERENCE.md#프로젝트별-표현-사전)과 [업데이트용 서명 선택](docs/REFERENCE.md#업데이트용-서명-선택)을 지원합니다. |
 | 입력 기록 복구 3.26.1 | 입력 기록이 없는 일반 요청은 결과 훅이 같은 대화·턴·작업 폴더와 보호 조건을 확인한 뒤에만 자동 축약합니다. 대시보드는 복구와 실제 입력 접수를 구분합니다. |
 | 메뉴 업데이트 3.26.5 | [지금 업데이트](#기존-사용자-업데이트)를 누르고 변경된 권한을 검토합니다. 설치 검증 후 연결 가능한 공유 데몬의 설정을 갱신합니다. |
 | 설치와 통계 3.25.3 | 한 줄 설치 후 권한을 승인하면 자동 검증합니다. 여러 훅이 통계 파일을 동시에 교체하면 새 파일을 다시 열고 검사합니다. |
@@ -292,7 +296,7 @@ NIX-IR 요청별 통계
 | **한눈에 보기** | 확인한 명령 중 몇 건을 줄였는지, 프로젝트별로 왜 원문을 유지했는지 |
 | **모델 사용량** | 완료 턴에 연결한 축약량과 누계의 차이, 최근 작업의 비캐시 입력·출력·하위 에이전트·환산 크레딧 |
 | **축약 상세** | 최근 7일·31일 추이, 중복 조회·반복 로그·변경 구간별 절감량, 자동·수동 미축약 사유 |
-| **작성란 입력** | 선택 범위의 최근 입력 최대 5건, 원문 유지 사유와 이번 실행에서 확인된 압축 결과 |
+| **작성란 입력** | 최근 입력 최대 5건과 이번 실행의 압축 전 보호·후보 없음·압축 접수 건수. 전체와 프로젝트별로 구분합니다. [사전과 원문 유지 사유](docs/REFERENCE.md#프로젝트별-표현-사전) |
 | **별도 A/B 시험** | 검증 전용 환경에서 최적화를 끄고 켰을 때의 차이와 20% 목표 달성 여부 |
 | **이전 누적 기록** | 실사용과 시험을 구분할 수 없는 업데이트 전 누계와 프로젝트별 기록 |
 
@@ -313,6 +317,8 @@ V3.12의 통계 분리를 처음 활성화할 때만 **실제 사용**을 0부�
 - **모델 사용량**은 Codex가 기록한 완료 턴의 입력과 출력입니다. 캐시 적중분은 입력에 포함됩니다.
 - **자동 절감량**은 같은 턴의 도구 본문에서 줄인 토큰 추정치입니다. 축약이 없으면 사용량만 늘고 절감량은 0입니다. 실제 전체 비용 변화는 별도 A/B 시험으로 비교하세요.
 - **갱신 확인**은 NIX 아이콘에 마우스를 올려 ‘사용량 자동 동기화 연결됨’을 확인한 뒤, 작업 완료 후 메뉴의 최근 완료 시각과 누계를 보면 됩니다. 파일 변경 알림을 놓치면 약 20초마다 다시 검사합니다.
+
+**지원 범위 밖으로만 표시될 때**　3.27.0에서 `NIX-IR 통계`를 입력하면 자동 처리 명령 중 대상이 된 수와 그중 실제 축약된 수를 확인할 수 있습니다. 미발동 사유에는 입력 형식 불일치(`command_input_mismatch`), 해석할 수 없는 복합 명령(`unsupported_compound`), 미지원 단일 명령(`unsupported_command`)이 구분됩니다. 이전 버전의 누계는 소급해서 나누지 않습니다.
 
 동기화는 로컬에서 수행하며 추가 모델 호출이 없습니다. 자동·수동 처리 횟수와 미축약 사유가 필요할 때는 같은 대화에서 `NIX-IR 통계`만 보내세요. [동기화 조건과 누락 점검](docs/REFERENCE.md#composer-3120-메뉴)
 
@@ -504,14 +510,18 @@ node scripts/check-v324.mjs
 ```json
 {
   "name": "NIX-IR Local",
-  "version": "3.26.1",
-  "composer": "3.26.5",
+  "version": "3.27.0",
+  "plugin_channel": "stable",
+  "command_coverage_report": "docs/V3.27-COMPARISON.md",
+  "command_coverage_check": "node scripts/check-v327.mjs",
+  "composer": "3.27.0",
+  "composer_channel": "stable",
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
   "storage": "local text",
   "install": "README.md#ai로-자동-설치",
   "homebrew": "README.md#homebrew로-설치",
-  "installer": "3.26.5",
+  "installer": "3.27.0",
   "menu_update": {"check_hours": 24, "auto_install": false, "requires_click": true, "verify_after_approval": true},
   "homebrew_command": "brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir",
   "homebrew_update": "brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir",

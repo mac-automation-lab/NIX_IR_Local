@@ -257,7 +257,7 @@ private struct Slice: Identifiable {
                         }
                     }.frame(height:8).accessibilityHidden(true)
                     HStack {
-                        Text("적용률 "+pct(rate)).foregroundStyle(ink.green)
+                        Text("전체 중 축약 "+pct(rate)).foregroundStyle(ink.green)
                         Spacer()
                         countLabel(c.kept,"건",prefix:"원문 유지 ").foregroundStyle(ink.soft)
                     }.font(.system(size:12,weight:.medium)).lineLimit(1).minimumScaleFactor(0.75)
@@ -288,6 +288,10 @@ private struct Slice: Identifiable {
 
     private func guidance(_ reason: String?) -> String {
         switch reason {
+        case "command_input_mismatch":
+            return "명령 입력이 비어 있거나 서로 충돌합니다. 처리기와 Codex 버전을 확인하세요."
+        case "unsupported_compound":
+            return "일부 단계를 안전하게 해석할 수 없어 복합 명령 전체를 유지했습니다."
         case "unsupported_command":
             return "명령 형식을 인식하지 못했습니다. 파일 전체보다 필요한 줄이나 함수만 조회해 보세요."
         case "raw_requested":
@@ -644,6 +648,12 @@ private struct Slice: Identifiable {
                 let source = channel == 0 ? detail.auto : detail.manual
                 let ranked = source.ranked
                 let total = source.kept
+                if channel == 0 && source.commands > 0 {
+                    let targets = pct(Double(source.targeted) / Double(source.commands))
+                    let success = source.targeted > 0 ? pct(Double(source.folded) / Double(source.targeted)) : "해당 없음"
+                    note("축약 대상 " + countText(source.targeted) + "/" + countText(source.commands) + "건 (" + targets + ") · 대상 중 축약 " + countText(source.folded) + "건 (" + success + ")")
+                        .help("검사 가능한 첫 조회와 절감 기준 미달을 포함합니다. 미지원·보호·잘림 등은 대상에서 제외합니다.")
+                }
                 note("처리한 명령 " + countText(source.commands) + "건 중 " + countText(total) + "건은 원문을 유지했습니다. 비율은 원문 유지 건수 기준입니다.")
                 ForEach(ranked,id:\.self) { code in
                     let n = source.reasons[code] ?? 0
@@ -675,14 +685,6 @@ private struct Slice: Identifiable {
             else if days.isEmpty { note("선택 기간에 표시할 활동 기록이 없습니다.") }
         }.modifier(Panel(ink:ink))
     }
-    private func inputDetail(_ e: Entry) -> String {
-        switch e.note {
-        case "ime_composition": return "입력 조합 보호"
-        case "unknown_attachment_risk": return "첨부 보호"
-        case "selected_text": return "선택 영역 보호"
-        default: return e.detail
-        }
-    }
     private var input: some View {
         let h = selection.inputs(state.snapshot)
         return VStack(spacing:15) {
@@ -692,6 +694,7 @@ private struct Slice: Identifiable {
                 metricCard("작성란 절감률",.text(pct(h.totals.ratio)),"압축문 접수 확인 기준","percent",ink.purple)
             }
             VStack(alignment:.leading,spacing:15) {
+                note("이번 실행 · " + h.launchSummary)
                 title("최근 입력 · 최대 5건")
                 ForEach(h.recent.indices,id:\.self) { i in
                     let e = h.recent[i]
@@ -700,12 +703,12 @@ private struct Slice: Identifiable {
                         Text(e.clockText).monospacedDigit().foregroundStyle(ink.soft)
                         Text(e.stage.rawValue).foregroundStyle(e.stage == .confirmed ? ink.green : ink.text).fontWeight(.semibold)
                         Spacer(minLength:4)
-                        Text(inputDetail(e)).foregroundStyle(ink.soft).multilineTextAlignment(.trailing)
+                        Text(e.detail).foregroundStyle(ink.soft).multilineTextAlignment(.trailing)
                     }
                 }
                 if h.recent.isEmpty { note("이 범위의 입력 기록이 없습니다.") }
             }.modifier(Panel(ink:ink))
-            note("이번 실행에서 압축문 접수가 확인된 입력만 집계합니다. 훅 접수는 입력 시각만 확인한 기록입니다. 작성란 원문은 표시하지 않습니다.")
+            note("압축 전 보호는 사전 처리 전에 건너뛴 입력입니다. 후보 없음은 처리기가 안전한 압축문을 반환하지 않은 경우입니다. 절감량은 압축문 접수가 확인된 건만 합산합니다. 훅 접수는 입력 시각만 확인한 기록입니다.")
         }
     }
     private func comparison(_ name: String, _ test: DevelopmentComparison) -> some View {

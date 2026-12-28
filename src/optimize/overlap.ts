@@ -1,6 +1,6 @@
 import { safeReadPath } from "./focus.js";
 import { isExcerptBase } from "./excerptReads.js";
-import { check, digest, fingerprint, maxFeedbackBytes, measureRead, readSnapshotSchema, reduceRead, split,
+import { check, digest, fingerprint, maxFeedbackBytes, measureRead, readEnvelope, readSnapshotSchema, reduceRead, split,
   type ReadObservation, type ReadReduction } from "./fileReads.js";
 import type { ReadBase, SkipReason } from "./project.js";
 
@@ -85,12 +85,14 @@ function decode(known: Known, feedback: string, literal: (row: string) => string
 }
 
 export function restoreOverlap(originals: { path: string; start: number; text: string }[], feedback: string) {
+  check(Buffer.byteLength(feedback) <= maxFeedbackBytes);
+  const { prefix, text: body } = readEnvelope(feedback);
   const known: Known = new Map();
   for (const { path, start, text } of originals)
-    split(text).forEach((line, i) => add(known, path, start + i, line, path));
-  const { header, out, attached } = decode(known, feedback, row => row);
+    split(readEnvelope(text).text).forEach((line, i) => add(known, path, start + i, line, path));
+  const { header, out, attached } = decode(known, body, row => row);
   check(header === title(digest(out.map(fingerprint)), attached));
-  return out.join("");
+  return prefix + out.join("");
 }
 
 // Undefined means the caller should pass through and remember the full
@@ -127,7 +129,7 @@ export async function reduceObservedRead(read: ReadObservation, bases: ReadBase[
     const { out, header, ids, attached: decoded } = decode(known, feedback, fingerprint);
     check(decoded === attached && header === title(digest(out), attached) && out.length === rows.length && offset === rows.length &&
       out.every((value, i) => value === fingerprint(rows[i])));
-    const result = await measureRead(read.text, feedback, reused === rows.length ? "duplicate" : "changed", attached);
+    const result = await measureRead(read.text, feedback, reused === rows.length ? "duplicate" : "changed", attached, false, read.prefix);
     if ("reason" in result) return exact ? result : undefined;
     return { ...result, ids };
   } catch { return { reason: "roundtrip_mismatch" }; }

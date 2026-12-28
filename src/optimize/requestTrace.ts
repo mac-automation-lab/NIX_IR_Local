@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import ranks from "js-tiktoken/ranks/o200k_base";
 import { countTokens, encoding } from "../benchmark/tokens.js";
+import { commandInput } from "./commandInput.js";
+import { fileReadKind } from "./fileReads.js";
+import { commandCategory } from "./logs.js";
 import type { Counts } from "./usage.js";
 
 type Fields = Record<string, unknown>;
@@ -47,20 +50,20 @@ function classify(p: Fields): Tool {
     try { args = fields(JSON.parse(p.arguments)); } catch { return fallback; }
   }
   if (name === "read_file") return !args ? "other" : args.limit !== undefined || args.offset !== undefined ? "range" : "full";
-  let cmd = args?.cmd ?? args?.command;
-  if (Array.isArray(cmd) && cmd.length === 3 && cmd[1] === "-lc") cmd = cmd[2];
-  if (name === "exec" && typeof p.input === "string" && p.input.length <= 8192) {
+  if (name === "exec" && p.input !== undefined) {
     // Desktop custom_tool_call. Recognize only a single direct invocation.
+    if (p.arguments !== undefined || typeof p.input !== "string" || p.input.length > 8192) return fallback;
     const match = /^\s*(?:text\(\(?)?await tools\.exec_command\(\{\s*["']?cmd["']?\s*:\s*(?:"([^"\\\r\n]+)"|'([^'\\\r\n]+)')\s*\}\)\)?(?:\.output)?\)?;?\s*$/u.exec(p.input);
-    cmd = match?.[1] ?? match?.[2];
+    args = { cmd: match?.[1] ?? match?.[2] };
   }
-  if (typeof cmd !== "string" || cmd.length > 4096 || /[;&\r\n$<>\x60]/u.test(cmd)) return fallback;
-  const s = cmd.trim().replace(/^\/(?:usr\/)?bin\//u, "");
-  if (/^(?:rg|grep|git grep|find|fd)\s/u.test(s)) return "search";
-  if (/^(?:head|tail|sed -n)\s|^cat .+ \| (?:head|tail)\b/u.test(s)) return "range";
-  if (/^cat [^|]+$/u.test(s)) return "full";
-  if (/^(?:(?:pnpm|npm|yarn) (?:-s )?(?:run |exec )?|npx )?(?:test|build|lint|typecheck|tsc|vitest|jest|eslint|pytest|go test|cargo test|node --test)\b/u.test(s)) return "check";
-  return fallback;
+  const input = commandInput(args);
+  if ("reason" in input || input.command.length > 4096) return fallback;
+  const cmd = input.command;
+  const read = fileReadKind(cmd, args?.workdir ?? args?.cwd);
+  if (read) return read;
+  // Avoid promoting a rejected command (for example rg --pre, or a
+  // private path) to a supported read solely on its executable name.
+  return commandCategory(cmd) ?? fallback;
 }
 
 const pieces = new RegExp(ranks.pat_str, "gu");

@@ -12,6 +12,7 @@ struct Result: Decodable {
 // This state machine does not own the key. Only the PID tap can release the
 // original Return. Never post or replay a key to confirm composition.
 enum DraftGuard {
+    static let noCandidate = "no_candidate"
     enum Outcome: Equatable {
         case unchanged(String)
         case changed(String, Int, Int)
@@ -43,9 +44,10 @@ enum DraftGuard {
         wait(12000)
         if let risk = inspect(.settled, original) { return .unchanged(risk) }
         guard let result = transform() else { return .unchanged("로컬 처리기 응답 지연 또는 오류") }
+        if result.kind == "pass" { return .unchanged(noCandidate) }
         guard result.kind == "inline", let replacement = result.text, !replacement.isEmpty,
               let before = result.before, let after = result.after, after > 0, before > after else {
-            return .unchanged("적용할 규칙이 없거나 절감 효과 없음")
+            return .unchanged("로컬 처리기 응답 지연 또는 오류")
         }
         // A stale, unsigned, mixed-up or corrupted pipe reply cannot authorize
         // a write. Swift String equality alone allows Unicode normalization.
@@ -78,7 +80,7 @@ enum DraftGuard {
             write: { draft = corrupt ? $0 + "!" : $0; writes += 1; return true },
             matches: { draft.utf8.elementsEqual($0.utf8) }, wait: { _ in waits += 1 })
         }
-        for reason in ["selected_text","ime_composition","unknown_attachment_risk"] {
+        for reason in ["selected_text","ime_composition","ime_state_unavailable","unknown_attachment_risk"] {
             for phase in [Phase.initial, .settled, .beforeWrite] {
                 let outcome = attempt(phase,reason)
                 guard outcome == .unchanged(reason), outcome.forward, draft == input, writes == 0,
@@ -87,7 +89,9 @@ enum DraftGuard {
         }
         var tampered = result
         tampered.text = output.replacingOccurrences(of:"example.org",with:"other.org")
-        guard attempt(nil,"",tampered) == .unchanged("immutable_mismatch"), draft == input, writes == 0,
+        guard attempt(nil,"",Result(kind:"pass")) == .unchanged(noCandidate), calls == 1, writes == 0,
+              attempt(nil,"",Result(kind:"inline")) != .unchanged(noCandidate), writes == 0,
+              attempt(nil,"",tampered) == .unchanged("immutable_mismatch"), draft == input, writes == 0,
               attempt() == .changed(output,24,20), writes == 1, waits == 1,
               !attempt(nil,"",result,true).forward, writes == 1,
               !attempt(.afterWrite,"changed").forward, writes == 1 else { return false }

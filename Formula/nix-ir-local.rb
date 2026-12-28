@@ -18,7 +18,7 @@ class NixIrLocal < Formula
       set -eu
       case "${1:-}" in
         --version) echo "nix-ir-local #{version}"; exit 0 ;;
-        -h|--help|"") echo "Usage: nix-ir-local check | setup | verify | resume ID | rollback ID"; exit 0 ;;
+        -h|--help|"") echo "Usage: nix-ir-local check | setup | verify | resume ID | rollback ID | signing (status | list | select <40HEX>)"; exit 0 ;;
       esac
       if ! command -v node >/dev/null; then
         echo "Node.js >=20.11 required. Run brew install node" >&2

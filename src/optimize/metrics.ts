@@ -5,7 +5,7 @@ import { z } from "zod";
 export const skipReason = z.enum([
   "short_log", "no_exact_repeat", "below_threshold", "non_zero_exit", "raw_requested",
   "sensitive_detected", "truncated", "conflicting_output_fields", "roundtrip_mismatch",
-  "parse_error", "unsupported_command", "oversized", "unsafe_output", "missing_permit",
+  "parse_error", "command_input_mismatch", "unsupported_compound", "unsupported_command", "oversized", "unsafe_output", "missing_permit",
   "read_unverified", "read_baseline", "read_reset",
 ]);
 export type SkipReason = z.infer<typeof skipReason>;
@@ -106,4 +106,12 @@ export function report(stats: Counters) {
     ...(stats.legacy ? { legacy: savings(stats.legacy) } : {}),
     daily: Object.fromEntries(Object.keys(stats.daily).sort().map(d => [d, summary(stats.daily[d])])),
   };
+}
+
+// Eligible outputs include a safe first read and a valid but uneconomical
+// result. Do not count protected, incomplete or unverified output as a target.
+export function coverage({ commands, folds, reasons }: Pick<Channel, "commands" | "folds" | "reasons">) {
+  const targeted = folds + (reasons.short_log ?? 0) + (reasons.no_exact_repeat ?? 0) +
+    (reasons.below_threshold ?? 0) + (reasons.read_baseline ?? 0) + (reasons.roundtrip_mismatch ?? 0);
+  return { targeted, observed: commands, folded: folds };
 }
