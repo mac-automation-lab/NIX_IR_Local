@@ -1,7 +1,7 @@
 import AppKit
 
 // Keep the skull still while a compression event lights the eyes.
-final class Runner {
+@MainActor final class Runner {
     static let frames: [NSImage] = [0, 0.25, 0.55, 0.85, 1].map {
         Skull.template(size: NSSize(width: 22, height: 18), intensity: $0)
     }
@@ -39,13 +39,16 @@ final class Runner {
         let end = ProcessInfo.processInfo.systemUptime + (entry.stage == .pending ? 3 : 2)
         let timer = Timer(timeInterval: speed, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
-            guard ProcessInfo.processInfo.systemUptime < end,
-                  !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-                self.stop()
-                return
+            // Registered exclusively on RunLoop.main below.
+            MainActor.assumeIsolated {
+                guard ProcessInfo.processInfo.systemUptime < end,
+                      !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+                    self.stop()
+                    return
+                }
+                self.button?.image = Self.frames[sequence[self.index % sequence.count]]
+                self.index += 1
             }
-            self.button?.image = Self.frames[sequence[self.index % sequence.count]]
-            self.index += 1
         }
         self.timer = timer
         RunLoop.main.add(timer, forMode: .common)

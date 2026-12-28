@@ -6,9 +6,9 @@ import ServiceManagement
 // Limit AX reads to the focused ChatGPT instance and its Codex composer.
 // Never post an Enter, simulate paste, or touch the system clipboard.
 private let targetID = "com.openai.codex"
-private let fm = FileManager.default
+private let userHome = FileManager.default.homeDirectoryForCurrentUser
 private let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["NIX_IR_HOME"]
-    ?? fm.homeDirectoryForCurrentUser.appendingPathComponent(".nix-ir").path)
+    ?? userHome.appendingPathComponent(".nix-ir").path)
 private func flag(_ name: String) -> Bool {
     let url = root.appendingPathComponent(".bindings/\(name).json")
     return (try? Data(contentsOf: url)) == Data("true".utf8)
@@ -87,7 +87,7 @@ private final class Worker {
               let script = Bundle.main.url(forResource: "composer", withExtension: "cjs") else { return }
         process.executableURL = URL(fileURLWithPath: node)
         process.arguments = [script.path]
-        process.environment = ["HOME":fm.homeDirectoryForCurrentUser.path, "NIX_IR_HOME":root.path, "PATH":"/usr/bin:/bin"]
+        process.environment = ["HOME":userHome.path, "NIX_IR_HOME":root.path, "PATH":"/usr/bin:/bin"]
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -305,7 +305,7 @@ private final class UsageWatcher: @unchecked Sendable {
         task.executableURL = URL(fileURLWithPath: node)
         task.currentDirectoryURL = Bundle.main.resourceURL
         task.arguments = [script.path]
-        task.environment = ["HOME": fm.homeDirectoryForCurrentUser.path, "PATH": "/usr/bin:/bin",
+        task.environment = ["HOME": userHome.path, "PATH": "/usr/bin:/bin",
                             "NIX_IR_HOME": root.path, "NIX_IR_LOCAL_ONLY": "1"]
         if let home = ProcessInfo.processInfo.environment["CODEX_HOME"], home.hasPrefix("/") {
             task.environment?["CODEX_HOME"] = home
@@ -581,6 +581,7 @@ private func verifyFeedback(_ original: String, _ replacement: String, _ before:
     guard let node = Bundle.main.object(forInfoDictionaryKey:"NixNode") as? String,
           let script = Bundle.main.url(forResource:"auto",withExtension:"cjs"),
           before > after, after > 0 else { return false }
+    let fm = FileManager.default
     let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
     try fm.createDirectory(at:dir,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
     defer { try? fm.removeItem(at:dir) }

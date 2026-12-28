@@ -2,7 +2,7 @@ import AppKit
 
 // Offline build tool. Draw each size from the same paths as the status item.
 @main
-enum ComposerIcon {
+@MainActor enum ComposerIcon {
     static let space = CGColorSpace(name: CGColorSpace.sRGB)!
 
     static func png(_ pixels: Int) throws -> Data {

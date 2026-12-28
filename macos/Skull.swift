@@ -3,7 +3,7 @@ import AppKit
 // The menu template and the app icon share one silhouette. Coordinates are
 // in a 100 × 100 square, with the origin at the top left.
 enum Skull {
-    static let mask: CGPath = {
+    static var mask: CGPath {
         let path = CGMutablePath()
         path.move(to: CGPoint(x: 8, y: 32))
         path.addCurve(to: CGPoint(x: 50, y: 1), control1: CGPoint(x: 10, y: 10), control2: CGPoint(x: 26, y: 1))
@@ -34,7 +34,7 @@ enum Skull {
                        .init(x: 50, y: 62), .init(x: 45, y: 65), .init(x: 40, y: 63)])
         path.closeSubpath()
         return path
-    }()
+    }
 
     static func draw(in context: CGContext, rect: CGRect, bone: CGColor,
                      glint: CGColor, intensity: CGFloat) {

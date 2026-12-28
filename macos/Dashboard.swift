@@ -150,8 +150,11 @@ private func measurementTime(_ milliseconds: Int) -> String {
         // compression. Never infer a project or a receipt from a nearby time.
         // Suppress one redundant timestamp per Enter in this view only.
         var unmatched = history.recent.filter { $0.stage != .held }
-        let times = rows.flatMap { row in (row.submissions ?? []).map { (row.id, $0) } }
-            .sorted { $0.1 > $1.1 }
+        var times: [(String, Int)] = []
+        for row in rows {
+            for time in row.submissions ?? [] { times.append((row.id, time)) }
+        }
+        times.sort { $0.1 > $1.1 }
         for (id, ms) in times.prefix(5) {
             let time = Date(timeIntervalSince1970: Double(ms) / 1000)
             if let match = unmatched.firstIndex(where: {
@@ -222,8 +225,13 @@ private struct ModelUsagePanel: View {
             "비캐시 입력 \(fullCount(turn.uncached)), 출력 \(fullCount(turn.output)). " +
             (turn.responses.map { "응답 \(fullCount($0))회. " } ?? "응답 수 미확인. ")
     }
+    private func cacheSuffix(_ turn: ModelTurn) -> String {
+        guard let rate = turn.cacheRate else { return "" }
+        return " (" + usagePercentage(rate) + ")"
+    }
+
     private func combined(_ turn: ModelTurn, _ children: ChildUsage) -> some View {
-        let responses = turn.responses.map { "응답 " + countText($0) + "회" } ?? "응답 수 미확인"
+        let responses = turn.responses.map { "응답 \(countText($0))회" } ?? "응답 수 미확인"
         let childLabel = "하위 \(countText(children.threads))개 · \(countText(children.turns))턴"
         return VStack(spacing: 2) {
             metricHeader("Astra 표준 · 참고용")
@@ -240,62 +248,93 @@ private struct ModelUsagePanel: View {
             HStack(spacing: 3) {
                 countLabel(turn.input, prefix: "입력 ")
                 Spacer(minLength: 1)
-                countLabel(turn.cached, turn.cacheRate.map { " (" + usagePercentage($0) + ")" } ?? "", prefix: "캐시 ")
+                countLabel(turn.cached, cacheSuffix(turn), prefix: "캐시 ")
                 Spacer(minLength: 1)
                 countLabel(turn.output, prefix: "출력 ")
             }.foregroundStyle(.secondary).accessibilityHidden(true) // included in turnDetails
         }
     }
-    var body: some View {
-        let turn = report.counters?.lastModel
-        VStack(spacing: 2) {
-            HStack(spacing: 4) {
-                Text(turn?.children == nil ? "모델 실측 · 최근 완료 턴" : "최근 완료 턴 · 하위 에이전트 포함")
-                    .fontWeight(.semibold)
-                Spacer(minLength: 3)
-                if let turn {
-                    Text(measurementTime(turn.at)).foregroundStyle(.secondary)
-                }
-            }.font(.system(size: 11))
-            if let turn, let children = turn.children {
-                combined(turn, children)
-            } else if let turn {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    countLabel(turn.total).font(.system(size: 19, weight: .bold, design: .rounded))
-                        .foregroundStyle(tint)
-                    Text("토큰").fontWeight(.medium)
-                    Spacer(minLength: 3)
-                    if let n = turn.responses { countLabel(n, "회", prefix:"응답 ").fontWeight(.medium) }
-                    else { Text("응답 수 미확인").fontWeight(.medium) }
-                }.font(.system(size: 12))
-                HStack(spacing: 4) {
-                    countLabel(turn.input, prefix: "입력 ")
-                    Spacer(minLength: 3)
-                    countLabel(turn.output, prefix: "출력 ")
-                }
-                HStack(spacing: 4) {
-                    countLabel(turn.cached, turn.cacheRate.map { " (" + usagePercentage($0) + ")" } ?? "", prefix: "캐시 적중 ")
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 3)
-                    countLabel(turn.uncached, prefix: "비캐시 입력 ").fontWeight(.semibold)
-                }
-                HStack(spacing: 4) {
-                    Text("GPT-6.2 Astra 표준 환산 · 참고용").foregroundStyle(.secondary)
-                    Spacer(minLength: 3)
-                    Text(referenceCredits(turn.referenceCredits) + " 크레딧").fontWeight(.semibold).foregroundStyle(tint)
-                }
-            } else {
-                Text(placeholder).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+
+    private func header(_ turn: ModelTurn?) -> some View {
+        HStack(spacing: 4) {
+            Text(turn?.children == nil ? "모델 실측 · 최근 완료 턴" : "최근 완료 턴 · 하위 에이전트 포함")
+                .fontWeight(.semibold)
+            Spacer(minLength: 3)
+            if let turn {
+                Text(measurementTime(turn.at)).foregroundStyle(.secondary)
             }
+        }.font(.system(size: 11))
+    }
+
+    private func totalRow(_ turn: ModelTurn) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            countLabel(turn.total).font(.system(size: 19, weight: .bold, design: .rounded))
+                .foregroundStyle(tint)
+            Text("토큰").fontWeight(.medium)
+            Spacer(minLength: 3)
+            if let n = turn.responses { countLabel(n, "회", prefix:"응답 ").fontWeight(.medium) }
+            else { Text("응답 수 미확인").fontWeight(.medium) }
+        }.font(.system(size: 12))
+    }
+
+    @ViewBuilder private func singleTurn(_ turn: ModelTurn) -> some View {
+        totalRow(turn)
+        HStack(spacing: 4) {
+            countLabel(turn.input, prefix: "입력 ")
+            Spacer(minLength: 3)
+            countLabel(turn.output, prefix: "출력 ")
+        }
+        HStack(spacing: 4) {
+            countLabel(turn.cached, cacheSuffix(turn), prefix: "캐시 적중 ")
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 3)
+            countLabel(turn.uncached, prefix: "비캐시 입력 ").fontWeight(.semibold)
+        }
+        HStack(spacing: 4) {
+            Text("GPT-6.2 Astra 표준 환산 · 참고용").foregroundStyle(.secondary)
+            Spacer(minLength: 3)
+            Text(referenceCredits(turn.referenceCredits) + " 크레딧").fontWeight(.semibold).foregroundStyle(tint)
+        }
+    }
+
+    private func helpText(_ turn: ModelTurn?) -> String {
+        var text = "선택한 범위에서 가장 최근에 완료된 턴의 입력과 출력 합계입니다. 캐시 적중분은 입력에 포함됩니다. "
+        if let turn {
+            text += turnDetails(turn)
+            if let children = turn.children { text += childDetails(children) + " " }
+        }
+        return text + creditBasis
+    }
+
+    @ViewBuilder private func details(_ turn: ModelTurn?) -> some View {
+        if let turn {
+            if let children = turn.children {
+                combined(turn, children)
+            } else {
+                singleTurn(turn)
+            }
+        } else {
+            Text(placeholder).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+    }
+
+    private func panel(_ turn: ModelTurn?) -> some View {
+        VStack(spacing: 2) {
+            header(turn)
+            details(turn)
         }
         .font(.system(size: 11)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+    }
+
+    var body: some View {
+        let turn = report.counters?.lastModel
         // Asynchronous snapshots should not move menu actions under the cursor.
-        .frame(height: 84).padding(.horizontal, 11).padding(.vertical, 6)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .help("선택한 범위에서 가장 최근에 완료된 턴의 입력과 출력 합계입니다. 캐시 적중분은 입력에 포함됩니다. " +
-              (turn.map(turnDetails) ?? "") + (turn?.children.map { childDetails($0) + " " } ?? "") + creditBasis)
+        return panel(turn)
+            .frame(height: 84).padding(.horizontal, 11).padding(.vertical, 6)
+            .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .accessibilityElement(children: .combine)
+            .help(helpText(turn))
     }
 }
 
@@ -518,13 +557,14 @@ struct Dashboard: View {
         .help((tools?.matched.map { "모델 \(fullCount($0.total))토큰, 줄인 본문 \(fullCount($0.saved))토큰. " } ?? "") +
             "같은 완료 턴에서 자동으로 줄인 도구 본문 추정치를 실제 모델 사용량으로 나눈 비중입니다. 모델의 순절감률은 별도 A/B 시험에서 확인하세요.")
     }
+    @ViewBuilder private var comparisonOrPicker: some View {
+        if selection.byProject { projectPicker }
+        else if tools?.development312 != nil || tools?.development != nil || tools?.release != nil { benchmarks }
+        else { comparison }
+    }
     private var measurements: some View {
         VStack(spacing: 3) {
-            Group {
-                if selection.byProject { projectPicker }
-                else if tools?.development312 != nil || tools?.development != nil || tools?.release != nil { benchmarks }
-                else { comparison }
-            }.frame(height: 49)
+            comparisonOrPicker.frame(height: 49)
             Divider()
             matched.frame(height: 34)
         }
@@ -573,49 +613,66 @@ struct Dashboard: View {
                 .lineLimit(1).minimumScaleFactor(0.7)
         }.font(.system(size: 12))
     }
+    private var savingsHeading: some View {
+        let amount: String = tools == nil ? "—" : countText(total.saved)
+        let exact: String = tools == nil ? "—" : fullCount(total.saved)
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(verbatim: amount).font(.system(size: 23, weight: .bold, design: .rounded))
+                .accessibilityLabel(exact)
+                .monospacedDigit().foregroundStyle(teal).minimumScaleFactor(0.55)
+            Text("토큰 절감 추정").font(.system(size: 12, weight: .semibold)).fixedSize()
+        }.lineLimit(1)
+    }
+    private var summaryHeader: some View {
+        HStack(spacing: 4) {
+            Text("축약한 결과만 합산").fontWeight(.semibold)
+            Spacer(minLength: 2)
+            if let tools {
+                if tools.skipped > 0 {
+                    Text("\(tools.skipped)건 제외").foregroundStyle(.orange)
+                        .help("읽을 수 없는 집계를 제외한 결과입니다.")
+                } else if !selection.byProject {
+                    Text("프로젝트 \(countText(tools.projects))개").foregroundStyle(.secondary)
+                }
+            }
+        }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
+    }
+    @ViewBuilder private var summaryBars: some View {
+        if let tools, total.folds == 0 {
+            Group {
+                if let activity = tools.activity, activity.commands > 0 {
+                    Text("자동 축약 0/\(countText(activity.commands))건").fontWeight(.medium)
+                    Text(activity.skipSummary).foregroundStyle(.secondary)
+                } else if tools.activity != nil || tools.projects == 0 {
+                    Text("아직 처리한 명령이 없습니다.")
+                    Text("명령이 실행되면 집계합니다.").foregroundStyle(.secondary)
+                } else {
+                    Text("축약된 도구 본문이 없습니다.")
+                    Text("첫 축약 후 절감률을 표시합니다.").foregroundStyle(.secondary)
+                }
+            }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.75)
+        } else {
+            tokenBar("원문", total.before, ink)
+            tokenBar("압축", total.after, teal)
+        }
+    }
+    private var summaryHelp: String {
+        var text = ""
+        if tools != nil {
+            text = "원문 \(fullCount(total.before)) → 압축 \(fullCount(total.after))토큰, \(fullCount(total.saved))토큰 절감 추정. "
+        }
+        return text + "축약된 도구 본문의 토큰 수로 계산합니다. 모델 전체 사용량과 비용은 포함하지 않습니다."
+    }
     private var summary: some View {
         HStack(spacing: 20) {
             dial
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
-                    Text("축약한 결과만 합산").fontWeight(.semibold)
-                    Spacer(minLength: 2)
-                    if let tools {
-                        if tools.skipped > 0 {
-                            Text("\(tools.skipped)건 제외").foregroundStyle(.orange)
-                                .help("읽을 수 없는 집계를 제외한 결과입니다.")
-                        } else if !selection.byProject {
-                            Text("프로젝트 \(countText(tools.projects))개").foregroundStyle(.secondary)
-                        }
-                    }
-                }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.8)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(tools == nil ? "—" : countText(total.saved)).font(.system(size: 23, weight: .bold, design: .rounded))
-                        .accessibilityLabel(tools == nil ? "—" : fullCount(total.saved))
-                        .monospacedDigit().foregroundStyle(teal).minimumScaleFactor(0.55)
-                    Text("토큰 절감 추정").font(.system(size: 12, weight: .semibold)).fixedSize()
-                }.lineLimit(1)
-                if let tools, total.folds == 0 {
-                    Group {
-                        if let activity = tools.activity, activity.commands > 0 {
-                            Text("자동 축약 0/\(countText(activity.commands))건").fontWeight(.medium)
-                            Text(activity.skipSummary).foregroundStyle(.secondary)
-                        } else if tools.activity != nil || tools.projects == 0 {
-                            Text("아직 처리한 명령이 없습니다.")
-                            Text("명령이 실행되면 집계합니다.").foregroundStyle(.secondary)
-                        } else {
-                            Text("축약된 도구 본문이 없습니다.")
-                            Text("첫 축약 후 절감률을 표시합니다.").foregroundStyle(.secondary)
-                        }
-                    }.font(.system(size: 12)).lineLimit(1).minimumScaleFactor(0.75)
-                } else {
-                    tokenBar("원문", total.before, ink)
-                    tokenBar("압축", total.after, teal)
-                }
+                summaryHeader
+                savingsHeading
+                summaryBars
             }
         }.accessibilityElement(children: .combine)
-            .help((tools == nil ? "" : "원문 \(fullCount(total.before)) → 압축 \(fullCount(total.after))토큰, \(fullCount(total.saved))토큰 절감 추정. ") +
-                  "축약된 도구 본문의 토큰 수로 계산합니다. 모델 전체 사용량과 비용은 포함하지 않습니다.")
+            .help(summaryHelp)
     }
     private func category(_ title: String, _ symbol: String, _ volume: ToolVolume, _ tint: Color) -> some View {
         HStack(spacing: 7) {
@@ -658,17 +715,21 @@ struct Dashboard: View {
         guard let index = selection.index(rows) else { return "프로젝트 입력 현황" }
         return ProjectSelection.name(at: index, in: rows) + " 입력 현황"
     }
+    private func inputHeading(_ inputs: InputHistory) -> some View {
+        let confirmed = inputs.totals
+        return HStack(spacing: 4) {
+            Text(verbatim: inputTitle).fontWeight(.semibold).truncationMode(.middle).help(inputTitle)
+            Spacer(minLength: 3)
+            if let rate = confirmed.ratio {
+                Text("−\(countText(confirmed.saved))토큰 · \(String(format: "%.1f", rate * 100))%")
+                    .monospacedDigit().fontWeight(.semibold).foregroundStyle(teal)
+            }
+        }.font(.system(size: 13))
+    }
     private func composer(_ inputs: InputHistory) -> some View {
         let confirmed = inputs.totals
         return VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Text(verbatim: inputTitle).fontWeight(.semibold).truncationMode(.middle).help(inputTitle)
-                Spacer(minLength: 3)
-                if let rate = confirmed.ratio {
-                    Text("−\(countText(confirmed.saved))토큰 · \(String(format: "%.1f", rate * 100))%")
-                        .monospacedDigit().fontWeight(.semibold).foregroundStyle(teal)
-                }
-            }.font(.system(size: 13))
+            inputHeading(inputs)
             HStack(spacing: 4) {
                 Text("이번 실행 · 압축 확인 \(countText(confirmed.count))건")
                 if confirmed.count > 0 {
@@ -705,6 +766,21 @@ struct Dashboard: View {
         default: return ""
         }
     }
+    private func recordDetail(_ entry: Entry) -> String {
+        if entry.stage == .submitted { return entry.note }
+        if entry.stage == .unchanged { return reason(entry) }
+        guard entry.before > entry.after else { return "작성란 확인" }
+        return "\(countText(entry.before)) → \(countText(entry.after))"
+    }
+    @ViewBuilder private func confirmedValues(_ entry: Entry) -> some View {
+        let saved = entry.before - entry.after
+        Meter(ratio: Double(saved) / Double(max(1, entry.before)), tint: teal)
+            .frame(maxWidth: 54)
+        Text("\(countText(entry.before)) → \(countText(entry.after))")
+            .monospacedDigit().frame(minWidth: 66, maxWidth: .infinity, alignment: .trailing)
+        Text("−" + countText(saved)).fontWeight(.semibold).monospacedDigit()
+            .foregroundStyle(teal).frame(minWidth: 36, alignment: .trailing)
+    }
     private func record(_ entry: Entry) -> some View {
         let (symbol, tint, state) = label(entry)
         return HStack(spacing: 9) {
@@ -713,16 +789,9 @@ struct Dashboard: View {
                 .background(tint.opacity(0.12), in: Circle()).accessibilityHidden(true)
             Text(entry.clockText).foregroundStyle(.secondary).monospacedDigit().fixedSize()
             if entry.stage == .confirmed {
-                Meter(ratio: Double(entry.before - entry.after) / Double(max(1, entry.before)), tint: teal)
-                    .frame(maxWidth: 54)
-                Text("\(countText(entry.before)) → \(countText(entry.after))")
-                    .monospacedDigit().frame(minWidth: 66, maxWidth: .infinity, alignment: .trailing)
-                Text("−" + countText(entry.before - entry.after)).fontWeight(.semibold).monospacedDigit()
-                    .foregroundStyle(teal).frame(minWidth: 36, alignment: .trailing)
+                confirmedValues(entry)
             } else {
-                Text(entry.stage == .submitted ? entry.note : entry.stage == .unchanged ? reason(entry) :
-                     entry.before > entry.after ? "\(countText(entry.before)) → \(countText(entry.after))" : "작성란 확인")
-                    .foregroundStyle(.secondary)
+                Text(verbatim: recordDetail(entry)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
                 Text(state).foregroundStyle(tint).fontWeight(.medium).fixedSize()
             }

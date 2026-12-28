@@ -809,6 +809,16 @@ macOS와 zsh 기준입니다. Node.js 20.11 이상, pnpm 10, Git을 사용합니
 
 **필수 환경**은 macOS 13 이상, Node.js 20.11 이상, pnpm 10, Git, Xcode Command Line Tools의 Swift 컴파일러, `codex plugin add`를 지원하는 Codex CLI입니다. 기본 저장 위치는 `~/.nix-ir`입니다. 사용자 지정 `CODEX_HOME`은 절대 경로만 사용합니다. GUI와 CLI의 저장 위치가 달라지는 사용자 지정 `NIX_IR_HOME`에서는 설치를 중단합니다.
 
+**Composer 3.26.2 빌드**에서는 Swift 6 이상 도구 모음이 감지되면 앱과 아이콘 생성기에 `-swift-version 6 -strict-concurrency=complete`를 함께 적용합니다. 컴파일 실패 시 설정을 낮춰 재시도하지 않습니다. Swift 5 도구 모음은 기존 언어 모드를 사용합니다. 실행 파일과 앱 정보의 최소 macOS 버전은 모두 13.0입니다.
+
+빌드 로그 첫 줄에서 컴파일러 버전과 옵션을 확인할 수 있습니다. 다음 두 명령은 각각 현재 선택한 도구 모음과 별도로 설치한 Command Line Tools를 사용합니다. 앱 설치와 권한 변경 없이 빌드와 자체 검사를 진행합니다.
+
+```sh
+pnpm -s composer:build
+DEVELOPER_DIR=/Library/Developer/CommandLineTools pnpm -s composer:build
+```
+
+
 | 단계 | 설치기가 하는 일 |
 |---|---|
 | 사전 점검 | `node scripts/install-local.mjs --check`가 버전과 필요한 명령, 기존 설치 여부를 확인합니다. |

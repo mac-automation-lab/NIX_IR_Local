@@ -38,7 +38,6 @@ struct Receipt {
     let folder: URL
     let expected: URL
     static func ms() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
-    private static let fm = FileManager.default
 
     private static func valid(_ path: URL, dir: Bool) -> Bool {
         var s = stat()
@@ -83,7 +82,7 @@ struct Receipt {
            let current = try? JSONDecoder().decode(Ticket.self,from:data), current.id == ticket.id {
             unlink(path.path)
         }
-        for file in (try? Self.fm.contentsOfDirectory(atPath:folder.path)) ?? [] {
+        for file in (try? FileManager.default.contentsOfDirectory(atPath:folder.path)) ?? [] {
             if file.hasPrefix(ticket.id + ".") && file.hasSuffix(".ack") { unlink(folder.appendingPathComponent(file).path) }
         }
     }
@@ -91,7 +90,7 @@ struct Receipt {
     static func sweep(_ root: URL) {
         let dir = root.appendingPathComponent(".composer")
         guard valid(dir,dir:true) else { return }
-        for name in (try? fm.contentsOfDirectory(atPath:dir.path)) ?? [] {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath:dir.path)) ?? [] {
             guard name == "ticket.json" || name.range(of:"^[A-Fa-f0-9-]{36}([.][a-f0-9]{64}[.]ack|[.]part)$", options:.regularExpression) != nil else { continue }
             let path = dir.appendingPathComponent(name)
             if valid(path,dir:false), let date = try? path.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate,
@@ -236,7 +235,7 @@ struct ConfirmedTotals: Equatable {
 
 // Nonactivating, transient status view. No system notification permission,
 // chat contents, application activation or keyboard focus changes.
-final class Banner {
+@MainActor final class Banner {
     private let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:330,height:74),
                                 styleMask:[.borderless,.nonactivatingPanel], backing:.buffered,defer:false)
     private let title = NSTextField(labelWithString:"")

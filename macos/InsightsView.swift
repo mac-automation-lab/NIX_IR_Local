@@ -1,10 +1,14 @@
 import SwiftUI
 
+// Select the property wrapper explicitly. Some standalone Command Line Tools
+// SDKs declare a same-named State macro but ship without its SwiftUI plug-in.
+private typealias ViewState<Value> = SwiftUI.State<Value>
+
 // Numeric table cells and cards keep the precise value for hover and VoiceOver.
 private enum Figure: View, ExpressibleByStringLiteral {
     case count(Int?, String = "")
     case text(String)
-    init(stringLiteral value: String) { self = .text(value) }
+    nonisolated init(stringLiteral value: String) { self = .text(value) }
     var body: some View {
         switch self {
         case .count(let n?, let unit): countLabel(n, unit)
@@ -57,7 +61,7 @@ private struct Panel: ViewModifier {
 }
 private struct Hover: ButtonStyle {
     let color: Color
-    @State private var hover = false
+    @ViewState private var hover = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.background(color.opacity(configuration.isPressed ? 0.14 : hover ? 0.07 : 0),
             in: RoundedRectangle(cornerRadius: 8))
@@ -75,13 +79,13 @@ private struct Slice: Identifiable {
     @ObservedObject var state: InsightsState
     @ObservedObject var selection: ProjectSelection
     @Environment(\.colorScheme) private var scheme
-    @State private var period = 7
-    @State private var metric = 0
-    @State private var channel = 0
-    @State private var highlighted: String?
-    @State private var query = ""
-    @State private var sortBySavings = false
-    @State private var sortByCommands = true
+    @ViewState private var period = 7
+    @ViewState private var metric = 0
+    @ViewState private var channel = 0
+    @ViewState private var highlighted: String?
+    @ViewState private var query = ""
+    @ViewState private var sortBySavings = false
+    @ViewState private var sortByCommands = true
     private var ink: Palette { Palette(dark: scheme == .dark) }
     private var rows: [ProjectRow] { state.rows }
     private var data: ToolSavings? { selection.report(state.snapshot.tools).counters }

@@ -17,18 +17,19 @@ const installed = join(homedir(), "Applications", name);
 const app = join(root, "dist", name);
 const auto = join(root, "dist", "plugins", "nix-ir-local", "auto.cjs");
 const binary = "Contents/MacOS/NixComposer";
+const minimumMacOS = "13.0";
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { cwd: root, env, stdio: "inherit", timeout: cmd === "/usr/bin/swiftc" ? 180000 : 60000 });
 // Composer is independently versioned. A menu update must not invalidate
 // the Codex plugin cache or the trust decisions for its three hooks.
 const { composerVersion: version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const escapeXML = value => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
-async function buildIcon(out) {
+async function buildIcon(out, swiftOptions) {
   const temp = await mkdtemp(join(tmpdir(), "nix-icon-"));
   try {
     const generator = join(temp, "render");
     const icons = join(temp, "Composer.iconset");
-    run("/usr/bin/swiftc", ["-parse-as-library", "macos/Skull.swift", "scripts/composer-icon.swift", "-o", generator]);
+    run("/usr/bin/swiftc", [...swiftOptions, "macos/Skull.swift", "scripts/composer-icon.swift", "-o", generator]);
     run(generator, [icons]);
     run("/usr/bin/iconutil", ["-c", "icns", "-o", join(out, "Resources/Composer.icns"), icons]);
   } finally {
@@ -37,12 +38,23 @@ async function buildIcon(out) {
 }
 
 async function build() {
+  // Keep the executable's deployment target in sync with the bundle even
+  // when the build host has a newer SDK or runs Node under Rosetta.
+  const { target, compilerVersion } = JSON.parse(execFileSync("/usr/bin/swiftc", ["-print-target-info"], { encoding: "utf8" }));
+  const swiftTarget = target.triple.split("-")[0] + "-apple-macosx" + minimumMacOS;
+  const swiftOptions = ["-parse-as-library", "-target", swiftTarget];
+  // A Swift 6 toolchain still defaults to the Swift 5 language mode.
+  // Keep older Command Line Tools usable without retrying failed builds.
+  const major = Number(/Swift version (\d+)/.exec(compilerVersion)?.[1]);
+  if (!major) throw Error("Could not identify the Swift compiler version.");
+  if (major >= 6) swiftOptions.push("-swift-version", "6", "-strict-concurrency=complete");
+  console.log("Composer build:", compilerVersion, swiftOptions.join(" "));
   run(process.execPath, ["scripts/build-plugin.mjs"]);
   const out = join(app, "Contents");
   await rm(app, { recursive: true, force: true });
   await mkdir(join(out, "MacOS"), { recursive: true });
   await mkdir(join(out, "Resources"), { recursive: true });
-  await buildIcon(out);
+  await buildIcon(out, swiftOptions);
   await bundleWorker({
     entryPoints: [join(root, "scripts/updater.mjs")],
     outfile: join(out, "Resources/updater.mjs"),
@@ -70,13 +82,13 @@ async function build() {
     CFBundleIdentifier: bundle, CFBundleName: "NIX-IR Composer", CFBundlePackageType: "APPL",
     CFBundleExecutable: "NixComposer", CFBundleShortVersionString: version, CFBundleVersion: version,
     CFBundleIconFile: "Composer.icns",
-    LSMinimumSystemVersion: "13.0", NixNode: resolve(process.execPath),
+    LSMinimumSystemVersion: minimumMacOS, NixNode: resolve(process.execPath),
     NSAccessibilityUsageDescription: "Codex 작성란에서 Enter를 누를 때 문장을 로컬에서 줄입니다.",
   };
   await writeFile(join(out, "Info.plist"), '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>' +
     Object.entries(metadata).map(([k, v]) => "<key>" + k + "</key><string>" + escapeXML(v) + "</string>").join("") +
     "<key>LSUIElement</key><true/></dict></plist>\n");
-  run("/usr/bin/swiftc", ["-O", "-parse-as-library", "macos/Composer.swift", "macos/Feedback.swift",
+  run("/usr/bin/swiftc", ["-O", ...swiftOptions, "macos/Composer.swift", "macos/Feedback.swift",
     "macos/ComposerGuard.swift", "macos/PauseShortcut.swift", "macos/DraftGuard.swift",
     "macos/Dashboard.swift", "macos/InsightsWindow.swift", "macos/InsightsView.swift", "macos/ToolSavings.swift",
     "macos/Skull.swift", "macos/Runner.swift", "macos/Updates.swift", "macos/Preview.swift", "-o", join(app, binary)]);
