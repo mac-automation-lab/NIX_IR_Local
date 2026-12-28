@@ -4,7 +4,7 @@
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
-[Homebrew로 설치](#homebrew로-설치) · [기존 사용자 업데이트](#기존-사용자-업데이트) · [V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
+[Homebrew로 설치](#homebrew로-설치) · [기존 사용자 업데이트](#기존-사용자-업데이트) · [3.27 실측](docs/V3.27-COMPARISON.md) · [V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
 
 ## AI로 자동 설치
 
@@ -107,11 +107,9 @@ nix-ir-local setup
 
 ## 기존 사용자 업데이트
 
-**3.26.5에서 `Unexpected MCP runtime` 오류를 수정했습니다.** 이전 검증기는 ChatGPT 내장 Codex가 플러그인 경로 두 개를 추가하면 정상 설치도 거부했습니다. 이제 설치할 때 사용한 Node로 검증하고, `PLUGIN_ROOT`와 `PLUGIN_DATA`가 예상한 위치를 가리키는지 검사합니다. 두 값은 검증용 서버로 전달하지 않습니다.
+**3.27.0 설치와 권한 유지 시험을 통과했습니다.** 3.26.5에서 **지금 업데이트**로 시작해 개인 인증서로 전환하면서 손쉬운 사용을 한 번 다시 승인했습니다. 이전 서명의 확인 창이 계속 대기해 새 버전에서 **설치 재개**를 눌렀습니다. 메뉴와 `nix-ir-setup verify` 모두 검증을 마쳤습니다.
 
-**3.26.5 검증 결과** · 3.26.4의 **지금 업데이트**로 Homebrew 설치를 진행했습니다. 새 앱의 손쉬운 사용을 허용한 뒤 메뉴와 `nix-ir-setup verify`에서 검증 완료를 확인했습니다.
-
-같은 설치본의 MCP 검증기를 ChatGPT 내장 Codex `0.180.0-alpha.5.1`과 터미널 Codex `0.144.6`에서 각각 실행했습니다. 두 환경 모두 MCP 도구 5개, 서버 재시작, 훅 입출력 검사를 통과했습니다. [잘못된 경로와 추가 환경 변수를 거부하는 테스트](scripts/install-mcp.test.mjs)도 포함합니다.
+같은 인증서로 서명한 3.27.0 배포본과 다른 빌드를 두 번 교체해 확인했습니다. 별도 승인 없이 두 교체 모두 작성란 기능이 작동했습니다. [시험 절차와 적용 범위](docs/REFERENCE.md#서명-유지-시험)
 
 **3.27.0은 플러그인, Composer, 설치기가 같은 버전입니다.** 기존 세 훅의 실행 파일이 바뀌어 Codex에서 다시 검토해야 합니다. 새 훅은 추가하지 않습니다. [실제 개발 작업 4쌍](docs/V3.27-COMPARISON.md)에서 전체 토큰은 4.72%, 비캐시 입력은 18.59% 줄었고 모델 호출 횟수는 같았습니다.
 
@@ -131,6 +129,17 @@ nix-ir-local setup
 실행 중인 Composer가 기본적으로 하루 한 번 GitHub의 [공개 배포 정보](Casks/nix-ir.rb)를 확인합니다. 새 버전 알림은 버전마다 한 번 표시됩니다. **해골 → 설정 → 매일 새 버전 확인 및 알림**에서 끌 수 있습니다. 수동 확인은 계속 사용할 수 있습니다. 확인 요청에는 대화·코드·프로젝트명·통계를 보내지 않습니다. 설치는 버튼을 누른 뒤에만 시작됩니다.
 
 **손쉬운 사용 승인 필요**가 계속 뜨면 **시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용**(일부 macOS의 **Device Control and Data Access**)에서 **NIX-IR Composer**만 확인하세요. 이전 서명의 스위치가 이미 켜져 있다면 해당 항목만 제거하고 `~/Applications/NIX-IR Composer.app`을 다시 추가해 허용하세요. 승인 대기 중인 설치기는 자동으로 검증을 재개합니다.
+
+<details>
+<summary>이전 버전의 MCP 검증 오류와 수정 내역</summary>
+
+**3.26.5에서 `Unexpected MCP runtime` 오류를 수정했습니다.** 이전 검증기는 ChatGPT 내장 Codex가 플러그인 경로 두 개를 추가하면 정상 설치도 거부했습니다. 이제 설치할 때 사용한 Node로 검증하고, `PLUGIN_ROOT`와 `PLUGIN_DATA`가 예상한 위치를 가리키는지 검사합니다. 두 값은 검증용 서버로 전달하지 않습니다.
+
+**3.26.5 검증 결과** · 3.26.4의 **지금 업데이트**로 Homebrew 설치를 진행했습니다. 새 앱의 손쉬운 사용을 허용한 뒤 메뉴와 `nix-ir-setup verify`에서 검증 완료를 확인했습니다.
+
+같은 설치본의 MCP 검증기를 ChatGPT 내장 Codex `0.180.0-alpha.5.1`과 터미널 Codex `0.144.6`에서 각각 실행했습니다. 두 환경 모두 MCP 도구 5개, 서버 재시작, 훅 입출력 검사를 통과했습니다. [잘못된 경로와 추가 환경 변수를 거부하는 테스트](scripts/install-mcp.test.mjs)도 포함합니다.
+
+</details>
 
 **MCP 런타임 오류**는 손쉬운 사용 권한과 별개입니다. 3.26.5에서도 발생하면 [Node와 설치 경로 점검 방법](docs/REFERENCE.md#cask-업데이트가-중단된-경우)을 확인하세요.
 
@@ -516,6 +525,13 @@ node scripts/check-v324.mjs
   "command_coverage_check": "node scripts/check-v327.mjs",
   "composer": "3.27.0",
   "composer_channel": "stable",
+  "signing_check": {
+    "method": "same-version alternate build and restore",
+    "replacements": 2,
+    "access_reapprovals_after_migration": 0,
+    "first_migration_required_approval": true,
+    "update_resumed": true
+  },
   "repository": "https://github.com/mac-automation-lab/NIX_IR_Local",
   "platform": "macOS 13+ / local Codex",
   "storage": "local text",
