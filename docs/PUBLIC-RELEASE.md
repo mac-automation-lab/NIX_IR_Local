@@ -1,5 +1,7 @@
 # 공개 전 검사와 독립 사본
 
+이미 공개 저장소가 있다면 [Homebrew 버전 배포](#homebrew-버전-배포)를 참고하세요. 아래 독립 사본 내보내기는 최초 공개용입니다.
+
 **개발 저장소는 비공개로 유지하세요.** 현재 파일을 정리해도 이전 이력에는 작성자·커미터 정보, 삭제한 파일, 태그 등이 남을 수 있습니다. [공개용 내보내기](../scripts/public-export.mjs)는 새 디렉터리에 현재 커밋의 파일만 기록하고 `main`에 중립적인 첫 커밋 하나를 만듭니다. 원본 브랜치와 원격은 바꾸지 않습니다.
 
 ## 1. 저장소 검사
@@ -67,3 +69,47 @@ git clone -b main "$HOME/nix-ir-public.bundle" "$HOME/nix-ir-check"
 ```
 
 자동 검사는 GitHub의 이슈·PR·Actions 로그·릴리스 첨부·다른 복제본을 검사하거나 삭제하지 않습니다. 공개할 때는 권한과 배포 조건을 검토한 뒤 독립 사본을 새 빈 원격 저장소에 연결하세요. 기존 비공개 원격의 공개 전환, 강제 푸시, 원본 미러링은 이 절차에 포함되지 않습니다.
+
+## Homebrew 버전 배포
+
+기존 공개 저장소의 `main`은 Homebrew 탭으로도 사용됩니다. 사용자는 [한 줄 업데이트](../README.md#기존-사용자-업데이트)로 새 Cask를 받습니다. 문서만 수정할 때는 버전과 고정 커밋을 유지합니다. 같은 버전으로 다른 설치 파일을 배포하면 기존 사용자에게 업데이트가 표시되지 않고 빌드 폴더 대조에도 실패할 수 있습니다.
+
+### 1. 새 소스 버전 준비
+
+- [ ] 두 설치 경로를 함께 배포할 때는 `package.json`의 `installerVersion`과 `composerVersion`을 같은 새 버전으로 올립니다. Cask와 Formula가 각각 이 값을 빌드 폴더 이름으로 사용합니다.
+- [ ] 플러그인을 변경했다면 `package.json`의 `version`, `plugins/nix-ir-local/plugin.json`의 `version`, `src/version.ts`를 일치시키고 관련 테스트의 기대값을 갱신합니다.
+- [ ] 변경한 구성 요소와 버전을 README 및 하단 JSON에 반영합니다. 타입 검사, 테스트, 빌드, 설치기 검증과 공개 범위 검사를 거쳐 **소스 커밋**을 먼저 공개 `main`에 올립니다. 이전 Cask와 Formula는 이 시점까지 그대로 둡니다.
+
+### 2. 배포 파일 고정
+
+검증한 공개 소스 커밋에서 다음 명령으로 배포 URL과 체크섬을 구합니다. 공개 저장소와 비공개 저장소의 커밋 ID는 다를 수 있습니다.
+
+```sh
+(
+  set -eu
+  pin=$(git rev-parse --verify 'HEAD^{commit}')
+  url="https://codeload.github.com/mac-automation-lab/NIX_IR_Local/tar.gz/$pin"
+  tmp=$(mktemp -d)
+  trap 'rm -f "$tmp/source.tar.gz" && rmdir "$tmp"' EXIT
+  curl -fsSL "$url" -o "$tmp/source.tar.gz"
+  tar -tzf "$tmp/source.tar.gz" "NIX_IR_Local-$pin/scripts/nix-ir-setup"
+  printf '%s\n' "$url"
+  shasum -a 256 "$tmp/source.tar.gz"
+)
+```
+
+- [ ] [Cask](../Casks/nix-ir.rb)의 `version`, `url`, `sha256`을 갱신합니다. `installer script`와 `binary`의 두 경로도 압축 파일 안의 `NIX_IR_Local-<공개 커밋 ID>`로 맞춥니다.
+- [ ] [Formula](../Formula/nix-ir-local.rb)의 `version`과 `revision`을 갱신합니다. 두 저장소 모두 같은 공개 소스를 가리켜야 합니다.
+- [ ] 새 설치와 이전 버전에서의 업데이트를 별도 시험 환경에서 검증합니다. 기존 설정·제외·통계 보존, 권한 검토 후 재개, 시간 초과 후 재시도, 같은 버전 재실행을 확인합니다. 사용자 승인이나 신뢰 기록을 배포 파일에 포함하지 않습니다.
+
+### 3. 게시 후 확인
+
+두 배포 정의를 검사하고 **배포 커밋**으로 반영합니다. 이전 버전이 설치된 시험용 Mac에서 다음 명령으로 새 버전이 표시되는지 확인합니다.
+
+```sh
+brew update
+brew outdated --cask --verbose mac-automation-lab/nix-ir-local/nix-ir
+brew upgrade --dry-run --cask mac-automation-lab/nix-ir-local/nix-ir
+```
+
+예상한 버전과 작업 범위가 맞으면 실제 업그레이드 후 `nix-ir-setup --version && nix-ir-setup verify`를 실행합니다. 배포 버전, `verified`, 훅 3개와 Composer 상태를 확인합니다. 동일 버전에서의 모의 실행만으로는 이전 버전에서의 업그레이드를 검증할 수 없습니다.

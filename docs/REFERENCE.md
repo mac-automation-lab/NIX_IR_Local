@@ -857,7 +857,24 @@ pnpm plugin:verify
 
 ### 업데이트와 제거
 
-**V3.8은 기존 Composer 3.7.0과 함께 작동합니다.** 구형 메뉴 앱은 하위 사용량과 릴리스 A/B를 읽지 못할 수 있습니다. 처음 설치하거나 전체 설치를 복구하려면 [AI로 자동 설치](../README.md#ai로-자동-설치)를 사용합니다. 변경된 훅 3개의 경로와 동작을 검토하세요. 손쉬운 사용 권한이 풀렸다면 현재 설치본만 다시 등록하세요.
+먼저 설치 방식을 확인하세요. 한 Mac에 두 설치 도구가 함께 남아 있어도 플러그인과 Composer는 같은 위치를 사용합니다. 한 번에 한 가지 방식으로 업데이트하세요.
+
+| 설치 방식 | 확인 방법 | 업데이트 |
+|---|---|---|
+| Homebrew Cask | `brew list --cask --versions nix-ir` | [한 줄 업데이트](../README.md#기존-사용자-업데이트). 승인 후 자동 검증까지 포함합니다. |
+| 기존 수동 Formula | `brew list --formula --versions nix-ir-local` | `brew update && brew upgrade --formula mac-automation-lab/nix-ir-local/nix-ir-local && nix-ir-local setup`을 실행하고 출력된 재개 명령을 따르세요. |
+| AI 설치 프롬프트 | `~/.local/share/nix-ir/source`에 공개 저장소를 클론한 경우 | [설치 프롬프트](../README.md#ai로-자동-설치)를 다시 사용하세요. 로컬 수정이나 브랜치 충돌이 있으면 중단합니다. |
+
+#### Cask 업데이트가 중단된 경우
+
+- **승인 대기** · `waiting`이면 기존 터미널에서 기다립니다. 데스크톱 앱에서 변경된 훅을 검토하고, macOS가 요청한 경우에만 현재 Composer의 권한을 허용하세요. CLI와 앱에서 훅 신뢰 상태가 다를 수 있습니다.
+- **승인 시간 초과** · 백업 ID와 대상 버전을 보관합니다. `brew info --cask mac-automation-lab/nix-ir-local/nix-ir`로 대상 버전을 확인하세요. 이전 Cask가 설치된 상태라면 같은 버전으로 `brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir`를 재시도합니다. 버전별 대기 기록이 남아 있으면 이를 재사용합니다. 이때 구버전의 `nix-ir-setup setup`을 실행하면 이전 설치본이 적용될 수 있습니다.
+- **실패 또는 충돌** · 설치기가 보고한 단계와 복구 결과를 확인합니다. `conflict`가 표시되면 다른 변경을 덮어쓰지 말고 `~/.nix-ir-install-backups/`의 해당 백업을 대조하세요. 대기 중인 버전을 취소할 때는 그 설치기가 출력한 복구 명령을 사용합니다.
+- **완료** · `nix-ir-setup --version && nix-ir-setup verify`로 확인합니다. `verified`는 설치본과 로컬 통계 훅 검사 결과입니다. 기존 창의 적용 여부는 [현재 창 확인 절차](#이미-열려-있는-대화)를 따릅니다.
+
+#### 소스에서 직접 업데이트
+
+다음 명령은 직접 관리하는 소스 저장소에서 사용합니다. Homebrew 사용자에게는 위 절차로 충분합니다.
 
 **플러그인만 먼저 업데이트**할 수도 있습니다. 이 경우 아래의 보조 앱 교체 단계까지 완료해야 새 메뉴가 표시됩니다. 기존 저장소에서 아래 순서로 실행하면 메뉴 앱과 로그인 설정을 유지합니다. 수동 설치 시 기존 설정과 플러그인은 먼저 백업하세요.
 

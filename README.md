@@ -4,7 +4,7 @@
 
 대화와 파일 수정 권한을 유지하면서 반복되는 도구 출력과 배포 자료를 줄입니다. **NIX** 메뉴에서 프로젝트별 사용량과 실제 모델 비교 결과를 확인할 수 있습니다.
 
-[Homebrew로 설치](#homebrew로-설치) · [V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
+[Homebrew로 설치](#homebrew로-설치) · [기존 사용자 업데이트](#기존-사용자-업데이트) · [V3.24 개발 벤치마크](#개발-작업-실측) · [설치 및 권한](#설치) · [업데이트 후 확인](#이미-열려-있는-대화)
 
 ## AI로 자동 설치
 
@@ -72,7 +72,7 @@ CLI만 쓰는 환경에서는 `/hooks`를 엽니다. 앱과 CLI가 함께 있으
 |---|---|
 | 설치 상태 재검증 | `nix-ir-setup verify` |
 | 같은 버전 설정 다시 실행 | `nix-ir-setup setup` |
-| 설치기 업데이트와 자동 설정 | `brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir` |
+| 새 버전 적용 | [기존 사용자 업데이트](#기존-사용자-업데이트) |
 | 설치 도구만 제거 | `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall --cask mac-automation-lab/nix-ir-local/nix-ir` |
 
 이미 탭을 등록했다면 설치 명령의 `brew install --cask …` 부분만 사용해도 됩니다. 같은 버전의 Cask가 이미 설치되어 있으면 Homebrew가 설치 단계를 건너뜁니다. 설치 도구를 지워도 앱과 플러그인은 유지됩니다.
@@ -98,17 +98,41 @@ nix-ir-local setup
 | 작업 | 명령 |
 |---|---|
 | 버전 확인 | `nix-ir-local --version` |
-| 업데이트 | `brew update && brew upgrade mac-automation-lab/nix-ir-local/nix-ir-local` 후 `nix-ir-local setup` |
+| 업데이트 | `brew update && brew upgrade --formula mac-automation-lab/nix-ir-local/nix-ir-local && nix-ir-local setup` |
 | 설치 도구만 제거 | `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall nix-ir-local` |
 
 </details>
 
 버전별 빌드는 `~/.local/share/nix-ir/homebrew/`에, 설치 백업은 `~/.nix-ir-install-backups/`에 저장합니다. 위 제거 명령은 Homebrew가 다른 패키지까지 자동 정리하지 않도록 합니다. 설치 도구를 지워도 앱, 훅, 로컬 통계는 유지됩니다. [앱과 플러그인 제거 방법](docs/REFERENCE.md#업데이트와-제거)
 
+## 기존 사용자 업데이트
+
+**Homebrew 한 줄 설치를 사용했다면** 터미널에서 아래 한 줄을 실행하세요. 저장소를 다시 받거나 기존 앱을 삭제할 필요가 없습니다.
+
+```sh
+brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir
+```
+
+`brew update`는 [등록한 탭](https://docs.brew.sh/Taps)의 배포 정보를 갱신합니다. [`brew upgrade`](https://docs.brew.sh/Manpage)는 새 Cask 버전이 있을 때 NIX-IR 설치기를 실행합니다. **공개 `main`에 커밋이 추가돼도 [Cask 버전](Casks/nix-ir.rb)이 같으면 기존 설치를 유지합니다.** 이 방식은 사용자가 명령을 실행할 때 적용됩니다.
+
+1. 설치기가 설정을 백업하고 플러그인과 Composer를 빌드합니다. 기존 제외 폴더, 프로젝트 메모, 학습 데이터와 통계는 유지합니다.
+2. 권한을 다시 요청할 때만 [훅 3개와 Composer](#1-훅-검토)를 검토하세요. 터미널을 열어 두면 승인 후 검증이 이어집니다.
+3. `verified`와 `hooks: 3`을 확인하세요. 이미 최신 버전이면 설치 단계는 생략됩니다. [열려 있던 대화 확인](#이미-열려-있는-대화)
+
+| 필요할 때 | 명령 |
+|---|---|
+| 새 버전만 조회 | `brew update && brew outdated --cask --verbose mac-automation-lab/nix-ir-local/nix-ir` |
+| 적용 전에 Homebrew의 추가 작업 확인 | `brew upgrade --dry-run --cask mac-automation-lab/nix-ir-local/nix-ir` |
+| 설치된 버전과 동작 재검증 | `nix-ir-setup --version && nix-ir-setup verify` |
+
+**승인 시간이 지났다면** 단계별 15분이 지나 설치가 종료된 뒤 같은 대상 버전으로 `brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir`를 다시 실행하세요. 이전 버전의 실행 도구가 복원됐을 수 있습니다. [설치 방식별 업데이트와 복구](docs/REFERENCE.md#업데이트와-제거)
+
+**다른 설치 방식** · 기존 수동 Formula 사용자는 [Formula 안내](#homebrew로-설치)를 펼쳐 업데이트하세요. AI로 소스를 설치한 사용자는 [같은 설치 프롬프트](#ai로-자동-설치)를 다시 사용하면 기존 폴더를 확인한 뒤 갱신합니다.
+
 ## 빠른 시작
 
 1. **기존 프로젝트에서 평소처럼 요청하세요.** 로컬 Codex에서 `이 테스트가 실패하는 이유를 찾고 관련 코드만 수정해 줘`처럼 입력합니다. 일반 코딩 요청에는 접두어가 필요 없습니다.
-2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.25.3를 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
+2. **작업이 끝나면 메뉴에 자동으로 반영됩니다.** Composer 3.25.3을 실행해 두면 활성화된 모든 로컬 프로젝트의 완료 기록을 확인합니다. 다음 메시지를 보내거나 메뉴를 열어 둘 필요가 없습니다.
 3. **메뉴 막대의 해골 아이콘을 여세요.** **전체**에는 최근 완료 턴과 A/B 비교가, **프로젝트별**에는 선택한 폴더의 사용량이 표시됩니다. 하단 **입력 현황**에는 해당 탭의 최근 입력이 최대 5건까지 표시됩니다. `⌃⌥⌘P`로 작성란 자동 처리를 잠시 멈추거나 재개합니다.
 
 ### V3.25에서 달라진 점
@@ -456,6 +480,8 @@ node scripts/check-v324.mjs
   "homebrew": "README.md#homebrew로-설치",
   "installer": "3.25.3",
   "homebrew_command": "brew tap mac-automation-lab/nix-ir-local https://github.com/mac-automation-lab/NIX_IR_Local.git && brew install --cask mac-automation-lab/nix-ir-local/nix-ir",
+  "homebrew_update": "brew update && brew upgrade --cask mac-automation-lab/nix-ir-local/nix-ir",
+  "homebrew_verify": "nix-ir-setup --version && nix-ir-setup verify",
   "hooks": [
     "UserPromptSubmit",
     "PostToolUse",
