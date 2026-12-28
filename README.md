@@ -66,9 +66,9 @@ nix-ir-local setup
 |---|---|
 | 버전 확인 | `nix-ir-local --version` |
 | 업데이트 | `brew update && brew upgrade mac-automation-lab/nix-ir-local/nix-ir-local` 후 `nix-ir-local setup` |
-| 설치 도구만 제거 | `brew uninstall nix-ir-local` 후 `brew untap mac-automation-lab/nix-ir-local` |
+| 설치 도구만 제거 | `HOMEBREW_NO_AUTOREMOVE=1 brew uninstall nix-ir-local` 후 `brew untap mac-automation-lab/nix-ir-local` |
 
-Homebrew 설치 도구는 기존 Node.js와 Codex 실행 경로를 사용합니다. 버전별 빌드는 `~/.local/share/nix-ir/homebrew/`에, 설치 백업은 `~/.nix-ir-install-backups/`에 저장합니다. 설치 도구를 지워도 앱, 훅, 로컬 통계는 유지됩니다. [앱과 플러그인 제거 방법](docs/REFERENCE.md#업데이트와-제거)
+Homebrew 설치 도구는 기존 Node.js와 Codex 실행 경로를 사용합니다. 버전별 빌드는 `~/.local/share/nix-ir/homebrew/`에, 설치 백업은 `~/.nix-ir-install-backups/`에 저장합니다. 위 제거 명령은 Homebrew가 다른 패키지까지 자동 정리하지 않도록 합니다. 설치 도구를 지워도 앱, 훅, 로컬 통계는 유지됩니다. [앱과 플러그인 제거 방법](docs/REFERENCE.md#업데이트와-제거)
 
 ## 빠른 시작
 
